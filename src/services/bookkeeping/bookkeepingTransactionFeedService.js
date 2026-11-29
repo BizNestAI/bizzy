@@ -160,6 +160,8 @@ export function normalizeBookkeepingTransactionRow(row, cat = {}, acctName = nul
         qbo_entity_type: candidate?.qbo_txn_type || null,
         qbo_entity_id: candidate?.qbo_txn_id || null,
         txn_date: candidate?.txn_date || null,
+        source_qbo_account_id: candidate?.source_qbo_account_id || null,
+        destination_qbo_account_id: candidate?.destination_qbo_account_id || null,
         amount_minor: Number.isFinite(Number(candidate?.amount)) ? Math.round(Math.abs(Number(candidate.amount)) * 100) : null,
         currency: "USD",
         document_number: candidate?.document_number || candidate?.doc_number || candidate?.ref_number || null,

@@ -719,15 +719,34 @@ export function isRejectedSoftDuplicateCandidate(item = {}, candidate = {}, { ma
   // Scheduled recovery is server-persisted and bound to this source identity.
   // It suppresses only the reviewed other charge, never deterministic evidence
   // or newly discovered candidates. Existing manual override semantics stay intact.
-  if (!manual && durableDecision.decision_version === 4 && durableDecision.source === "posting_eligibility_distinct_charge" &&
+  if (durableDecision.decision_version === 4 && durableDecision.source === "posting_eligibility_distinct_charge" &&
       durableDecision.business_id === item.business_id && durableDecision.transaction_id === item.transaction_id &&
       durableDecision.selected_qbo_account_id === item.final_qbo_account_id &&
       item.meta?.distinct_charge_schedule?.fingerprint && candidate?.deterministic !== true) {
+    const evidence = item.meta.distinct_charge_schedule;
+    if ((evidence.date && evidence.date !== candidate.txn_date) ||
+        (evidence.amount != null && Number(evidence.amount) !== Number(candidate.amount)) ||
+        (evidence.source_account_id && evidence.source_account_id !== candidate.source_qbo_account_id)) return false;
     return (durableDecision.reviewed_candidates || []).some(reviewed =>
       reviewed.qbo_txn_id === candidate.qbo_txn_id && reviewed.consumed_by_another_transaction === true &&
       reviewed.qbo_txn_id === item.meta.distinct_charge_schedule.qbo_txn_id &&
       ["purchase", "creditcardcharge"].includes(String(candidate.qbo_txn_type).toLowerCase()) &&
       ["purchase", "creditcardcharge"].includes(String(reviewed.qbo_txn_type).toLowerCase()));
+  }
+  if (durableDecision.decision_version === 5) {
+    const material = durableDecision.transaction_fingerprint || {};
+    if (!manual || durableDecision.source !== "monthly_review_handled" ||
+        durableDecision.business_id !== item.business_id || durableDecision.transaction_id !== item.transaction_id ||
+        durableDecision.selected_qbo_account_id !== item.final_qbo_account_id || candidate.deterministic === true ||
+        material.date !== item.date || Number(material.amount) !== Number(item.amount) ||
+        material.plaid_account_id !== item.plaid_account_id || material.direction !== item.direction) return false;
+    const purchaseType = value => ["purchase", "creditcardcharge"].includes(String(value || "").toLowerCase());
+    return (durableDecision.reviewed_candidates || []).some(reviewed =>
+      reviewed.consumed_by_another_transaction === true && reviewed.qbo_txn_id === candidate.qbo_txn_id &&
+      purchaseType(reviewed.qbo_txn_type) && purchaseType(candidate.qbo_txn_type) &&
+      reviewed.txn_date === candidate.txn_date && Number(reviewed.amount) === Number(candidate.amount) &&
+      reviewed.source_qbo_account_id === candidate.source_qbo_account_id &&
+      reviewed.destination_qbo_account_id === candidate.destination_qbo_account_id);
   }
   // Candidate identity is provider-boundary data. Intuit returns PascalCase
   // objects while discovery and persisted decisions use canonical snake_case.
@@ -3021,9 +3040,9 @@ export async function handleItem(item, options = {}) {
       qboTxnType: intentQboTxnType,
       requestId,
     });
-    const candidatesForCheck = item.meta?.duplicate_override_decision?.decision_version === 4 && discoveredCheck.confidence === "DETERMINISTIC_EXISTING"
+    const candidatesForCheck = item.meta?.duplicate_override_decision?.decision_version >= 4 && discoveredCheck.confidence === "DETERMINISTIC_EXISTING"
       ? discoveredCheck.candidates
-      : excludeReviewedInformationalDuplicateCandidates(item, discoveredCheck.candidates, { manual });
+      : excludeReviewedInformationalDuplicateCandidates({ ...item, date: bank.date, amount: bank.amount, direction: bank.direction, plaid_account_id: bank.plaid_account_id }, discoveredCheck.candidates, { manual });
     if (discoveredCheck.candidates.length > 0 && candidatesForCheck.length === 0) {
       structuredManualCheckCompleted = true;
       timing.context.reviewed_soft_duplicate_candidate_ignored = true;
@@ -3533,18 +3552,19 @@ export async function postSingleBookkeepingTransactionNow({ businessId, transact
     item.final_qbo_account_name = approvedAccount.name || item.final_qbo_account_name || null;
   }
 
+  let handleResult = null;
   try {
     if (createNewIncomeOverride) {
       if (manualDuplicateOverride) {
-        await handleItem(item, { manual: true, confirmPostAnyway, duplicateChallengeId, createNewIncomeOverride: true, manualDuplicateOverride, operationId, childOperationId, onProviderWriteStarted });
+        handleResult = await handleItem(item, { manual: true, confirmPostAnyway, duplicateChallengeId, createNewIncomeOverride: true, manualDuplicateOverride, operationId, childOperationId, onProviderWriteStarted });
       } else {
-        await handleItem(item, { manual: true, confirmPostAnyway, duplicateChallengeId, createNewIncomeOverride: true, operationId, childOperationId, onProviderWriteStarted });
+        handleResult = await handleItem(item, { manual: true, confirmPostAnyway, duplicateChallengeId, createNewIncomeOverride: true, operationId, childOperationId, onProviderWriteStarted });
       }
     } else {
       if (manualDuplicateOverride) {
-        await handleItem(item, { manual: true, confirmPostAnyway, duplicateChallengeId, manualDuplicateOverride, operationId, childOperationId, onProviderWriteStarted });
+        handleResult = await handleItem(item, { manual: true, confirmPostAnyway, duplicateChallengeId, manualDuplicateOverride, operationId, childOperationId, onProviderWriteStarted });
       } else {
-        const handleResult = await handleItem(item, { manual: true, confirmPostAnyway, duplicateChallengeId, operationId, childOperationId, onProviderWriteStarted });
+        handleResult = await handleItem(item, { manual: true, confirmPostAnyway, duplicateChallengeId, operationId, childOperationId, onProviderWriteStarted });
         if (handleResult?.outcome === "confirmation_required") return handleResult;
       }
     }
@@ -3593,7 +3613,7 @@ export async function postSingleBookkeepingTransactionNow({ businessId, transact
     .maybeSingle();
   if (postedErr) throw postedErr;
   if (!posted?.qbo_txn_id || posted.status !== "posted") {
-    const err = new Error(posted?.post_error || "manual_post_not_completed");
+    const err = new Error(handleResult?.outcome === "confirmation_required" ? "duplicate_candidate_changed_review_again" : posted?.post_error || "manual_post_not_completed");
     const duplicateReview = posted?.meta?.possible_qbo_duplicate === true;
     err.status = duplicateReview ? 409 : 400;
     if (duplicateReview) {

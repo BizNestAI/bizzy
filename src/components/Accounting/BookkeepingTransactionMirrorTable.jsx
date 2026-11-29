@@ -1,3 +1,4 @@
+import { hasCurrentDuplicateReview } from "../../services/bookkeeping/duplicateReviewEvidence.js";
 import React from "react";
 import StalePendingAction from "./StalePendingAction.jsx";
 import { createPortal } from "react-dom";
@@ -294,7 +295,7 @@ function BookkeepingTransactionMirrorRow({
   });
   const ccAction = ccPaymentActionState?.[row.id] || {};
   const incomingAction = incomingDepositMatchActionState?.[row.id] || {};
-  const duplicateDecisionSaved = canonicalWorkflow?.duplicate_state === "reviewed_distinct" || Boolean(row.meta?.duplicate_override_decision);
+  const duplicateDecisionSaved = hasCurrentDuplicateReview(row);
   const possibleQboDuplicate = !duplicateDecisionSaved && (row.possible_qbo_duplicate === true || row.meta?.possible_qbo_duplicate === true);
   const duplicateRisk = (incomingMatch.active || possibleQboDuplicate) && !incomingMatch.confirmed;
   const isCreditCardInflow = String(row.source_qbo_account_type || row.meta?.source_qbo_account_type || "").toLowerCase().replace(/[^a-z]/g, "") === "creditcard" &&
@@ -563,10 +564,10 @@ function BookkeepingTransactionMirrorRow({
           {isHandledFeed && resolution === "categorize_new" && possibleQboDuplicate && !isPending ? (
             <>
               <label className="flex basis-full items-start gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.07] px-2 py-2 text-[11px] leading-4 text-amber-50/90">
-                <input type="checkbox" className="mt-0.5" checked={duplicateRiskAcknowledged} disabled={Boolean(row.meta?.duplicate_override_decision) || requestActive} onChange={(event) => setDuplicateRiskAcknowledged(event.target.checked)} />
-                <span>{row.meta?.duplicate_override_decision ? "Duplicate-risk review saved. This transaction was approved as distinct from the suspected QuickBooks record." : "I reviewed the possible QuickBooks match and want to categorize this transaction as new anyway. This could create a duplicate."}</span>
+                <input type="checkbox" className="mt-0.5" checked={duplicateRiskAcknowledged} disabled={duplicateDecisionSaved || requestActive} onChange={(event) => setDuplicateRiskAcknowledged(event.target.checked)} />
+                <span>{duplicateDecisionSaved ? "Duplicate-risk review saved. This transaction was approved as distinct from the suspected QuickBooks record." : "I reviewed the possible QuickBooks match and want to categorize this transaction as new anyway. This could create a duplicate."}</span>
               </label>
-              {!row.meta?.duplicate_override_decision ? (
+              {!duplicateDecisionSaved ? (
                 <button
                   type="button"
                   onClick={() => setForcePostConfirmationOpen(true)}
@@ -751,7 +752,7 @@ function BookkeepingTransactionMirrorRow({
       onCancel={() => setForcePostConfirmationOpen(false)}
       onConfirm={async () => {
         setForcePostConfirmationOpen(false);
-        await onApprove?.(row, selectedAccountId, { duplicateRiskAcknowledged: true, duplicateOverride: true, postToQboAnyway: false });
+        await onApprove?.(row, selectedAccountId, { duplicateRiskAcknowledged: true, duplicateOverride: true, reviewedCandidates: row.qbo_duplicate_candidates || [], postToQboAnyway: false });
       }}
     />
     </>
@@ -812,9 +813,7 @@ function ForcePostConfirmationModal({ open, busy, row, bankAccountLabel, selecte
   }, [open, busy, onCancel]);
 
   if (!open || typeof document === "undefined") return null;
-  const candidateAmount = candidate?.amount_minor == null
-    ? "Amount unavailable"
-    : formatMoney(Number(candidate.amount_minor) / 100);
+  const reviewCandidates = row.qbo_duplicate_candidates?.length ? row.qbo_duplicate_candidates : [candidate];
 
   return createPortal(
     <div
@@ -857,11 +856,14 @@ function ForcePostConfirmationModal({ open, busy, row, bankAccountLabel, selecte
             <ConfirmationDetail label="Bank transaction" value={`${formatMoney(row.amount)} · ${row.date || "Date unavailable"}`} />
             <ConfirmationDetail label="Destination account" value={bankAccountLabel || "Account unavailable"} />
             <ConfirmationDetail label="Selected GL account" value={selectedAccountLabel || "Account unavailable"} />
-            <ConfirmationDetail
-              label="Suspected QBO candidate"
-              value={`${candidate?.qbo_entity_type || "Transaction"} ${candidate?.qbo_entity_id || "ID unavailable"} · ${candidate?.txn_date || "Date unavailable"} · ${candidateAmount}`}
-              tone="warning"
-            />
+            {reviewCandidates.map((reviewCandidate, index) => (
+              <ConfirmationDetail
+                key={reviewCandidate?.qbo_entity_id || index}
+                label="Suspected QBO candidate"
+                value={`${reviewCandidate?.qbo_entity_type || "Transaction"} ${reviewCandidate?.qbo_entity_id || "ID unavailable"} · ${reviewCandidate?.txn_date || "Date unavailable"} · ${reviewCandidate?.amount_minor == null ? "Amount unavailable" : formatMoney(Number(reviewCandidate.amount_minor) / 100)}`}
+                tone="warning"
+              />
+            ))}
           </div>
           <div className="rounded-2xl border border-amber-300/20 bg-amber-300/[0.065] px-4 py-3.5 text-sm leading-6 text-amber-50/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]">
             The suspected candidate will remain in the audit history as rejected for this bank transaction. No QuickBooks write occurs in this step.

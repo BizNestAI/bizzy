@@ -1,0 +1,138 @@
+/* global process */
+import test from 'node:test';
+import {verifyDistinctChargeWorker} from '../helpers/distinctChargeWorkerCase.js';
+import fs from 'node:fs';
+import {monthlyReviewHandledButtons} from '../helpers/monthlyReviewHandledButtons.js';
+import {reviewHandledDuplicate} from '../../src/services/bookkeeping/handledDuplicateReviewService.js';
+import {buildCanonicalPostingPreview} from '../../src/services/bookkeeping/canonicalPostingCompiler.js';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {stalePendingResolutionDatabaseSchema} from '../helpers/stalePendingResolutionDatabaseSchema.js';
+import {withCanonicalDatabase} from '../helpers/canonicalRecheckDatabase.js';
+const container=`bizzi-handled-duplicate-${process.pid}`,network=`${container}-net`,business=randomUUID();
+function docker(args,input){const r=spawnSync('docker',args,{input,encoding:'utf8',maxBuffer:32e6});assert.equal(r.status,0,r.stderr);return r.stdout.trim();}
+let ready=false;
+function sql(text){return docker(['exec','-i',container,'psql','-U',ready?'postgres':'supabase_admin','-d','postgres','-v','ON_ERROR_STOP=1','-Atq'],text);}
+function seedAuthUser(id){docker(['exec','-i',container,'psql','-U','supabase_admin','-d','postgres','-v','ON_ERROR_STOP=1'],`insert into auth.users(id) values('${id}');`);}
+async function ok(query){const r=await query;assert.equal(r.error,null,JSON.stringify(r.error));return r.data;}
+test('Monthly Review Handled buttons: Witch recovery, MicroMart preparation and receipt replay with real PostgreSQL',{timeout:90000},async ()=>{
+ try{
+  docker(['network','create','--internal',network]);
+  docker(['run','--pull=never','--name',container,'--network',network,'-e','POSTGRES_USER=supabase_admin','-e','POSTGRES_PASSWORD=local-only','-d','postgres:17']);
+  for(let i=0;i<100;i++){if(spawnSync('docker',['exec',container,'pg_isready','-h','127.0.0.1','-U','supabase_admin']).status===0)break;await new Promise(r=>setTimeout(r,100));}
+  const directory=`/private/tmp/${container}-catalog`;fs.mkdirSync(directory,{recursive:true});
+  for(const file of ['catalog.json','supplement.json','scope-roots.json'])fs.copyFileSync(`tests/fixtures/stalePendingProduction/${file}`,`${directory}/${file}`);
+  const roots=JSON.parse(fs.readFileSync(`${directory}/scope-roots.json`));roots.relations=[...new Set([...roots.relations,'vendor_rules','transaction_splits','bookkeeping_posting_eligibility_rechecks','bookkeeping_interactive_posting_commands'])];
+  roots.functions.push('claim_bookkeeping_interactive_posting_command(text,text,timestamp with time zone,integer)');
+  fs.writeFileSync(`${directory}/scope-roots.json`,JSON.stringify(roots));
+  const build=spawnSync(process.execPath,['scripts/buildStalePendingCatalogFixture.js',directory],{encoding:'utf8'});assert.equal(build.status,0,build.stderr);
+  const original=fs.readFileSync('tests/fixtures/stalePendingProduction/prerequisites.sql','utf8');
+  const transitions=stalePendingResolutionDatabaseSchema({includeScopeCorrection:true}).slice(original.length);
+  sql(fs.readFileSync(`${directory}/prerequisites.sql`,'utf8')+transitions);ready=true;
+  for(const file of ['20261120233000_handled_exclusion_posting_safety.sql','20261123230000_canonical_posting_shape_authority.sql','20261124000000_restore_posting_execution_taxonomy_guard.sql','20261124020000_pre_provider_posting_failure_lifecycle.sql'])sql(fs.readFileSync(`supabase/migrations/${file}`,'utf8'));
+  const migration=fs.readFileSync('supabase/migrations/20261125010000_reviewed_distinct_charge_schedule.sql','utf8');
+  const previous=sql("select md5(pg_get_functiondef('public.auto_post_technical_block(public.transaction_categorizations,text,jsonb,date)'::regprocedure))");
+  assert.throws(()=>sql(migration.replace("notify pgrst,'reload schema';","select 1/0;notify pgrst,'reload schema';")),/division by zero/);
+  assert.equal(sql("select to_regprocedure('public.inspect_distinct_charge_schedule(uuid,uuid,text)') is null"),'t');
+  sql(migration);
+  assert.equal(sql("select md5(pg_get_functiondef('public.auto_post_technical_block(public.transaction_categorizations,text,jsonb,date)'::regprocedure))"),previous);
+  for(const signature of ['public.inspect_distinct_charge_schedule(uuid,uuid,text)','public.schedule_reviewed_distinct_charge(uuid,uuid,uuid,text,uuid,numeric,text)']) {
+   assert.equal(sql(`select has_function_privilege('service_role','${signature}','execute') and not has_function_privilege('anon','${signature}','execute') and not has_function_privilege('authenticated','${signature}','execute')`),'t');
+   assert.equal(sql(`select pg_get_userbyid(proowner)||'|'||prosecdef||'|'||array_to_string(proconfig,',') from pg_proc where oid='${signature}'::regprocedure`),'postgres|true|search_path=pg_catalog, public');
+  }
+  sql("alter role postgres password 'local-only';");
+  await withCanonicalDatabase({container,network},async db=>{
+   process.env.SUPABASE_URL=db.supabaseUrl;process.env.SUPABASE_SERVICE_ROLE_KEY=db.supabaseKey;
+   process.env.QB_ENVIRONMENT='production';process.env.NODE_ENV='test';
+   const actor=randomUUID(),source=randomUUID(),other=randomUUID();seedAuthUser(actor);
+   sql(`insert into public.business_profiles(id,business_name,industry,team_size,state,services_offered,auto_post_to_quickbooks,bookkeeping_start_date) values('${business}','Synthetic','Synthetic',1,'NC','Synthetic',true,'2026-01-01');
+    insert into public.user_profiles(id,email) values('${actor}','museum@example.invalid');
+    insert into public.internal_staff_users(user_id,role,active) values('${actor}','owner_admin',true);
+    insert into public.plaid_items(business_id,plaid_item_id,plaid_env,plaid_access_token,status) values('${business}','card','production','synthetic','connected');
+    insert into public.plaid_accounts(business_id,plaid_item_id,plaid_account_id,plaid_env,name) values('${business}','card','card','production','CREDIT CARD');
+    insert into public.quickbooks_tokens(business_id,access_token,refresh_token,realm_id,qbo_env) values('${business}','synthetic','synthetic','museum-realm','production');
+    insert into public.qbo_accounts_cache(business_id,realm_id,qbo_env,qbo_account_id,name,account_type) values
+    ('${business}','museum-realm','production','source-card','CREDIT CARD','Credit Card'),('${business}','museum-realm','production','entertainment','Entertainment','Expense');
+    insert into public.plaid_qbo_account_mappings(business_id,plaid_account_id,qbo_account_id,qbo_account_name,qbo_account_type) values('${business}','card','source-card','CREDIT CARD','CreditCard');
+    insert into public.bank_transactions(id,business_id,plaid_item_id,plaid_account_id,plaid_transaction_id,plaid_env,date,amount,direction,pending,name,merchant_name) values
+    ('${source}','${business}','card','card','source-one','production','2026-11-09',-28,'OUTFLOW',false,'WITCH DUNGEON MUSEUM','Witch Dungeon Museum'),
+    ('${other}','${business}','card','card','source-two','production','2026-11-09',-28,'OUTFLOW',false,'WITCH DUNGEON MUSEUM','Witch Dungeon Museum');`);
+   const candidate={qbo_txn_id:'2209',qbo_txn_type:'CreditCardCharge',txn_date:'2026-11-09',amount:28,account_matches:true,date_matches:true,amount_matches:true,source_qbo_account_id:'source-card',destination_qbo_account_id:'entertainment'};
+   const meta={safe_to_auto_post:true,posting_in_progress:false,qbo_duplicate_detection_confidence:'AMBIGUOUS',possible_qbo_duplicate:true,qbo_duplicate_candidates:[candidate],post_idempotency_key:'original-key',posting_execution_request_id:'original-request'};
+   const sourceSummary={amount:-28,date:'2026-11-09',plaid_transaction_id:'source-one',final_qbo_account_id:'entertainment',mapped_qbo_account_id:'source-card'};
+   await ok(db.from('qbo_posted_transactions').insert([
+    {business_id:business,transaction_id:source,qbo_env:'production',realm_id:'museum-realm',status:'pending',attempt_count:1,qbo_txn_type:'CreditCardCharge',request_id:'original-request',idempotency_key:'original-key',error:'possible_qbo_duplicate',payload_summary:sourceSummary,last_error:{message:'possible_qbo_duplicate'},response_summary:{duplicate_detection_confidence:'AMBIGUOUS',candidates:[candidate]}}
+   ]));
+   await ok(db.from('transaction_categorizations').insert([
+    {business_id:business,transaction_id:other,status:'approved',final_qbo_account_id:'entertainment',post_after:new Date(Date.now()+3600000).toISOString(),meta:{safe_to_auto_post:true}},
+    {business_id:business,transaction_id:source,status:'failed',post_error:'possible_qbo_duplicate',final_qbo_account_id:'entertainment',final_qbo_account_name:'Entertainment',meta}
+   ]));
+   const firstCat=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',other).single());
+   await verifyDistinctChargeWorker({db,businessId:business,transactionId:other,postAfter:firstCat.post_after,first:true});
+   const firstReceipt=await ok(db.from('qbo_posted_transactions').select('*').eq('transaction_id',other).single());
+   assert.equal(firstReceipt.qbo_txn_id,'2209');
+
+   const buttonFor = (id, accountId, candidates) => monthlyReviewHandledButtons({businessId:business,row:{id,date:'2026-11-09',qbo_duplicate_candidates:candidates},accountId,
+     request:async(path,options)=>{
+       if(path.endsWith('/post-qbo-preview')) return {preview:await buildCanonicalPostingPreview({db,businessId:business,transactionId:id})};
+       assert.ok(path.endsWith('/approve'));assert.equal(options.body.duplicate_override,true);
+       return reviewHandledDuplicate({db,businessId:business,transactionId:id,actorId:actor,accountId,candidates:options.body.reviewed_candidates,confirmed:options.body.duplicate_risk_acknowledged});
+     }});
+   const witchButtons=buttonFor(source,'entertainment',[candidate]);
+   await witchButtons.confirm();assert.equal(witchButtons.state.error,'');assert.match(witchButtons.state.errors[source],/Separate charge confirmed/);
+   const witch=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',source).single());
+   assert.equal(witch.status,'failed');assert.equal(witch.review_status,'handled');assert.ok(witch.post_after);assert.equal(witch.final_qbo_account_id,'entertainment');
+   await witchButtons.confirm();assert.match(witchButtons.state.errors[source],/already saved/);
+   await witchButtons.preview();assert.ok(witchButtons.state.modal?.transaction.posting_preview.preview_token,JSON.stringify(witchButtons.state));
+   await verifyDistinctChargeWorker({db,businessId:business,transactionId:source,postAfter:witch.post_after,existingReceipt:firstReceipt.response,interactive:true,actorId:actor});
+   assert.equal((await ok(db.from('qbo_posted_transactions').select('id').eq('business_id',business).eq('status','posted'))).length,2);
+
+   // MicroMart: an already-posted Nov 25 source and a Nov 24 source whose
+   // review was saved before discovery returned different candidates.
+   const microOther=randomUUID(),micro=randomUUID();
+   await ok(db.from('qbo_accounts_cache').insert({business_id:business,realm_id:'museum-realm',qbo_env:'production',qbo_account_id:'meals',name:'Meals',account_type:'Expense'}));
+   await ok(db.from('bank_transactions').insert([microOther,micro].map((id,index)=>({id,business_id:business,plaid_item_id:'card',plaid_account_id:'card',plaid_transaction_id:id,plaid_env:'production',date:index?'2026-11-24':'2026-11-25',amount:-5.4,direction:'OUTFLOW',pending:false,name:'MICRO MART 650000013ATLANTA',merchant_name:'Micromart'}))));
+   await ok(db.from('transaction_categorizations').insert([microOther,micro].map(id=>({business_id:business,transaction_id:id,status:'approved',final_qbo_account_id:'meals',final_qbo_account_name:'Meals',post_after:new Date(Date.now()+3600000).toISOString(),meta:{safe_to_auto_post:true}}))));
+   await verifyDistinctChargeWorker({db,businessId:business,transactionId:microOther,postAfter:new Date(Date.now()+3600000).toISOString(),first:true,amount:5.4,targetAccount:'meals',targetName:'Meals',receiptId:'2236'});
+   const microReceipt=await ok(db.from('qbo_posted_transactions').select('*').eq('transaction_id',microOther).single());
+   const newCandidate={qbo_txn_id:'2236',qbo_txn_type:'CreditCardCharge',txn_date:'2026-11-25',amount:5.4,source_qbo_account_id:'source-card',destination_qbo_account_id:'meals'};
+   await ok(db.from('transaction_categorizations').update({post_after:null,meta:{safe_to_auto_post:true,possible_qbo_duplicate:true,qbo_duplicate_candidates:[newCandidate],duplicate_override_decision:{decision_version:3,reviewed_candidates:[{...newCandidate,qbo_txn_id:'2216'}]}}}).eq('transaction_id',micro));
+   const microButtons=buttonFor(micro,'meals',[newCandidate]);
+   await assert.rejects(()=>reviewHandledDuplicate({db,businessId:business,transactionId:micro,actorId:randomUUID(),accountId:'meals',candidates:[newCandidate],confirmed:true}));
+   await assert.rejects(()=>reviewHandledDuplicate({db,businessId:randomUUID(),transactionId:micro,actorId:actor,accountId:'meals',candidates:[newCandidate],confirmed:true}));
+   const beforeReview=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',micro).single());
+   const reviewArgs={db,businessId:business,transactionId:micro,actorId:actor,accountId:'meals',candidates:[newCandidate],confirmed:true};
+   await assert.rejects(()=>reviewHandledDuplicate({...reviewArgs,candidates:[{...newCandidate,amount:9}]}),/candidate_changed/);
+   await ok(db.from('transaction_categorizations').update({meta:{...beforeReview.meta,ambiguous_provider_outcome:true}}).eq('transaction_id',micro));
+   await assert.rejects(()=>reviewHandledDuplicate(reviewArgs),/provider_write_ambiguity/);
+   await ok(db.from('transaction_categorizations').update({meta:beforeReview.meta}).eq('transaction_id',micro));
+   await ok(db.from('bookkeeping_posting_jobs').update({lease_owner:'other-worker',lease_expires_at:new Date(Date.now()+60000).toISOString()}).eq('transaction_id',micro));
+   await assert.rejects(()=>reviewHandledDuplicate(reviewArgs),/provider_write_ambiguity/);
+   await ok(db.from('bookkeeping_posting_jobs').update({lease_owner:null,lease_expires_at:null}).eq('transaction_id',micro));
+   await microButtons.confirm();assert.match(microButtons.state.errors[micro],/review saved/);
+   const reviewedMicro=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',micro).single());
+   assert.equal(reviewedMicro.status,'approved');assert.equal(reviewedMicro.post_after,null);assert.equal(reviewedMicro.meta.duplicate_review_history.length,1);
+   await microButtons.confirm();assert.match(microButtons.state.errors[micro],/already saved/);
+   await microButtons.preview();assert.ok(microButtons.state.modal?.transaction.posting_preview.preview_token,JSON.stringify(microButtons.state));
+   const extra=structuredClone(microReceipt.response);extra.Id='2231';
+   // A newly discovered candidate is not covered by the saved 2236 decision.
+   await verifyDistinctChargeWorker({db,businessId:business,transactionId:micro,postAfter:new Date(Date.now()+3600000).toISOString(),existingReceipt:microReceipt.response,discoveredReceipts:[extra],interactive:true,actorId:actor,amount:5.4,targetAccount:'meals',targetName:'Meals',expectBlock:'duplicate_candidate_changed_review_again',expectedWrites:2});
+   const afterBlock=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',micro).single());
+   assert.equal(afterBlock.meta.duplicate_override_decision.request_id,reviewedMicro.meta.duplicate_override_decision.request_id);
+   assert.equal(afterBlock.post_after,null);
+   // The newly returned record must acquire independent evidence before it can
+   // be reviewed. Unowned candidates remain blocked.
+   await assert.rejects(()=>reviewHandledDuplicate({...reviewArgs,candidates:afterBlock.meta.qbo_duplicate_candidates}),/receipt_not_owned/);
+   // Fixture models the operator returning to the unchanged confirmed 2236
+   // candidate after correcting the provider discovery response.
+   await ok(db.from('transaction_categorizations').update({meta:{...afterBlock.meta,qbo_duplicate_candidates:[newCandidate]}}).eq('transaction_id',micro));
+   await microButtons.confirm();assert.match(microButtons.state.errors[micro],/already saved/);
+   await verifyDistinctChargeWorker({db,businessId:business,transactionId:micro,postAfter:new Date(Date.now()+3600000).toISOString(),existingReceipt:microReceipt.response,interactive:true,actorId:actor,amount:5.4,targetAccount:'meals',targetName:'Meals',receiptId:'micro-second'});
+   assert.equal((await ok(db.from('bookkeeping_posting_jobs').select('id').eq('business_id',business).eq('transaction_id',micro))).length,1);
+   assert.equal((await ok(db.from('qbo_posted_transactions').select('id').eq('business_id',business).eq('transaction_id',micro))).length,1);
+   await microButtons.confirm();assert.match(microButtons.state.errors[micro],/confirmed_or_posted_transaction_protected/);
+   await microButtons.preview();assert.match(microButtons.state.errors[micro],/already posted/);
+  });
+ }finally{spawnSync('docker',['rm','-f',container]);spawnSync('docker',['network','rm',network]);}
+});

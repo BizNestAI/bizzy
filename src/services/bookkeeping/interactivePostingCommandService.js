@@ -1,3 +1,4 @@
+import { hasCurrentDuplicateReview } from "./duplicateReviewEvidence.js";
 import { statementPendingWorkflowRow } from "./statementPendingAuthority.js";
 /* global process */
 import crypto from "crypto";
@@ -89,9 +90,11 @@ function postingFailureResult({ transactionId, error, childOperationId = null, p
     safeMessage = "Bizzi could not prepare this posting. QuickBooks was not changed.";
     action = "retry";
     retryable = true;
-  } else if (/possible.*duplicate|duplicate_preflight|existing_qbo|match.*review/.test(normalized)) {
+  } else if (/possible.*duplicate|duplicate_preflight|duplicate_candidate_changed|existing_qbo|match.*review/.test(normalized)) {
     safeReasonCode = "possible_existing_qbo_transaction";
-    safeMessage = "A possible existing QuickBooks transaction must be reviewed first.";
+    safeMessage = normalized === "duplicate_candidate_changed_review_again"
+      ? "Review saved, but posting found a new or changed QuickBooks candidate. Review the updated candidate before posting; QuickBooks was not changed."
+      : "A possible existing QuickBooks transaction must be reviewed first.";
     action = "review_match";
     retryable = false;
   } else if (/account|mapping|unsupported.*transaction|vendor/.test(normalized)) {
@@ -457,7 +460,7 @@ export async function requestInteractiveTransactionPosting({
       .eq("transaction_id", transactionId)
       .maybeSingle(),
     db.from("bank_transactions")
-      .select("id,direction,pending,amount")
+      .select("id,date,direction,pending,amount,plaid_account_id")
       .eq("business_id", businessId)
       .eq("id", transactionId)
       .maybeSingle(),
@@ -491,8 +494,16 @@ export async function requestInteractiveTransactionPosting({
   const forceDecision = row.meta?.duplicate_override_decision || row.meta?.incoming_deposit_resolution;
   const durableDuplicateOverride = forceDecision?.decision === "categorize_as_new_despite_duplicate_risk" &&
     forceDecision?.decision_version >= 3 &&
-    Array.isArray(forceDecision?.reviewed_candidate_ids) &&
-    forceDecision.reviewed_candidate_ids.length > 0;
+    Array.isArray(forceDecision?.reviewed_candidates) &&
+    forceDecision.reviewed_candidates.length > 0;
+  const reviewMaterial = forceDecision?.transaction_fingerprint;
+  if (durableDuplicateOverride && reviewMaterial && (
+    forceDecision.business_id !== businessId || forceDecision.transaction_id !== transactionId ||
+    forceDecision.selected_qbo_account_id !== row.final_qbo_account_id ||
+    reviewMaterial.date !== bankResult.data?.date || Number(reviewMaterial.amount) !== Number(bankResult.data?.amount) ||
+    reviewMaterial.direction !== bankResult.data?.direction || reviewMaterial.plaid_account_id !== bankResult.data?.plaid_account_id)) {
+    throw Object.assign(new Error("duplicate_review_transaction_changed"), { code: "duplicate_review_transaction_changed", status: 409 });
+  }
   const reviewedSoftDuplicate = durableDuplicateOverride ||
     (allowReviewedSoftDuplicate === true && (
       forceDecision?.source === "monthly_review_force_post" &&
@@ -526,7 +537,7 @@ export async function requestInteractiveTransactionPosting({
     rememberForFuture: false,
     transactionIds: [transactionId],
     expectedRowVersions: { [transactionId]: row.updated_at },
-    idempotencyKey: idempotencyKey || `manual-post:${transactionId}:${row.updated_at || "current"}`,
+    idempotencyKey: idempotencyKey || `manual-post:${transactionId}:${forceDecision?.request_id || forceDecision?.idempotency_key || row.meta?.distinct_charge_schedule?.idempotency_key || row.updated_at || "current"}`,
   });
   // Commands created by the deployed expense-validator defect are safe to
   // resume under the same idempotency identity only when they failed before a
@@ -534,7 +545,10 @@ export async function requestInteractiveTransactionPosting({
   // to that confirmed pre-provider failure code.
   const legacyPreProviderFailure = decision.reused === true &&
     decision.command?.state === INTERACTIVE_COMMAND_STATES.FAILED &&
-    ["qbo_account_not_eligible", "posting_action_not_permitted", "interactive_posting_child_result_missing", "manual_post_not_completed"].includes(decision.command?.failure_code) &&
+    !hasActualProviderWriteBoundary(decision.command) &&
+    decision.command?.selected_qbo_account_id === row.final_qbo_account_id &&
+    ["qbo_account_not_eligible", "posting_action_not_permitted", "interactive_posting_child_result_missing", "manual_post_not_completed", "duplicate_candidate_changed_review_again"].includes(decision.command?.failure_code) &&
+    (decision.command?.failure_code !== "duplicate_candidate_changed_review_again" || hasCurrentDuplicateReview(row)) &&
     Object.values(decision.command?.child_operations || {}).every((value) => !value) &&
     (decision.command?.qbo_receipt_ids || []).length === 0;
   if (legacyPreProviderFailure) {
@@ -543,6 +557,7 @@ export async function requestInteractiveTransactionPosting({
       operationId: decision.operation_id,
       states: [INTERACTIVE_COMMAND_STATES.FAILED],
       patch: {
+        expected_row_versions: { ...decision.command.expected_row_versions, [transactionId]: row.updated_at },
         state: INTERACTIVE_COMMAND_STATES.ACCEPTED,
         stage: INTERACTIVE_COMMAND_STATES.ACCEPTED,
         stage_started_at: nowIso(),

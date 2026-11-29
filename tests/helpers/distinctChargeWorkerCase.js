@@ -5,13 +5,13 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 
-export async function verifyDistinctChargeWorker({db,businessId,transactionId,postAfter,existingReceipt,first=false}) {
- const directory=fs.mkdtempSync('/private/tmp/bizzi-distinct-worker-'),RealDate=Date,writes=existingReceipt?[structuredClone(existingReceipt)]:[];
+export async function verifyDistinctChargeWorker({db,businessId,transactionId,postAfter,existingReceipt,first=false,interactive=false,actorId=null,expectedWrites=null,amount=28,targetAccount='entertainment',targetName='Entertainment',receiptId=null,discoveredReceipts=[],expectBlock=null}) {
+ const directory=fs.mkdtempSync('/private/tmp/bizzi-distinct-worker-'),RealDate=Date,writes=[...(existingReceipt?[structuredClone(existingReceipt)]:[]),...structuredClone(discoveredReceipts)];
  globalThis.__distinctChargeWorker={db,qbo:{
-  findAccounts(_criteria,cb){cb(null,{QueryResponse:{Account:[{Id:'source-card',Name:'CREDIT CARD',AccountType:'Credit Card',Active:true},{Id:'entertainment',Name:'Entertainment',AccountType:'Expense',Active:true}]}});},
+  findAccounts(_criteria,cb){cb(null,{QueryResponse:{Account:[{Id:'source-card',Name:'CREDIT CARD',AccountType:'Credit Card',Active:true},{Id:targetAccount,Name:targetName,AccountType:'Expense',Active:true}]}});},
   findPurchases(_criteria,cb){cb(null,{QueryResponse:{Purchase:writes}});},
   findVendors(_criteria,cb){cb(null,{QueryResponse:{Vendor:[]}});},
-  createPurchase(payload,cb){writes.push({Id:first?'2209':'synthetic-second-receipt',SyncToken:'0',...structuredClone(payload)});cb(null,writes.at(-1));},
+  createPurchase(payload,cb){writes.push({Id:receiptId||(first?'2209':'synthetic-second-receipt'),SyncToken:'0',...structuredClone(payload)});cb(null,writes.at(-1));},
  }};
  try {
   const stubs={
@@ -29,19 +29,36 @@ export async function verifyDistinctChargeWorker({db,businessId,transactionId,po
    return `export async function ${name}(){throw Error('Unexpected token operation: ${name}');}`;
   }).join('\n');
   const outfile=path.join(directory,'worker.mjs');
-  await build({stdin:{contents:'export {runBooksPostOnce} from "./src/jobs/booksPost.cron.js";',resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',packages:'external',outfile,
+  await build({stdin:{contents:'export {runBooksPostOnce,postSingleBookkeepingTransactionNow} from "./src/jobs/booksPost.cron.js";',resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',packages:'external',outfile,
    banner:{js:`import {createRequire} from 'node:module';const require=createRequire(${JSON.stringify(path.join(process.cwd(),'package.json'))});`},
    plugins:[{name:'local-provider-boundaries',setup(plugin){plugin.onResolve({filter:/\.js$/},args=>{const key=path.basename(args.path);if(key in stubs)return {path:key,namespace:'local'};});plugin.onLoad({filter:/.*/,namespace:'local'},args=>({contents:stubs[args.path]}));}}]});
   fs.symlinkSync(path.join(process.cwd(),'node_modules'),path.join(directory,'node_modules'),'dir');
   const worker=await import(pathToFileURL(outfile));
   const due=Date.parse(postAfter)+1000;
   globalThis.Date=class extends RealDate {constructor(...args){super(...(args.length?args:[due]));}static now(){return due;}};
-  const result=await worker.runBooksPostOnce({businessId,transactionIds:[transactionId],skipMerchantApprovalOperations:true});
-  assert.equal(writes.length,first?1:2,JSON.stringify(result));
-  assert.equal(writes.at(-1).PaymentType,'CreditCard');assert.equal(writes.at(-1).TotalAmt,28);
-  assert.equal(writes.at(-1).AccountRef.value,'source-card');assert.equal(writes.at(-1).Line[0].AccountBasedExpenseLineDetail.AccountRef.value,'entertainment');
+  let result;
+  if (interactive) {
+    const { requestInteractiveTransactionPosting, processInteractivePostingCommand } = await import('../../src/services/bookkeeping/interactivePostingCommandService.js');
+    const request = await requestInteractiveTransactionPosting({db,businessId,transactionId,actorId});
+    result = await processInteractivePostingCommand({db,operationId:request.operation_id,workerId:'test-manual',postTransactionNow:worker.postSingleBookkeepingTransactionNow});
+    if (expectBlock) {
+      assert.equal(result.error,expectBlock,JSON.stringify(result));
+      const {getInteractivePostingCommandStatus}=await import('../../src/services/bookkeeping/interactivePostingCommandService.js');
+      const status=await getInteractivePostingCommandStatus({db,businessId,operationId:request.operation_id});
+      assert.match(status.user_message,/new or changed QuickBooks candidate/);
+      assert.equal(writes.length,expectedWrites);
+      await processInteractivePostingCommand({db,operationId:request.operation_id,workerId:'test-replay',postTransactionNow:worker.postSingleBookkeepingTransactionNow});
+      assert.equal(writes.length,expectedWrites);return status;
+    }
+    const replay = await requestInteractiveTransactionPosting({db,businessId,transactionId,actorId});
+    assert.equal(replay.operation_id,request.operation_id,JSON.stringify(replay));
+    await processInteractivePostingCommand({db,operationId:request.operation_id,workerId:'test-manual',postTransactionNow:worker.postSingleBookkeepingTransactionNow});
+  } else result=await worker.runBooksPostOnce({businessId,transactionIds:[transactionId],skipMerchantApprovalOperations:true});
+  assert.equal(writes.length,expectedWrites??(first?1:2),JSON.stringify(result));
+  assert.equal(writes.at(-1).PaymentType,'CreditCard');assert.equal(writes.at(-1).TotalAmt,amount);
+  assert.equal(writes.at(-1).AccountRef.value,'source-card');assert.equal(writes.at(-1).Line[0].AccountBasedExpenseLineDetail.AccountRef.value,targetAccount);
   const receipt=await db.from('qbo_posted_transactions').select('*').eq('business_id',businessId).eq('transaction_id',transactionId);
-  assert.equal(receipt.error,null,JSON.stringify(receipt.error));assert.equal(receipt.data.length,1);assert.equal(receipt.data[0].status,'posted');assert.equal(receipt.data[0].qbo_txn_id,first?'2209':'synthetic-second-receipt');
-  await worker.runBooksPostOnce({businessId,transactionIds:[transactionId],skipMerchantApprovalOperations:true});assert.equal(writes.length,first?1:2,'Replay cannot write again');
+  assert.equal(receipt.error,null,JSON.stringify(receipt.error));assert.equal(receipt.data.length,1);assert.equal(receipt.data[0].status,'posted');assert.equal(receipt.data[0].qbo_txn_id,receiptId||(first?'2209':'synthetic-second-receipt'));
+  await worker.runBooksPostOnce({businessId,transactionIds:[transactionId],skipMerchantApprovalOperations:true});assert.equal(writes.length,expectedWrites??(first?1:2),'Replay cannot write again');
  } finally {globalThis.Date=RealDate;delete globalThis.__distinctChargeWorker;fs.rmSync(directory,{recursive:true,force:true});}
 }

@@ -1668,6 +1668,7 @@ export default function MonthlyReviewConsole() {
               direction: row.direction, plaid_account_id: row.plaid_account_id || row.plaidAccountId,
             } : null,
             duplicate_override: options?.duplicateOverride === true,
+            reviewed_candidates: options?.reviewedCandidates || [],
             post_to_qbo_anyway: options?.postToQboAnyway === true,
             learn_reusable_rule: learnReusableRule,
             only_this_transaction: learnReusableRule === false,
@@ -1699,14 +1700,8 @@ export default function MonthlyReviewConsole() {
         }));
         await refreshAfterFeedAction();
       } else if (actionKey === "approve" && options?.duplicateOverride === true) {
-        const recovery = await runMonthlyReviewTransactionRecovery({
-          request: safeFetch,
-          runId: detail.run.id,
-          businessId: selectedBusinessId,
-          transactionId,
-          refreshPersistedFeeds: refreshAfterRecovery,
-        });
-        setBookkeepingFeedActionErrors((current) => ({ ...current, [transactionId]: recovery.message }));
+        setBookkeepingFeedActionErrors((current) => ({ ...current, [transactionId]: result?.message || "Review saved. Ready to preview posting." }));
+        await refreshAfterFeedAction();
       } else if (actionKey === "approve") {
         patchBookkeepingFeedsAfterApproval(row, accountId, result);
       } else if (actionKey === "reclassify") {
@@ -1740,7 +1735,7 @@ export default function MonthlyReviewConsole() {
       });
       setBusyFeedAction("");
     }
-  }, [bookkeepingRulePreferences, detail?.run?.id, month, mirrorFeedAccounts, patchBookkeepingFeedsAfterApproval, patchBookkeepingFeedsAfterReclassification, refreshAfterFeedAction, refreshAfterRecovery, selectedBusinessId]);
+  }, [bookkeepingRulePreferences, detail?.run?.id, month, mirrorFeedAccounts, patchBookkeepingFeedsAfterApproval, patchBookkeepingFeedsAfterReclassification, refreshAfterFeedAction, selectedBusinessId]);
 
   const recoverBookkeepingFeedRow = useCallback(async (event, row) => {
     event?.preventDefault?.();

@@ -1,3 +1,4 @@
+import { reviewHandledDuplicate } from "../../services/bookkeeping/handledDuplicateReviewService.js";
 import { pendingResolutionSummary } from "../../services/bookkeeping/pendingResolutionCompatibility.js";
 import { requireStatementPendingAdministrator } from "../_shared/statementPendingAdmin.js";
 /* global process */
@@ -2372,6 +2373,12 @@ router.post(["/runs/:runId/transactions/:transactionId/approve", "/businesses/:b
       ["approved", "auto_approved", "failed", "handled"].includes(String(currentCategorization?.status || "").toLowerCase());
     if (duplicateOverride && !isHandledDuplicateOverride) {
       return res.status(409).json({ ok: false, error: "duplicate_override_not_available", message: "This duplicate-risk override is no longer available." });
+    }
+    if (isHandledDuplicateOverride && req.body?.post_to_qbo_anyway !== true) {
+      const review = await reviewHandledDuplicate({ db: supabase, businessId: run.business_id, transactionId,
+        actorId: req.user?.id, accountId, candidates: req.body?.reviewed_candidates,
+        confirmed: req.body?.duplicate_risk_acknowledged === true });
+      return res.json(review);
     }
     if (isHandledDuplicateOverride && req.body?.duplicate_risk_acknowledged !== true) {
       return res.status(409).json({ ok: false, error: "duplicate_risk_acknowledgement_required", message: "Review the possible QuickBooks match and acknowledge the duplicate risk before continuing." });

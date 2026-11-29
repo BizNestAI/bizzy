@@ -1,3 +1,4 @@
+import { hasCurrentDuplicateReview } from "./duplicateReviewEvidence.js";
 import { deriveQboPostingLifecycle } from "./qboPostingLifecycle.js";
 import { hasManualAccountAuthority } from "./postingDecisionAuthority.js";
 import { classifyPostingFailure } from "./postingFailureClassification.js";
@@ -364,7 +365,7 @@ export function deriveCanonicalDuplicateState(row = {}) {
   if (meta.provider_outcome_unknown === true) return "provider_outcome_unknown";
   if (meta.incoming_deposit_match_status === "confirmed" || meta.matched_existing_qbo === true) return "confirmed_existing_match";
   if (meta.duplicate_check_in_progress === true) return "checking";
-  if (meta.duplicate_override_decision || (hasFinalCategorizeAsNewResolution(row) && meta.incoming_deposit_match_check === "unavailable_manual_override")) return "reviewed_distinct";
+  if (hasCurrentDuplicateReview(row) || (hasFinalCategorizeAsNewResolution(row) && meta.incoming_deposit_match_check === "unavailable_manual_override")) return "reviewed_distinct";
   const candidates = Array.isArray(meta.qbo_duplicate_candidates) ? meta.qbo_duplicate_candidates : [];
   const blockingCandidates = candidates.filter((candidate) => candidate?.informational_only !== true && candidate?.consumed_by_another_transaction !== true);
   if (blockingCandidates.length) return "candidate_requires_review";
