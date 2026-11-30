@@ -105,6 +105,6 @@ test("Excluded feed exposes compact Restore in both sessions and never offers ap
   assert.match(page, /showRestoreExcluded=\{isExcludedTab\}/);
   assert.match(page, /const handleRestoreExcluded = async \(id\) => \{\s*if \(!businessId \|\| !canBookkeepingWrite\) return/);
   const restore = feed.slice(feed.indexOf("{showRestoreExcluded ? ("), feed.indexOf(") : isPosted ? (", feed.indexOf("{showRestoreExcluded ? (")));
-  assert.match(restore, /h-6 w-auto self-start/);
+  assert.match(restore, /h-6 w-auto shrink-0/);
   assert.match(feed, /activeFeed === "excluded" \? \(/);
 });

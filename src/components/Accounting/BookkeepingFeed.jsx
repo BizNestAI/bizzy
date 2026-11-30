@@ -1653,13 +1653,13 @@ export default function BookkeepingFeed({
                   </button>
                 ) : null}
               </div>
-              <div className="relative z-[20] flex min-w-0 flex-col items-stretch gap-1 overflow-hidden text-slate-200 text-[11px] leading-tight whitespace-nowrap">
+              <div className={`relative z-[20] flex min-w-0 gap-1 overflow-hidden text-slate-200 text-[11px] leading-tight whitespace-nowrap ${showRestoreExcluded ? "flex-row items-center" : "flex-col items-stretch"}`}>
                 {showRestoreExcluded ? (
                   <button
                     type="button"
                     onClick={() => onRestoreExcluded?.(txn.id)}
                     disabled={readOnly}
-                    className="inline-flex h-6 w-auto self-start items-center justify-center rounded-full border border-emerald-300/35 bg-emerald-500/10 px-2 text-[10px] font-semibold text-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-200 disabled:opacity-45"
+                    className="inline-flex h-6 w-auto shrink-0 items-center justify-center rounded-full border border-emerald-300/35 bg-emerald-500/10 px-2 text-[10px] font-semibold text-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-200 disabled:opacity-45"
                   >
                     Restore
                   </button>
