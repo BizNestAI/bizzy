@@ -16,7 +16,7 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
   if (c.qbo_txn_id || c.posted_at || c.excluded_at) fail('confirmed_or_posted_transaction_protected');
   if (!['approved', 'auto_approved', 'handled', 'failed'].includes(c.status)) fail('transaction_not_handled');
   const current = c.meta?.qbo_duplicate_candidates || [];
-  if (!current.length || duplicateReviewSignature(current) !== duplicateReviewSignature(candidates || [])) fail('duplicate_candidate_changed_review_again');
+  if (!current.length || !current.every(candidate => (candidates || []).some(shown => duplicateReviewSignature([shown]) === duplicateReviewSignature([candidate])))) fail('duplicate_candidate_changed_review_again');
   if (current.some(x => x.deterministic === true || !['purchase'].includes(reviewedCandidateIdentity(x).type))) fail('duplicate_override_protected_candidate');
   const bank = await value(db.from('bank_transactions').select('*').eq('business_id', businessId).eq('id', transactionId).single());
   if (bank.pending !== false || bank.direction !== 'OUTFLOW' || Number(bank.amount) >= 0 || bank.is_archived || c.is_archived) fail('settled_outflow_required');
@@ -39,12 +39,26 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
     (intent.response_summary?.confirmation_required === true || intent.error === 'possible_qbo_duplicate') &&
     ['AMBIGUOUS', 'HIGH_CONFIDENCE_PROBABLE_DUPLICATE', 'LOW_CONFIDENCE_FUZZY'].includes(intent.response_summary?.duplicate_detection_confidence)
   )) fail('provider_write_ambiguity_requires_review');
+  const previousDecision = meta.duplicate_override_decision;
+  const material = { date: bank.date, amount: Number(bank.amount), direction: bank.direction, plaid_account_id: bank.plaid_account_id };
+  const sameMaterial = decision => decision?.business_id === businessId && decision?.transaction_id === transactionId && decision?.selected_qbo_account_id === accountId &&
+    decision?.transaction_fingerprint?.date === bank.date && Number(decision?.transaction_fingerprint?.amount) === Number(bank.amount) &&
+    decision?.transaction_fingerprint?.direction === bank.direction && decision?.transaction_fingerprint?.plaid_account_id === bank.plaid_account_id;
+  // Keep prior v5 decisions only when the complete source material still agrees.
+  // Their owner-bound receipts are revalidated below, not trusted from metadata.
+  const reusable = [previousDecision, ...(meta.duplicate_review_history || [])].filter(x => x?.decision_version === 5 && sameMaterial(x))
+    .flatMap(x => x.reviewed_candidates || []);
+  const combined = new Map(reusable.map(x => [reviewedCandidateIdentity(x).id, x]));
+  for (const candidate of current) combined.set(reviewedCandidateIdentity(candidate).id, candidate);
   const reviewed = [];
-  for (const candidate of current) {
+  for (const candidate of combined.values()) {
     const receipts = await value(db.from('qbo_posted_transactions').select('*').eq('business_id', businessId).eq('qbo_env', env).eq('qbo_txn_id', reviewedCandidateIdentity(candidate).id).eq('status', 'posted'));
     if (receipts.length !== 1 || receipts[0].transaction_id === transactionId || !receipts[0].response || (intent && receipts[0].realm_id !== intent.realm_id)) fail('distinct_charge_receipt_not_owned_by_other');
     const receipt = receipts[0];
     const other = await value(db.from('bank_transactions').select('*').eq('business_id', businessId).eq('id', receipt.transaction_id).single());
+    const priorOwner = reusable.find(x => reviewedCandidateIdentity(x).id === reviewedCandidateIdentity(candidate).id)?.conflict_transaction_id;
+    const shown = (candidates || []).find(x => reviewedCandidateIdentity(x).id === reviewedCandidateIdentity(candidate).id);
+    if (priorOwner && priorOwner !== other.id && shown?.conflict_transaction_id !== other.id) fail('duplicate_candidate_owner_changed');
     const identity = reviewedCandidateIdentity(candidate);
     if (other.pending !== false || other.is_archived || !other.plaid_transaction_id || other.plaid_transaction_id === bank.plaid_transaction_id ||
         other.plaid_account_id !== bank.plaid_account_id || other.plaid_env !== bank.plaid_env || Number(other.amount) !== Number(bank.amount) ||
@@ -63,9 +77,9 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
     }));
     return { ...result, review_saved: true, message: 'Separate charge confirmed. Existing category retained; ready to preview posting.' };
   }
-  const material = { date: bank.date, amount: Number(bank.amount), direction: bank.direction, plaid_account_id: bank.plaid_account_id };
   const previous = meta.duplicate_override_decision;
-  if (previous?.decision_version === 5 && duplicateReviewSignature(previous.reviewed_candidates) === duplicateReviewSignature(current) &&
+  if (previous?.decision_version === 5 && duplicateReviewSignature(previous.reviewed_candidates) === duplicateReviewSignature(reviewed) &&
+      reviewed.every(r => previous.reviewed_candidates.some(p => p.qbo_txn_id === r.qbo_txn_id && p.conflict_transaction_id === r.conflict_transaction_id)) &&
       JSON.stringify(previous.transaction_fingerprint) === JSON.stringify(material) && previous.selected_qbo_account_id === accountId) {
     return { ok: true, review_saved: true, reused: true, message: 'Separate charge review already saved. Ready to preview posting.' };
   }

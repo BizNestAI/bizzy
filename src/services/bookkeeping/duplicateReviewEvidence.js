@@ -17,5 +17,6 @@ export function hasCurrentDuplicateReview(row = {}) {
   const decision = row.meta?.duplicate_override_decision;
   const candidates = row.qbo_duplicate_candidates || row.meta?.qbo_duplicate_candidates || [];
   return Boolean(decision && candidates.length && decision.reviewed_candidates?.length &&
-    duplicateReviewSignature(candidates) === duplicateReviewSignature(decision.reviewed_candidates));
+    candidates.every(candidate => decision.reviewed_candidates.some(reviewed =>
+      duplicateReviewSignature([candidate]) === duplicateReviewSignature([reviewed]))));
 }

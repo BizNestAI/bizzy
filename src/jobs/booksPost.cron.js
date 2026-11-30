@@ -737,7 +737,7 @@ export function isRejectedSoftDuplicateCandidate(item = {}, candidate = {}, { ma
     const material = durableDecision.transaction_fingerprint || {};
     if (!manual || durableDecision.source !== "monthly_review_handled" ||
         durableDecision.business_id !== item.business_id || durableDecision.transaction_id !== item.transaction_id ||
-        durableDecision.selected_qbo_account_id !== item.final_qbo_account_id || candidate.deterministic === true ||
+        durableDecision.selected_qbo_account_id !== item.final_qbo_account_id || candidate.deterministic === true || candidate.review_owner_changed === true ||
         material.date !== item.date || Number(material.amount) !== Number(item.amount) ||
         material.plaid_account_id !== item.plaid_account_id || material.direction !== item.direction) return false;
     const purchaseType = value => ["purchase", "creditcardcharge"].includes(String(value || "").toLowerCase());
@@ -3040,6 +3040,17 @@ export async function handleItem(item, options = {}) {
       qboTxnType: intentQboTxnType,
       requestId,
     });
+    if (item.meta?.duplicate_override_decision?.decision_version === 5 && discoveredCheck.candidates.length) {
+      const { data: owners, error: ownersError } = await supabase.from("qbo_posted_transactions")
+        .select("qbo_txn_id,transaction_id").eq("business_id", item.business_id).eq("qbo_env", qboEnvName).eq("status", "posted")
+        .in("qbo_txn_id", discoveredCheck.candidates.map(candidate => candidate.qbo_txn_id));
+      if (ownersError) throw Object.assign(new Error("duplicate_owner_recheck_unavailable"), { qbo_write_may_have_occurred: false });
+      for (const candidate of discoveredCheck.candidates) {
+        const reviewed = item.meta.duplicate_override_decision.reviewed_candidates.find(x => x.qbo_txn_id === candidate.qbo_txn_id);
+        const currentOwners = (owners || []).filter(x => x.qbo_txn_id === candidate.qbo_txn_id);
+        candidate.review_owner_changed = Boolean(reviewed && (currentOwners.length !== 1 || currentOwners[0].transaction_id !== reviewed.conflict_transaction_id));
+      }
+    }
     const candidatesForCheck = item.meta?.duplicate_override_decision?.decision_version >= 4 && discoveredCheck.confidence === "DETERMINISTIC_EXISTING"
       ? discoveredCheck.candidates
       : excludeReviewedInformationalDuplicateCandidates({ ...item, date: bank.date, amount: bank.amount, direction: bank.direction, plaid_account_id: bank.plaid_account_id }, discoveredCheck.candidates, { manual });

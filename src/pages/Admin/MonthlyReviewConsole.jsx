@@ -1913,9 +1913,13 @@ export default function MonthlyReviewConsole() {
   const monthlyReviewManualPostRequest = useCallback(async (row, options = {}) => {
     if (!detail?.run?.id || !row?.id) throw new Error("Monthly Review posting context is unavailable.");
     const route = `/api/admin/monthly-review/runs/${encodeURIComponent(detail.run.id)}/transactions/${encodeURIComponent(row.id)}/post-qbo`;
+    if (options.refreshPreview) return safeFetch(`${route}-preview`, { cache: "no-store" });
     return safeFetch(route, {
       method: "POST",
       body: {
+        separate_charge_confirmed: options.separateChargeConfirmed === true,
+        reviewed_candidates: options.reviewedCandidates || [],
+        reconcile_receipt: options.reconcileReceipt === true,
         confirmed_execution: options.confirmedExecution === true,
         preview_token: options.previewToken || null,
         approved_final_account_id: options.approvedFinalAccountId || null,

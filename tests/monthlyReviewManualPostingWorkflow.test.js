@@ -59,7 +59,7 @@ test("every Monthly Review Handled row renders the shared eligibility action", (
   assert.match(table, /row\.posting_action \|\| deriveBookkeepingPostingAction\(row\)/);
   assert.match(table, /BookkeepingActionMenu/);
   assert.match(table, /matrix=\{actionMatrix\}/);
-  assert.match(table, /\{genericActionsBlocked \? \(/);
+  assert.match(table, /\{genericActionsBlocked && !isPending \? \(/);
   assert.match(table, /row\.bookkeeping_action_matrix/);
 });
 

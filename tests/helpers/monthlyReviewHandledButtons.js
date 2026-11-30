@@ -27,5 +27,5 @@ export function monthlyReviewHandledButtons({ businessId, row, accountId, reques
   const confirm = new Function('row', 'selectedAccountId', 'onApprove', 'setForcePostConfirmationOpen',
     `return ${table.slice(start + 'onConfirm={'.length, end + 8)}`)(row, accountId, (r, a, options) => approve('approve', r, a, options), () => {});
   assert.equal(typeof confirm, 'function');
-  return { state, confirm, preview: () => preview('post', row) };
+  return { state, confirm, preview: () => preview('post', row), post: callback('monthlyReviewManualPostRequest') };
 }

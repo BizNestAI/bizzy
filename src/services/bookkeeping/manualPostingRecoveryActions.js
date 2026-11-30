@@ -1,0 +1,21 @@
+import { classifyPostingFailure } from './postingFailureClassification.js';
+
+// One actionable, fail-closed contract for the existing Handled error families.
+// An error name alone never authorizes retry after a possible provider write.
+export function manualPostingRecoveryAction(code = '', { receipt = false, uncertain = false, active = false, matched = false } = {}) {
+  const failure = classifyPostingFailure(code);
+  if (receipt) return { action: 'finalize_receipt', label: 'Finalize existing receipt', message: 'QuickBooks already recorded this source charge. Finalize its receipt without another write.' };
+  if (matched) return { action: 'already_matched', label: 'View existing match', message: 'This source charge already has a confirmed QuickBooks match. No new expense will be created.' };
+  if (uncertain || failure.reconcile_before_retry || ['qbo_outcome_ambiguous', 'qbo_posting_receipt_update_failed', 'qbo_succeeded_local_finalize_pending'].includes(code)) return { action: 'reconcile_receipt', label: 'Reconcile receipt', message: 'An earlier write is uncertain. Check the existing receipt first; a new write is blocked. If no receipt is saved, verify the request in QuickBooks before using the existing reconciliation workflow.' };
+  if (active) return { action: 'wait', label: 'Refresh posting status', message: 'A posting operation or lease is active. Refresh its status; do not submit another write.' };
+  if (/duplicate_preflight.*unavailable|match_check_unavailable|duplicate_check_unavailable/.test(code)) return { action: 'retry', label: 'Retry duplicate check', message: 'The duplicate check could not complete. Retry it now; a new write still requires a successful check.' };
+  if (/duplicate|existing_qbo_match|possible_qbo_match|candidate_changed/.test(code)) return { action: 'review_candidates', label: 'Post as a separate charge', message: 'Review the current candidate records. Merchant, amount and settlement date are similarity signals; confirm which records belong to other charges.' };
+  if (/mapping|source.*account|account.*mapping/.test(code)) return { action: 'fix_mapping', label: 'Resolve source mapping', message: 'Map the originating bank/card account to an active account in Connected Accounts, then refresh this preview.' };
+  if (/account|category/.test(code)) return { action: 'choose_account', label: 'Choose an active account', message: 'Choose an active compatible GL account from this row, then refresh the preview. Confirmed splits use their line accounts.' };
+  if (/auth|token|connection|realm/.test(code)) return { action: 'reconnect', label: 'Resolve QuickBooks connection', message: 'Verify the connected QuickBooks company and ask the business owner to reconnect QuickBooks in Integrations, then refresh.' };
+  if (/pending|settle/.test(code)) return { action: 'wait', label: 'Refresh after settlement', message: 'This source is pending or awaiting statement settlement. Complete the existing settlement workflow before posting.' };
+  if (/split|shape|binding|transfer|payment|protected|hold|excluded|resolution|unsupported|not_supported|not_handled|requires.*review/.test(code)) return { action: 'resolve_workflow', label: 'Resolve accounting prerequisite', message: 'Complete the indicated split, payment, matching, hold or review workflow on this row. Preview & post cannot override that accounting safeguard.' };
+  if (!code || /pre_provider|manual_post_not_completed|row_changed|preview_changed|child_result_missing|lock|prepare|compile|validation|rate_limit|unavailable|internal_failure|client_unavailable|claim.*failed/.test(code) || failure.retryable) return { action: 'retry', label: 'Retry now', message: 'Refresh the preview and retry the existing command after the prerequisite is resolved. Existing receipt and lease checks still run.' };
+  if (/rejected/.test(code)) return { action: 'resolve_workflow', label: 'Correct rejected details', message: 'Correct the QuickBooks rejection shown below, then refresh and retry from this row.' };
+  return { action: 'inspect_error', label: 'Inspect posting error', message: 'The error has no verified automatic recovery. Review the exact code and request ID below; no new write is authorized until its prerequisite is resolved.' };
+}

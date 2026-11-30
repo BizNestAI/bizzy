@@ -1,3 +1,4 @@
+import { buildMonthlyReviewPostingPreview, submitMonthlyReviewPosting } from "../../services/bookkeeping/monthlyReviewPostingPreviewService.js";
 import { reviewHandledDuplicate } from "../../services/bookkeeping/handledDuplicateReviewService.js";
 import { pendingResolutionSummary } from "../../services/bookkeeping/pendingResolutionCompatibility.js";
 import { requireStatementPendingAdministrator } from "../_shared/statementPendingAdmin.js";
@@ -2782,95 +2783,16 @@ router.post("/runs/:runId/transactions/:transactionId/post-qbo", async (req, res
 
     const run = await fetchRun(runId);
     await assertRunTransactionInSelectedMonth(run, transactionId);
-    const preview = await buildCanonicalPostingPreview({ db: supabase, businessId: run.business_id, transactionId });
-    if (req.body?.confirmed_execution !== true) {
-      return res.status(400).json({ ok: false, error: "posting_execution_confirmation_required", message: "Confirm the posting preview before posting." });
+    if (req.tenantContext?.mode === "admin_view" && req.tenantContext.businessId !== run.business_id) {
+      return res.status(403).json({ ok: false, error: "admin_view_business_mismatch" });
     }
-    if (!req.body?.preview_token || String(req.body.preview_token) !== String(preview.preview_token)) {
-      return res.status(409).json({ ok: false, error: "posting_preview_changed", message: "The posting preview changed. Review it again before posting." });
-    }
-    const approvedFinalAccountId = String(req.body?.approved_final_account_id || "").trim();
-    if (!approvedFinalAccountId || approvedFinalAccountId !== String(preview.approved_final_account_id)) {
-      return res.status(409).json({
-        ok: false,
-        error: "posting_preview_account_changed",
-        message: "The approved QuickBooks account changed. Review the refreshed posting preview before posting.",
-      });
-    }
-
-    const { data: current, error: catErr } = await supabase
-      .from("transaction_categorizations")
-      .select("transaction_id,status,qbo_txn_id,post_after,post_error")
-      .eq("business_id", run.business_id)
-      .eq("transaction_id", transactionId)
-      .maybeSingle();
-    if (catErr) throw catErr;
-    if (!current) return res.status(409).json({ ok: false, error: "transaction_not_categorized" });
-    if (current.qbo_txn_id || String(current.status || "").toLowerCase() === "posted") {
-      return res.status(409).json({ ok: false, error: "transaction_already_posted", message: "This transaction is already posted in QuickBooks." });
-    }
-    if (!matchesTransactionStatusFilter("handled", current)) {
-      return res.status(409).json({ ok: false, error: "transaction_not_handled", message: "Only handled transactions can be manually posted to QuickBooks." });
-    }
-
-    const result = await requestInteractiveTransactionPosting({
-      db: supabase,
-      businessId: run.business_id,
-      transactionId,
-      actorId: req.user?.id || req.user?.sub || null,
-      auditSource: "monthly_review",
-      idempotencyKey: req.get("Idempotency-Key") || null,
-    });
-    // The durable command is committed before this call. Explicit Post now must
-    // attempt the exact operation immediately rather than relying on the general
-    // sweep. The worker retains all receipt, lease, compiler and idempotency gates.
-    const execution = await runInteractivePostingCommandWorkerOnce({ operationId: result.operation_id });
-    const operation = await getInteractivePostingCommandStatus({
-      db: supabase,
-      businessId: run.business_id,
-      operationId: result.operation_id,
-    });
-
-    await logAuditEvent({
-      run,
-      actor: req.user,
-      eventType: "bookkeeping_feed_transaction_posted",
-      sectionKey: "books_review_mirror",
-      previousValue: {
-        transaction_id: transactionId,
-        status: current.status || null,
-        post_after: current.post_after || null,
-        post_error: current.post_error || null,
-      },
-      nextValue: {
-        transaction_id: transactionId,
-        posting_request: result,
-      },
-      notes: "Requested durable posting for a selected-month Handled transaction from Monthly Review.",
-    }).catch(() => null);
-
-    const statusUrl = `/api/admin/monthly-review/runs/${encodeURIComponent(runId)}/post-qbo-operations/${encodeURIComponent(result.operation_id)}`;
-    const outcome = operation.state === "posted"
-      ? "posted"
-      : operation.ambiguous
-        ? "reconciliation_required"
-        : operation.terminal
-          ? "failed"
-          : "processing";
-    const httpStatus = outcome === "processing" ? 202 : 200;
-    res.status(httpStatus).json({
-      ok: outcome !== "failed",
-      outcome,
-      transaction_id: transactionId,
-      operation_id: result.operation_id,
-      status_url: statusUrl,
-      posting_result: result,
-      execution,
-      operation,
-      qbo_reference: operation.rows?.[0]?.qbo_txn_id || null,
-      qbo_entity_type: operation.rows?.[0]?.qbo_txn_type || null,
-      message: operation.user_message || (outcome === "processing" ? "Posting is in progress." : "Posting could not be completed."),
-    });
+    const result = await submitMonthlyReviewPosting({ db: supabase, businessId: run.business_id, transactionId,
+      actorId: req.user?.id || req.user?.sub, body: req.body || {}, executeCommand: runInteractivePostingCommandWorkerOnce });
+    await logAuditEvent({ run, actor: req.user, eventType: "bookkeeping_feed_transaction_posted", sectionKey: "books_review_mirror",
+      nextValue: { transaction_id: transactionId, operation_id: result.operation_id || null, outcome: result.outcome },
+      notes: "Handled preview recovery and exact-source posting outcome." }).catch(() => null);
+    const statusUrl = result.operation_id ? `/api/admin/monthly-review/runs/${encodeURIComponent(runId)}/post-qbo-operations/${encodeURIComponent(result.operation_id)}` : null;
+    return res.status(result.outcome === "processing" ? 202 : 200).json({ ...result, status_url: statusUrl });
   } catch (e) {
     console.error("[monthly-review] manual post failed", e?.message || e);
     res.status(e?.status || 500).json({
@@ -2911,7 +2833,8 @@ router.get("/runs/:runId/transactions/:transactionId/post-qbo-preview", async (r
     if (!transactionId) return res.status(400).json({ ok: false, error: "missing_transaction_id" });
     const run = await fetchRun(runId);
     await assertRunTransactionInSelectedMonth(run, transactionId);
-    const preview = await buildCanonicalPostingPreview({ db: supabase, businessId: run.business_id, transactionId });
+    if (req.tenantContext?.mode === "admin_view" && req.tenantContext.businessId !== run.business_id) return res.status(403).json({ ok: false, error: "admin_view_business_mismatch" });
+    const preview = await buildMonthlyReviewPostingPreview({ db: supabase, businessId: run.business_id, transactionId });
     setMonthlyReviewNoStore(res);
     res.set("x-bizzi-request-id", requestId);
     return res.json({ ok: true, preview, request_id: requestId });

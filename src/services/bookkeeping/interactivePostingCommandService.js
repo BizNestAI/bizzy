@@ -539,15 +539,14 @@ export async function requestInteractiveTransactionPosting({
     expectedRowVersions: { [transactionId]: row.updated_at },
     idempotencyKey: idempotencyKey || `manual-post:${transactionId}:${forceDecision?.request_id || forceDecision?.idempotency_key || row.meta?.distinct_charge_schedule?.idempotency_key || row.updated_at || "current"}`,
   });
-  // Commands created by the deployed expense-validator defect are safe to
-  // resume under the same idempotency identity only when they failed before a
-  // child/provider operation or receipt existed. This is deliberately limited
-  // to that confirmed pre-provider failure code.
+  // Resume only known preparation failures under the same identity, before any
+  // child operation, provider boundary or receipt. All current accounting and
+  // candidate guards still run before execution.
   const legacyPreProviderFailure = decision.reused === true &&
     decision.command?.state === INTERACTIVE_COMMAND_STATES.FAILED &&
     !hasActualProviderWriteBoundary(decision.command) &&
     decision.command?.selected_qbo_account_id === row.final_qbo_account_id &&
-    ["qbo_account_not_eligible", "posting_action_not_permitted", "interactive_posting_child_result_missing", "manual_post_not_completed", "duplicate_candidate_changed_review_again"].includes(decision.command?.failure_code) &&
+    ["qbo_account_not_eligible", "posting_action_not_permitted", "interactive_posting_child_result_missing", "manual_post_not_completed", "duplicate_candidate_changed_review_again", "row_changed", "posting_preview_changed", "duplicate_owner_recheck_unavailable", "duplicate_preflight_unavailable", "missing_qbo_account_mapping", "missing_source_qbo_account"].includes(decision.command?.failure_code) &&
     (decision.command?.failure_code !== "duplicate_candidate_changed_review_again" || hasCurrentDuplicateReview(row)) &&
     Object.values(decision.command?.child_operations || {}).every((value) => !value) &&
     (decision.command?.qbo_receipt_ids || []).length === 0;
@@ -558,6 +557,8 @@ export async function requestInteractiveTransactionPosting({
       states: [INTERACTIVE_COMMAND_STATES.FAILED],
       patch: {
         expected_row_versions: { ...decision.command.expected_row_versions, [transactionId]: row.updated_at },
+        merchant_snapshot: { ...decision.command.merchant_snapshot, duplicate_override_decision: durableDuplicateOverride ? forceDecision : null,
+          force_soft_duplicate_override: reviewedSoftDuplicate },
         state: INTERACTIVE_COMMAND_STATES.ACCEPTED,
         stage: INTERACTIVE_COMMAND_STATES.ACCEPTED,
         stage_started_at: nowIso(),
@@ -574,7 +575,7 @@ export async function requestInteractiveTransactionPosting({
       db,
       operationId: decision.operation_id,
       event: "legacy_pre_provider_validation_resumed",
-      extra: { prior_failure_code: decision.command?.failure_code, provider_boundary_evidence: false },
+      extra: { prior_failure_code: decision.command?.failure_code, prior_results: decision.command?.transaction_results, prior_review_request_id: decision.command?.merchant_snapshot?.duplicate_override_decision?.request_id || null, review_request_id: forceDecision?.request_id || null, provider_boundary_evidence: false },
     });
   }
   return {
@@ -853,7 +854,7 @@ export async function reconcileInteractivePostingCommandFromReceipts({ db = null
       transaction_results: transactionResults,
       failure_code: null,
       failure_message: null,
-      warnings: ["reconciled_from_authoritative_receipt"],
+      merchant_snapshot: { ...command.merchant_snapshot, receipt_reconciliation: { reason: "reconciled_from_authoritative_receipt", at: nowIso() } },
     },
   });
   return { ok: true, status: "completed_with_warning", operation_id: operationId, posted_transaction_ids: transactionIds, command: reconciled };

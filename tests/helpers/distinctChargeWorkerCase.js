@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
+import {renderManualPostingPreview} from './manualPostingPreviewRenderer.js';
+import {monthlyReviewHandledButtons} from './monthlyReviewHandledButtons.js';
 
-export async function verifyDistinctChargeWorker({db,businessId,transactionId,postAfter,existingReceipt,first=false,interactive=false,actorId=null,expectedWrites=null,amount=28,targetAccount='entertainment',targetName='Entertainment',receiptId=null,discoveredReceipts=[],expectBlock=null}) {
+export async function verifyDistinctChargeWorker({db,businessId,transactionId,postAfter,existingReceipt,first=false,interactive=false,actorId=null,expectedWrites=null,amount=28,targetAccount='entertainment',targetName='Entertainment',receiptId=null,discoveredReceipts=[],expectBlock=null,previewWorkflow=null}) {
  const directory=fs.mkdtempSync('/private/tmp/bizzi-distinct-worker-'),RealDate=Date,writes=[...(existingReceipt?[structuredClone(existingReceipt)]:[]),...structuredClone(discoveredReceipts)];
  globalThis.__distinctChargeWorker={db,qbo:{
   findAccounts(_criteria,cb){cb(null,{QueryResponse:{Account:[{Id:'source-card',Name:'CREDIT CARD',AccountType:'Credit Card',Active:true},{Id:targetAccount,Name:targetName,AccountType:'Expense',Active:true}]}});},
@@ -39,6 +41,24 @@ export async function verifyDistinctChargeWorker({db,businessId,transactionId,po
   let result;
   if (interactive) {
     const { requestInteractiveTransactionPosting, processInteractivePostingCommand } = await import('../../src/services/bookkeeping/interactivePostingCommandService.js');
+    if (previewWorkflow) {
+      const {buildMonthlyReviewPostingPreview,submitMonthlyReviewPosting}=await import('../../src/services/bookkeeping/monthlyReviewPostingPreviewService.js');
+      let latest=await buildMonthlyReviewPostingPreview({db,businessId,transactionId});
+      const row={id:transactionId,posting_preview:latest,amount:-amount,date:latest.date};
+      let writesAtStart=writes.length,operationId=null;
+      const buttons=monthlyReviewHandledButtons({businessId,row,accountId:targetAccount,request:async(_path,options)=>{
+        if(!options?.body){latest=await buildMonthlyReviewPostingPreview({db,businessId,transactionId});return {preview:latest};}
+        const response=await submitMonthlyReviewPosting({db,businessId,transactionId,actorId,body:options.body,
+          executeCommand:args=>{operationId=args.operationId;return processInteractivePostingCommand({db,...args,workerId:'test-preview',postTransactionNow:worker.postSingleBookkeepingTransactionNow});}});
+        latest=response.preview||latest;return response;
+      }});
+      const ui=await renderManualPostingPreview({businessId,transaction:row,postRequest:buttons.post,onClose:()=>{},onComplete:()=>{}});
+      try {await previewWorkflow({ui,db,latest,writes,buttons,transactionId});} finally {await ui.close();}
+      assert.equal(writes.length,writesAtStart+1,'The selected source creates exactly one new expense');
+      if(operationId)await processInteractivePostingCommand({db,operationId,workerId:'test-preview-replay',postTransactionNow:worker.postSingleBookkeepingTransactionNow});
+      assert.equal(writes.length,writesAtStart+1,'Command replay cannot duplicate the write');
+      result={ok:true};
+    } else {
     const request = await requestInteractiveTransactionPosting({db,businessId,transactionId,actorId});
     result = await processInteractivePostingCommand({db,operationId:request.operation_id,workerId:'test-manual',postTransactionNow:worker.postSingleBookkeepingTransactionNow});
     if (expectBlock) {
@@ -53,6 +73,7 @@ export async function verifyDistinctChargeWorker({db,businessId,transactionId,po
     const replay = await requestInteractiveTransactionPosting({db,businessId,transactionId,actorId});
     assert.equal(replay.operation_id,request.operation_id,JSON.stringify(replay));
     await processInteractivePostingCommand({db,operationId:request.operation_id,workerId:'test-manual',postTransactionNow:worker.postSingleBookkeepingTransactionNow});
+    }
   } else result=await worker.runBooksPostOnce({businessId,transactionIds:[transactionId],skipMerchantApprovalOperations:true});
   assert.equal(writes.length,expectedWrites??(first?1:2),JSON.stringify(result));
   assert.equal(writes.at(-1).PaymentType,'CreditCard');assert.equal(writes.at(-1).TotalAmt,amount);
