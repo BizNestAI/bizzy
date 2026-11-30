@@ -1,4 +1,4 @@
-export function buildFinalizationGuard(sourceLedger = {}, canonicalFeedState = {}) {
+export function buildFinalizationGuard(sourceLedger = {}, canonicalFeedState = {}, { truncate = true } = {}) {
   const groups = Array.isArray(sourceLedger.account_groups) ? sourceLedger.account_groups : [];
   const statusByTransactionId = canonicalFeedState.status_by_transaction_id || {};
   const blockers = [];
@@ -39,7 +39,7 @@ export function buildFinalizationGuard(sourceLedger = {}, canonicalFeedState = {
     blocker_count: uniqueItemCount,
     unique_blocking_item_count: uniqueItemCount,
     reason_count: blockers.length,
-    blockers: blockers.slice(0, 80),
+    blockers: truncate ? blockers.slice(0, 80) : blockers,
     counts: blockers.reduce((acc, blocker) => {
       acc[blocker.type] = (acc[blocker.type] || 0) + 1;
       return acc;
@@ -54,7 +54,7 @@ export function buildAccountingCloseFinalizationGuard({
   reconciliationEvidence = {},
   canonicalFeedState = {},
 } = {}) {
-  const sourceGuard = buildFinalizationGuard(sourceLedger, canonicalFeedState);
+  const sourceGuard = buildFinalizationGuard(sourceLedger, canonicalFeedState, { truncate: false });
   const blockers = [...(sourceGuard.blockers || [])];
   for (const txn of canonicalFeedState.needs_review_rows || []) {
     blockers.push({
@@ -105,6 +105,7 @@ export function buildAccountingCloseFinalizationGuard({
     unique_blocking_item_count: uniqueItemCount,
     reason_count: blockers.length,
     blockers: blockers.slice(0, 120),
+    truncated: blockers.length > 120,
     counts,
     source_contract: {
       source_tables: [
@@ -264,4 +265,31 @@ function dedupeBlockersByTypeAndItem(blockers = []) {
     seen.add(key);
     return true;
   });
+}
+
+// Exact selected-month feed membership, independent of the guard's truncated display list.
+export function buildOpenItemsAcknowledgement(businessId, month, feed = {}) {
+  const items = ["pending", "needs_review", "handled"].flatMap((status) =>
+    (feed.rows_by_status?.[status] || []).map((row) => ({
+      transaction_id: String(row.id || row.transaction_id), status,
+      date: row.date || null, amount: row.amount ?? null, direction: row.direction || null,
+      description: row.description || row.name || null,
+      split_lines: row.split_lines || [],
+      account_id: row.account_id || row.plaid_account_id || null,
+      selected_account_id: row.final_qbo_account_id || row.effective_account_id || null,
+      posting_status: row.posting_status || null, post_error: row.post_error || null,
+      updated_at: row.updated_at || null,
+    })))
+    .sort((a, b) => a.transaction_id.localeCompare(b.transaction_id) || a.status.localeCompare(b.status));
+  return { business_id: businessId, month: String(month).slice(0, 7),
+    counts: Object.fromEntries(["pending", "needs_review", "handled"].map((status) => [status, items.filter((item) => item.status === status).length])), items };
+}
+
+export function acknowledgeOpenItemBlockers(guard, acknowledgement) {
+  const ids = new Set(acknowledgement.items.map((item) => item.transaction_id));
+  const openReasons = new Set(["pending_transactions", "needs_review_transactions", "qbo_failed", "qbo_queued", "qbo_not_posted"]);
+  const blockers = guard.blockers.filter((row) => !(ids.has(String(row.transaction_id)) && openReasons.has(row.type)));
+  // Never waive an undisplayed blocker when the guard display has been truncated.
+  const truncated = guard.truncated === true || Number(guard.reason_count || 0) > guard.blockers.length;
+  return { ...guard, blockers, can_finalize: !truncated && blockers.length === 0 };
 }

@@ -123,6 +123,8 @@ import { enqueueTaxClassificationRun } from "../../services/tax/taxClassificatio
 import { enqueueTaxWorkspaceProjection } from "../../services/tax/taxWorkspaceProjection.service.js";
 import {
   buildAccountingCloseFinalizationGuard,
+  buildOpenItemsAcknowledgement,
+  acknowledgeOpenItemBlockers,
   buildApprovalReadinessProjection,
   buildFinalizationGuard,
   buildReconciliationKpis,
@@ -2052,6 +2054,13 @@ router.post("/runs/:runId/finalize", async (req, res) => {
       .single();
     if (runErr) throw runErr;
 
+    // The database finalizer is idempotent; return its already-committed stamp on replay.
+    if (run.status === "finalized") {
+      const [stamp, closeAuthority] = await Promise.all([fetchStamp(run.business_id, run.review_month), fetchActiveCloseAuthority(run.business_id, run.review_month)]);
+      if (!stamp || closeAuthority?.status !== "approved") throw new Error("monthly_review_close_partial_finalization_state");
+      return res.json({ ok: true, request_id: requestId, run, stamp, accounting_period_close: closeAuthority, close_result: { idempotent: true } });
+    }
+
     const sections = await fetchSections(runId);
     const summaries = await buildSummaries(run.business_id, run.review_month);
     const sourceLedger = await buildMonthlySourceLedger(run.business_id, run.review_month);
@@ -2071,11 +2080,17 @@ router.post("/runs/:runId/finalize", async (req, res) => {
       fetchReportingTimezone(run.business_id),
     ]);
     const approvalReadiness = buildApprovalReadinessProjection({ businessId: run.business_id, month: run.review_month, timezone: reportingTimezone, guard: finalizationGuard, reportState });
-    if (!finalizationGuard.can_finalize) {
+    const openItems = buildOpenItemsAcknowledgement(run.business_id, run.review_month, canonicalFeedState);
+    const openItemsToken = hashEvidence(openItems);
+    const requestedExceptions = req.body?.approve_with_open_items === true;
+    const acknowledged = requestedExceptions && req.body?.open_items_token === openItemsToken;
+    const effectiveGuard = acknowledged ? acknowledgeOpenItemBlockers(finalizationGuard, openItems) : finalizationGuard;
+    if ((requestedExceptions && !acknowledged) || (openItems.items.length > 0 && !acknowledged) || !effectiveGuard.can_finalize) {
       return res.status(409).json({
         ok: false,
-        error: "accounting_close_not_ready_for_finalization",
-        message: summarizeAccountingCloseBlockers(finalizationGuard),
+        error: requestedExceptions && !acknowledged ? "monthly_close_open_items_changed" : "accounting_close_not_ready_for_finalization",
+        open_items: { ...openItems, token: openItemsToken },
+        message: requestedExceptions && !acknowledged ? "Open items changed. Review the updated counts and confirm again." : summarizeAccountingCloseBlockers(finalizationGuard),
         finalization_guard: finalizationGuard,
         approval_readiness: approvalReadiness,
       });
@@ -2108,7 +2123,7 @@ router.post("/runs/:runId/finalize", async (req, res) => {
       });
     }
 
-    const pendingTransactionCount = countSourceLedgerPendingTransactions(sourceLedger);
+    const pendingTransactionCount = openItems.counts.pending;
     const notes = req.body?.notes ?? run.notes ?? null;
     const { data: closeResult, error: closeErr } = await supabase.rpc("finalize_monthly_admin_review_close", {
       p_run_id: run.id,
@@ -2122,6 +2137,7 @@ router.post("/runs/:runId/finalize", async (req, res) => {
       p_readiness_evidence: {
         guard: finalizationGuard,
         readiness,
+        open_items_acknowledgement: acknowledged ? { ...openItems, token: openItemsToken, actor_user_id: req.user.id, acknowledged_at: new Date().toISOString() } : null,
         pending_transaction_count_at_close: pendingTransactionCount,
         published_report_id: publishedReport.id,
         source_snapshot_id: approvedSnapshotId,
@@ -3296,19 +3312,6 @@ async function fetchActiveCloseAuthority(businessId, month) {
   return data || null;
 }
 
-function countSourceLedgerPendingTransactions(sourceLedger = {}) {
-  const ids = new Set();
-  for (const group of sourceLedger.account_groups || []) {
-    for (const txn of group.transactions || []) {
-      if (txn?.pending === true) ids.add(String(txn.id || txn.transaction_id || `${txn.date}:${txn.amount}:${txn.description}`));
-    }
-  }
-  for (const txn of sourceLedger.reconciliation_trace || []) {
-    if (txn?.pending === true) ids.add(String(txn.transaction_id || txn.id || `${txn.plaid_date}:${txn.amount}:${txn.description}`));
-  }
-  return ids.size;
-}
-
 async function fetchMonthlyPnlReport(businessId, month) {
   const [year, monthNumber] = String(month).slice(0, 7).split("-").map(Number);
   if (!year || !monthNumber) return null;
@@ -3359,6 +3362,7 @@ async function loadCanonicalCloseFeedState(businessId, month) {
     range_start: rangeStart,
     range_end: rangeEnd,
     counts,
+    rows_by_status: rowsByStatus,
     needs_review_rows: rowsByStatus.needs_review || [],
     status_by_transaction_id: statusByTransactionId,
     source_version: "canonical_bookkeeping_feed_v1",

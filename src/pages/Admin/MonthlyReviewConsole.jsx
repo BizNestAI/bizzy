@@ -342,6 +342,8 @@ export default function MonthlyReviewConsole() {
   const [retryingTransaction, setRetryingTransaction] = useState("");
   const [busyFeedAction, setBusyFeedAction] = useState("");
   const [finalizing, setFinalizing] = useState(false);
+  const [finalizeOpenItems, setFinalizeOpenItems] = useState(null);
+  const [confirmOpenItems, setConfirmOpenItems] = useState(false);
   const [finalizeNotes, setFinalizeNotes] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [assignmentEmail, setAssignmentEmail] = useState("");
@@ -2310,10 +2312,12 @@ export default function MonthlyReviewConsole() {
 
   const requestFinalizeReview = () => {
     if (!detail?.run?.id || detail?.stamp) return;
+    setFinalizeOpenItems(null);
+    setConfirmOpenItems(false);
     setConfirmFinalizeOpen(true);
   };
 
-  const finalizeReview = async () => {
+  const finalizeReview = async (withOpenItems = false) => {
     if (!detail?.run?.id || detail?.stamp || finalizeSubmittingRef.current) return;
     finalizeSubmittingRef.current = true;
     if (!finalizeRequestIdRef.current) finalizeRequestIdRef.current = globalThis.crypto?.randomUUID?.() || `${Date.now()}-0000-4000-8000-000000000000`;
@@ -2323,7 +2327,7 @@ export default function MonthlyReviewConsole() {
       const result = await safeFetch(`/api/admin/monthly-review/runs/${encodeURIComponent(detail.run.id)}/finalize`, {
         method: "POST",
         headers: { "x-idempotency-key": finalizeRequestIdRef.current },
-        body: { notes: finalizeNotes, request_id: finalizeRequestIdRef.current },
+        body: { notes: finalizeNotes, request_id: finalizeRequestIdRef.current, approve_with_open_items: withOpenItems === true, open_items_token: withOpenItems === true ? finalizeOpenItems?.token : undefined },
       });
       setDetail((current) => current ? { ...current, run: result?.run || current.run, stamp: result?.stamp || current.stamp } : current);
       setBusinesses((current) => current.map((business) => business.id === selectedBusinessId
@@ -2335,6 +2339,10 @@ export default function MonthlyReviewConsole() {
       setConfirmFinalizeOpen(false);
       finalizeRequestIdRef.current = null;
     } catch (e) {
+      if (e?.body?.open_items) {
+        setFinalizeOpenItems(e.body.open_items);
+        setConfirmOpenItems(false);
+      }
       const requestId = e?.body?.request_id;
       const message = e?.body?.message || e?.message || "Could not finalize monthly review.";
       setError(requestId ? `${message} Request ID: ${requestId}` : message);
@@ -2933,7 +2941,11 @@ export default function MonthlyReviewConsole() {
                   businessName={selectedBusiness?.business_name}
                   finalizing={finalizing}
                   onCancel={() => setConfirmFinalizeOpen(false)}
-                  onConfirm={finalizeReview}
+                  openItems={finalizeOpenItems}
+                  confirmOpenItems={confirmOpenItems}
+                  onReviewOpenItems={() => setConfirmOpenItems(true)}
+                  onConfirm={() => finalizeReview(confirmOpenItems)}
+                  onNavigate={(status) => { setConfirmFinalizeOpen(false); if (!bookkeepingFeeds[status]?.expanded) toggleBookkeepingFeed(status); document.getElementById(`monthly-review-feed-${status}`)?.scrollIntoView({ behavior: "smooth" }); }}
                 />
                 <PostingEligibilityRecheckModal
                   state={postingEligibilityRecheck}
@@ -3886,7 +3898,7 @@ function BookkeepingFeedMirrorSection({
   const expanded = Boolean(feed?.expanded);
   const pendingCounts = status === "pending" ? feed?.resolutionCounts : null;
   return (
-    <div className="rounded-xl border border-white/10 bg-black/15">
+    <div id={`monthly-review-feed-${status}`} className="rounded-xl border border-white/10 bg-black/15">
       <button
         type="button"
         onClick={onToggle}
@@ -4997,7 +5009,7 @@ function ReconciliationTracePanel({ ledger, loading }) {
   );
 }
 
-function FinalizeConfirmModal({ open, month, businessName, finalizing, onCancel, onConfirm }) {
+function FinalizeConfirmModal({ open, month, businessName, finalizing, openItems, confirmOpenItems, onReviewOpenItems, onNavigate, onCancel, onConfirm }) {
   if (!open) return null;
   return (
     <div
@@ -5005,7 +5017,7 @@ function FinalizeConfirmModal({ open, month, businessName, finalizing, onCancel,
       className="bizzy-modal-main-backdrop fixed inset-0 z-[10000] flex min-h-[100dvh] items-center justify-center overflow-y-auto px-4 py-8"
       role="presentation"
     >
-      <div role="dialog" aria-modal="true" aria-labelledby="monthly-review-finalize-title" className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-white/[0.13] bg-[rgba(13,16,17,0.96)] p-5 shadow-[0_32px_100px_rgba(0,0,0,0.72),0_0_0_1px_rgba(74,222,128,0.035)] backdrop-blur-xl sm:p-6">
+      <div role="dialog" aria-modal="true" aria-labelledby="monthly-review-finalize-title" className="relative max-h-[calc(100dvh-4rem)] overflow-y-auto w-full max-w-lg rounded-2xl border border-white/[0.13] bg-[rgba(13,16,17,0.96)] p-5 shadow-[0_32px_100px_rgba(0,0,0,0.72),0_0_0_1px_rgba(74,222,128,0.035)] backdrop-blur-xl sm:p-6">
         <div className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-emerald-300/45 to-transparent" aria-hidden="true" />
         <div className="flex items-start gap-3">
           <div className="mt-1 rounded-full border border-emerald-300/20 bg-emerald-300/[0.08] p-2 text-emerald-100">
@@ -5021,6 +5033,18 @@ function FinalizeConfirmModal({ open, month, businessName, finalizing, onCancel,
         <div className="mt-5 rounded-xl border border-amber-300/16 bg-amber-300/[0.07] px-3 py-2 text-xs text-amber-100/90">
           Existing backend close blockers, QBO safeguards, and stamp audit history still apply.
         </div>
+        {openItems?.items?.length > 0 ? (
+          <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/[0.07] p-3 text-sm text-amber-100" role="alert">
+            <p>{confirmOpenItems ? `Confirm approval with these open items for ${businessName || "this customer"}, ${formatMonth(month)}.` : "This month has open items. Review them or explicitly approve with these exceptions."}</p>
+            <div className="mt-2 flex flex-wrap gap-3">
+              {[["pending", "Pending"], ["needs_review", "Needs Review"], ["handled", "Handled but not posted"]].map(([status, label]) => (
+                <button key={status} type="button" className="underline underline-offset-2" onClick={() => onNavigate(status)}>{label}: {openItems.counts[status] || 0}</button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs">The open transactions will keep their current workflow state. Current P&amp;L and other close checks still apply.</p>
+            {!confirmOpenItems ? <button type="button" disabled={finalizing} className="mt-3 rounded-lg border border-amber-200/30 px-3 py-2 font-semibold" onClick={onReviewOpenItems}>Approve with open items</button> : null}
+          </div>
+        ) : null}
         <div className="mt-5 flex justify-end gap-2">
           <button
             type="button"
@@ -5033,11 +5057,11 @@ function FinalizeConfirmModal({ open, month, businessName, finalizing, onCancel,
           <button
             type="button"
             onClick={onConfirm}
-            disabled={finalizing}
+            disabled={finalizing || (Boolean(openItems?.items?.length) && !confirmOpenItems)}
             className="inline-flex items-center gap-2 rounded-xl border border-emerald-300/25 bg-emerald-300/[0.12] px-4 py-2 text-sm font-semibold text-emerald-100 hover:bg-emerald-300/[0.18] disabled:opacity-50"
           >
             {finalizing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-            Approve Books
+            {confirmOpenItems ? "Confirm approval with open items" : "Approve Books"}
           </button>
         </div>
       </div>
