@@ -1324,6 +1324,15 @@ export default function MonthlyReviewConsole() {
     )));
   }, [bookkeepingFeeds, loadBookkeepingFeed, loadBookkeepingFeedCounts, loadBusinesses, loadDetail, loadPostingReview, loadQboPnlSnapshot, loadSourceLedger]);
 
+  const refreshHandledAfterDuplicateReview = useCallback(async () => {
+    // A saved duplicate decision changes Handled evidence, not the review run.
+    // Keep the page and existing rows mounted while refreshing this feed.
+    await Promise.all([
+      loadBookkeepingFeed("handled", { reset: true }),
+      loadBookkeepingFeedCounts(),
+    ]);
+  }, [loadBookkeepingFeed, loadBookkeepingFeedCounts]);
+
   const refreshAfterRecovery = useCallback(async () => {
     await Promise.all([
       loadBookkeepingFeedCounts(),
@@ -1701,7 +1710,7 @@ export default function MonthlyReviewConsole() {
         await refreshAfterFeedAction();
       } else if (actionKey === "approve" && options?.duplicateOverride === true) {
         setBookkeepingFeedActionErrors((current) => ({ ...current, [transactionId]: result?.message || "Review saved. Ready to preview posting." }));
-        await refreshAfterFeedAction();
+        await refreshHandledAfterDuplicateReview();
       } else if (actionKey === "approve") {
         patchBookkeepingFeedsAfterApproval(row, accountId, result);
       } else if (actionKey === "reclassify") {
@@ -1735,7 +1744,7 @@ export default function MonthlyReviewConsole() {
       });
       setBusyFeedAction("");
     }
-  }, [bookkeepingRulePreferences, detail?.run?.id, month, mirrorFeedAccounts, patchBookkeepingFeedsAfterApproval, patchBookkeepingFeedsAfterReclassification, refreshAfterFeedAction, selectedBusinessId]);
+  }, [bookkeepingRulePreferences, detail?.run?.id, month, mirrorFeedAccounts, patchBookkeepingFeedsAfterApproval, patchBookkeepingFeedsAfterReclassification, refreshAfterFeedAction, refreshHandledAfterDuplicateReview, selectedBusinessId]);
 
   const recoverBookkeepingFeedRow = useCallback(async (event, row) => {
     event?.preventDefault?.();

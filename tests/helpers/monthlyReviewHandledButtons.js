@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 // Execute the shipped page callbacks and the confirmation modal's onConfirm,
 // rather than reproducing their request payloads in a test-only client.
-export function monthlyReviewHandledButtons({ businessId, row, accountId, request, refresh = async () => {} }) {
+export function monthlyReviewHandledButtons({ businessId, row, accountId, request, refresh = async () => {}, refreshHandled = refresh }) {
   const page = fs.readFileSync('src/pages/Admin/MonthlyReviewConsole.jsx', 'utf8');
   const table = fs.readFileSync('src/components/Accounting/BookkeepingTransactionMirrorTable.jsx', 'utf8');
   const state = { errors: {}, modal: null, requests: [] };
@@ -14,7 +14,7 @@ export function monthlyReviewHandledButtons({ businessId, row, accountId, reques
     setBusyFeedActions: set('busy'), setBusyFeedAction: set('busyAction'), setBookkeepingFeedActionErrors: set('errors'),
     setError: set('error'), setManualPostingRequest: set('modal'), isExpenseRefundSelection: () => false,
     safeFetch: async (path, options) => { state.requests.push({ path, options }); return request(path, options); },
-    refreshAfterFeedAction: refresh,
+    refreshAfterFeedAction: refresh, refreshHandledAfterDuplicateReview: refreshHandled,
   };
   function callback(name) {
     const start = page.indexOf('async (', page.indexOf(`const ${name} = useCallback(`));

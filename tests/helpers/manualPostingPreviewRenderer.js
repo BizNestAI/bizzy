@@ -22,6 +22,7 @@ export async function renderManualPostingPreview(props) {
  const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
  return {
   text:()=>text(root.toJSON()),
+  panel:()=>root.root.findAllByType('div').find(node=>node.props.className?.includes('max-h-[calc(100dvh-3rem)]')),
   async click(label){const button=root.root.findAllByType('button').find(b=>text(b)===label);if(!button)throw Error(`Missing ${label}: ${text(root.toJSON())}`);if(button.props.disabled)throw Error(`Disabled ${label}`);await act(async()=>{await button.props.onClick();});},
   async doubleClick(label){const button=root.root.findAllByType('button').find(b=>text(b)===label);if(!button||button.props.disabled)throw Error(`Unavailable ${label}`);await act(async()=>{await Promise.all([button.props.onClick(),button.props.onClick()]);});},
   async confirmSeparate(){const input=root.root.findAllByType('input').find(i=>i.props.type==='checkbox');if(!input)throw Error('No separate-charge checkbox');await act(async()=>input.props.onChange({target:{checked:true}}));},

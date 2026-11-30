@@ -208,7 +208,7 @@ export default function ManualQuickBooksPostingWorkflow({ businessId, transactio
   const candidate = result?.candidates?.[0] || {};
   return createPortal(
     <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/75 px-4 py-6 backdrop-blur-[3px]" role="dialog" aria-modal="true" aria-labelledby="monthly-manual-post-title">
-      <div className="w-full max-w-[560px] rounded-2xl border border-emerald-300/25 bg-[#111312] p-5 text-slate-100 shadow-2xl">
+      <div className="min-h-0 w-full max-w-[560px] max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain break-words rounded-2xl border border-emerald-300/25 bg-[#111312] p-5 text-slate-100 shadow-2xl">
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-emerald-300/30 bg-emerald-300/10 text-emerald-200">
             {step === "result" ? <AlertTriangle className="h-4 w-4" /> : <UploadCloud className={`h-4 w-4 ${step === "posting" ? "animate-pulse" : ""}`} />}
