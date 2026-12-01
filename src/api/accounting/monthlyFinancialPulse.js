@@ -131,7 +131,7 @@ export async function generateFinancialPulseSnapshot({
 Produce a *concise* Financial Pulse snapshot for this month as a JSON object with exactly these keys:
 - revenueSummary (1–2 sentences)
 - spendingTrend (1–2 sentences)
-- varianceFromForecast (1–2 sentences; say "no forecast data" if none)
+- varianceFromForecast (1–2 sentences when forecast data exists; otherwise an empty string, with no missing-data commentary)
 - businessInsights (array of 2 short, specific observations)
 - motivationalMessage (one sentence, supportive, not cheesy)
 
@@ -169,11 +169,13 @@ forecastData: ${JSON.stringify(forecastData)}
     parsed = {
       revenueSummary: "Unable to generate detailed summary this run.",
       spendingTrend: "No clear trend detected.",
-      varianceFromForecast: "No forecast data available.",
+      varianceFromForecast: "",
       businessInsights: ["Re-run sync or try again.", "Check QuickBooks connection."],
       motivationalMessage: "You’re building momentum—let’s keep going.",
     };
   }
+
+  if (!forecastData || Object.keys(forecastData).length === 0) parsed.varianceFromForecast = "";
 
   // Build embedding text
   const embeddingInput =

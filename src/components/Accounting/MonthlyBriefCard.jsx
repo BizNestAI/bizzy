@@ -189,7 +189,9 @@ export default function MonthlyBriefCard({ presentation = 'default', year, month
 
   const briefContent = useMemo(() => {
     if (!pulse) return [];
-    const lead = [pulse.revenueSummary, pulse.spendingTrend, pulse.varianceFromForecast]
+    const forecast = /^no forecast data(?: available)?[.!]?$/i.test(String(pulse.varianceFromForecast || "").trim())
+      ? "" : pulse.varianceFromForecast;
+    const lead = [pulse.revenueSummary, pulse.spendingTrend, forecast]
       .filter(Boolean)
       .join(" ");
     const insightParts = Array.isArray(pulse.businessInsights) ? pulse.businessInsights : [];
@@ -254,10 +256,8 @@ export default function MonthlyBriefCard({ presentation = 'default', year, month
 	          <p className="text-sm text-white/60">Loading your latest monthly brief...</p>
 	        ) : null}
 
-        {lookup.status === MONTHLY_BRIEF_STATES.AVAILABLE ? (
+        {lookup.status === MONTHLY_BRIEF_STATES.AVAILABLE && pulse.dataThroughDate && !String(pulse.dataThroughDate).endsWith("-01") ? (
           <div className="flex flex-wrap gap-2 text-[11px] font-medium text-white/50">
-            <span>{pulse.cadence === "final" ? "Final monthly brief" : "Mid-month brief"}</span>
-            {pulse.accountingMethod ? <span>{pulse.accountingMethod} basis</span> : null}
             {pulse.dataThroughDate && !String(pulse.dataThroughDate).endsWith("-01") ? (
               <span>Data through {generatedDateLabel(pulse.dataThroughDate)}</span>
             ) : null}

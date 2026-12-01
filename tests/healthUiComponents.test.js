@@ -83,7 +83,7 @@ test('Health brief follows the selected month and never displays a late response
   const r = await mount(C.Page);
   const brief = (month, summary) => ({ ok: true, status: 'available', request_id: 'brief-test', brief: {
     id: summary, reporting_month: `2026-${month}-01`, cadence: 'final', generated_at: '2026-11-30T00:00:00Z',
-    content: { revenue_summary: summary, business_insights: [] }
+    content: { revenue_summary: summary, variance_from_forecast: "no forecast data", business_insights: [] }
   }});
   try {
     assert.match(waiting[0].url, /year=2026&month=9/);
@@ -94,6 +94,7 @@ test('Health brief follows the selected month and never displays a late response
     assert.doesNotMatch(text(r), /September-only brief/);
     await act(async () => waiting.shift().resolve(brief('10', 'October-only brief')));
     assert.match(text(r), /October-only brief/);
+    assert.doesNotMatch(text(r), /no forecast data|Final monthly brief|Cash basis/i);
     globalThis.__healthTest.period = { year: 2026, month: 11 };
     await act(async () => r.update(React.createElement(C.Page)));
     assert.doesNotMatch(text(r), /October-only brief/);
