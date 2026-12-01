@@ -66,7 +66,7 @@ export default function ForecastVsActualChart({ userId, businessId, months = 6, 
           setError(resp?.message || 'Forecast accuracy will appear after forecasted months close and Cash-basis QuickBooks actuals are available.');
           return;
         }
-        setRows(alignToRollingWindow(data, months, { fillMissing: false }));
+        setRows(alignToRollingWindow(data, months, { fillMissing: false, window: resp?.window }));
       } catch (err) {
         if (ignore) return;
         if (readOnly) {
@@ -244,7 +244,17 @@ function formatDelta(actual = 0, forecast = 0) {
   return `${delta >= 0 ? '+' : '-'}${k}`;
 }
 
-function alignToRollingWindow(rows, months = 6, { fillMissing = true } = {}) {
+function alignToRollingWindow(rows, months = 6, { fillMissing = true, window } = {}) {
+  // Live month identities and bounds come from the business-timezone API window.
+  // Older API responses retain their own month keys without browser-date alignment.
+  if (!fillMissing) {
+    const map = new Map((rows || []).map(row => [row.month, row]));
+    const timeline = Array.isArray(window?.months) ? window.months : [...map.keys()].sort();
+    return timeline.flatMap(month => {
+      const row = map.get(month);
+      return row ? [{ ...row, month, month_label: labelFromKey(month.slice(0, 7)) }] : [];
+    });
+  }
   const count = Math.max(3, Math.min(12, Number(months) || 6));
   const timeline = buildTrailingMonths(count);
   const normalizedRows = (rows || []).map((row) => {

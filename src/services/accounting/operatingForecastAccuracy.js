@@ -1,13 +1,18 @@
 import { cents, money, completedWindow } from './operatingForecastModel.js';
+export function accuracyWindow(now, timezone, months = 6) {
+  const count = Math.max(3, Math.min(12, Math.trunc(Number(months)) || 6));
+  const calendarMonths = completedWindow(now, timezone).slice(-count);
+  return { timezone, start: calendarMonths[0], end: calendarMonths.at(-1), months: calendarMonths };
+}
 export function operatingAccuracyRows(forecasts, actuals, {
   timezone,
   now = new Date(),
   months = 6
 }) {
-  const cutoff = completedWindow(now, timezone).at(-1);
+  const window = accuracyWindow(now, timezone, months);
   const actualByMonth = new Map(actuals.map(a => [`${a.review_year}-${String(a.review_month).padStart(2, '0')}-01`, a]));
   const eligible = forecasts.filter(f => {
-    if (!f.run?.generated_at || f.month > cutoff) return false;
+    if (!f.run?.generated_at || f.month < window.start || f.month > window.end) return false;
     const date = new Date(f.run.generated_at);
     if (!Number.isFinite(date.getTime())) return false;
     const parts = new Intl.DateTimeFormat('en-US', {
@@ -42,5 +47,5 @@ export function operatingAccuracyRows(forecasts, actuals, {
       actualProfit: money(revenue - costs),
       source: 'qbo_cash_health_snapshots'
     }];
-  }).slice(-months);
+  });
 }

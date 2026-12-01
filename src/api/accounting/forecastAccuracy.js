@@ -3,8 +3,7 @@ import express from "express";
 import { supabase } from "../../services/supabaseAdmin.js";
 import { HEALTH_ACCOUNTING_METHOD } from "../../services/accounting/healthMonthlySnapshotService.js";
 import { MODEL_VERSION as FORECAST_MODEL_VERSION } from "../../services/accounting/operatingForecastModel.js";
-import { completedWindow } from "../../services/accounting/operatingForecastModel.js";
-import { operatingAccuracyRows } from "../../services/accounting/operatingForecastAccuracy.js";
+import { accuracyWindow, operatingAccuracyRows } from "../../services/accounting/operatingForecastAccuracy.js";
 
 const router = express.Router();
 
@@ -14,7 +13,7 @@ function readBusinessId(req) {
 
 router.get("/", async (req, res) => {
   const businessId = readBusinessId(req);
-  const months = Math.max(3, Math.min(12, parseInt(req.query.months || "6", 10)));
+  const months = Math.max(3, Math.min(12, parseInt(req.query.months || "6", 10) || 6));
   if (!businessId) {
     return res.status(400).json({ data_status: "missing_context", error: "Missing businessId", rows: [], is_sample: false });
   }
@@ -23,7 +22,8 @@ router.get("/", async (req, res) => {
     const { data: config, error: configError } = await supabase.from('business_financial_reporting_config').select('reporting_timezone').eq('business_id', businessId).maybeSingle();
     if (configError) throw configError;
     const timezone = config?.reporting_timezone;
-    const cutoffMonth = completedWindow(new Date(), timezone).at(-1);
+    const now = new Date();
+    const window = accuracyWindow(now, timezone, months);
     const { data: forecastRows, error: forecastError } = await supabase
       .from("forecast_months")
       .select("month,baseline_revenue,baseline_expenses,run:forecast_runs!forecast_months_run_business_fkey(id,business_id,status,model_version,accounting_method,generated_at)")
@@ -32,7 +32,8 @@ router.get("/", async (req, res) => {
       .eq("run.status", "completed")
       .eq("run.model_version", FORECAST_MODEL_VERSION)
       .eq("run.accounting_method", HEALTH_ACCOUNTING_METHOD)
-      .lte("month", cutoffMonth)
+      .gte("month", window.start)
+      .lte("month", window.end)
       .order("month", { ascending: false })
       .limit(500);
     if (forecastError) throw forecastError;
@@ -40,6 +41,7 @@ router.get("/", async (req, res) => {
     if (!Array.isArray(forecastRows) || forecastRows.length === 0) {
       return res.status(200).json({
         data_status: "unavailable",
+        window,
         rows: [],
         is_sample: false,
         source: "forecast_v1",
@@ -57,12 +59,13 @@ router.get("/", async (req, res) => {
     if (actualError) throw actualError;
 
     // System baselines avoid retroactive user edits contaminating accuracy.
-    const rows = operatingAccuracyRows(forecastRows, actuals || [], { timezone, months });
+    const rows = operatingAccuracyRows(forecastRows, actuals || [], { timezone, months, now });
 
     return res.status(200).json({
       data_status: rows.length ? "available" : "unavailable",
       reason: rows.length ? null : "no_completed_forecast_samples",
       samples: rows.length,
+      window,
       usingMock: false,
       is_sample: false,
       rows,
