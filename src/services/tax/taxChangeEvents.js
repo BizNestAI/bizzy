@@ -63,7 +63,7 @@ export function emitTaxDataChanged({ businessId, taxYear, changeType, entityId, 
         metadata,
       })).catch((err) => console.warn("[tax-change] classification enqueue failed", err?.code || err?.message || err));
     }
-    if (shouldRebuildTaxWorkspace(changeType) && process.env.NODE_ENV !== "test" && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    if (shouldEnqueueTaxWorkspace(changeType, metadata) && process.env.NODE_ENV !== "test" && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
       getSupabaseForEvents().then(async (supabase) => {
         const { enqueueTaxWorkspaceProjection } = await import("./taxWorkspaceProjection.service.js");
         return enqueueTaxWorkspaceProjection({
@@ -140,6 +140,13 @@ function shouldRebuildTaxWorkspace(changeType) {
     TAX_CHANGE_TYPES.QBO_TRANSACTION_VOIDED, TAX_CHANGE_TYPES.QBO_TRANSACTION_DELETED,
     TAX_CHANGE_TYPES.QBO_TRANSACTION_REVERSED,
   ].includes(changeType);
+}
+
+// The grouped save response already contains the committed workspace revision.
+// Keep liability recalculation, but avoid enqueueing the same deductions rebuild.
+export function shouldEnqueueTaxWorkspace(changeType, metadata = {}) {
+  return shouldRebuildTaxWorkspace(changeType) && !(changeType === TAX_CHANGE_TYPES.CLASSIFICATION_OVERRIDDEN
+    && metadata.groupedDecision === true && metadata.workspaceProjectionPublished === true);
 }
 
 function shouldDispatchTaxClassification(changeType) {

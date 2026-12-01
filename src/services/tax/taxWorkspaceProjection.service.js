@@ -25,9 +25,27 @@ export async function buildAndPersistTaxWorkspaceProjection({ supabase, business
   return { projectionId: record.id, created: record.created_at === record.updated_at || false, payload };
 }
 
+// A saved Tax answer changes treatment, not the posted bookkeeping population.
+// Publish a new immutable identity from that population without re-scanning QBO
+// sources and every page of transaction details on the save request.
+export async function buildAndPersistTaxWorkspaceAfterDecision({ supabase, businessId, taxYear } = {}) {
+  const record = await getLatestTaxWorkspaceProjection({ supabase, businessId, taxYear });
+  if (!record) return buildAndPersistTaxWorkspaceProjection({ supabase, businessId, taxYear });
+  let payload;
+  try {
+    payload = await reconcileTaxWorkspaceProjection({ supabase, record, businessId, taxYear, publishDecisionRevision: true });
+  } catch (error) {
+    // Population changes need the full source builder; never publish a partial overlay.
+    if (error?.code !== "tax_workspace_live_population_mismatch") throw error;
+    return buildAndPersistTaxWorkspaceProjection({ supabase, businessId, taxYear });
+  }
+  const published = await persist({ supabase, payload });
+  return { projectionId: published.id, payload };
+}
+
 // Recompute treatment-derived workspace sections from current classifications
 // while retaining the immutable projection's exact evaluated population.
-export async function reconcileTaxWorkspaceProjection({ supabase, record, businessId, taxYear, onStage, signal, requestId, diagnosticLogger = console.error, metricLogger = console.warn } = {}) {
+export async function reconcileTaxWorkspaceProjection({ supabase, record, businessId, taxYear, onStage, signal, requestId, diagnosticLogger = console.error, metricLogger = console.warn, publishDecisionRevision = false } = {}) {
   if (!supabase || !businessId || !Number.isInteger(Number(taxYear))) throw coded("invalid_tax_workspace_scope");
   const baselinePayload = record?.projection_data;
   const evidence = baselinePayload?.identityEvidence || {};
@@ -50,6 +68,7 @@ export async function reconcileTaxWorkspaceProjection({ supabase, record, busine
   }
   const missingIds = setDifference(baseline, currentIds);
   const extraIds = setDifference(inspectCanonicalValues(liveRows.map((row) => row.transaction_id)).distinct, baseline);
+  if (publishDecisionRevision && (missingIds.size || extraIds.size)) throw coded("tax_workspace_live_population_mismatch");
   const mapped = currentRows.map((row) => mapDeductionTransactionRow({
     ...row,
     taxScopeDisposition: matrix.has(String(row.transaction_id))
@@ -64,7 +83,15 @@ export async function reconcileTaxWorkspaceProjection({ supabase, record, busine
     // This read-only overlay retains the persisted projection ID and population.
     // Its concurrency fingerprint must retain that same persisted identity too;
     // preview validates live question membership separately before confirmation.
-    const sourceFingerprint = record.source_fingerprint || baselinePayload?.sourceFingerprint;
+    const sourceFingerprint = publishDecisionRevision
+      ? createHash("sha256").update(JSON.stringify({
+        contract: "tax-workspace-decision-revision-v1", businessId, taxYear: Number(taxYear),
+        formulaVersion: TAX_WORKSPACE_FORMULA_VERSION,
+        evaluated: [...baseline].sort(), matrix: [...matrix].sort(), outside: [...outside].sort(),
+        classifications: [...liveRows].sort((a, b) => String(a.transaction_id).localeCompare(String(b.transaction_id))),
+        vehicleDeductions,
+      })).digest("hex")
+      : record.source_fingerprint || baselinePayload?.sourceFingerprint;
     const currentPayload = buildPayload({
       overview: {
         projection: { completeness: baselinePayload?.completeness || record?.completeness || "complete" },

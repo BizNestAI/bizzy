@@ -377,10 +377,11 @@ export function useTaxDeductions({
     let cancelled = false;
     let timer = null;
     const startedAt = Date.now();
+    const revision = seq.current;
     const poll = async () => {
       try {
         const value = await getTaxWorkspace({ businessId, year, refresh: true });
-        if (cancelled) return;
+        if (cancelled || revision !== seq.current) return;
         commitWorkspaceSnapshot(value);
         const pending = value?.state === "refreshing";
         setRebuildPending(pending);
@@ -392,7 +393,7 @@ export function useTaxDeductions({
         }
         timer = setTimeout(poll, 2_000);
       } catch (error) {
-        if (cancelled) return;
+        if (cancelled || revision !== seq.current) return;
         setRebuildPending(false);
         setRefreshError(error);
       }
@@ -409,6 +410,13 @@ export function useTaxDeductions({
           code: "tax_workspace_authoritative_projection_invalid",
         });
       }
+      // A committed answer supersedes any older refresh or pending poll result.
+      seq.current += 1;
+      setRebuildPending(false);
+      setRefreshError(null);
+      setError(null);
+      setLoading(false);
+      setLastRefreshedAt(committed.generatedAt || new Date().toISOString());
       return { overview: overviewFromWorkspace(committed.projection), workspaceSnapshot: committed };
     }
     // Completed operation recovery and mixed-version deployments do one final

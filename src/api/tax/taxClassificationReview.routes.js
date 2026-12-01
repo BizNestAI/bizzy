@@ -26,7 +26,7 @@ import {
 import { createGroupedDecisionPreview, confirmGroupedDecisionPreview } from "../../services/tax/taxGroupedDecisionPreview.service.js";
 import { emitTaxDataChanged, TAX_CHANGE_TYPES } from "../../services/tax/taxChangeEvents.js";
 import {
-  buildAndPersistTaxWorkspaceProjection,
+  buildAndPersistTaxWorkspaceAfterDecision,
   publicTaxWorkspaceProjection,
   TAX_WORKSPACE_PROJECTION_VERSION,
 } from "../../services/tax/taxWorkspaceProjection.service.js";
@@ -213,7 +213,7 @@ router.post("/deduction-decisions/apply", async (req, res) => {
     // one command. Materialize the one final workspace identity before the
     // browser is allowed to leave its busy state; otherwise the async change
     // event below can make an immediately-following matrix-detail request stale.
-    const authoritativeWorkspaceResult = await buildAndPersistTaxWorkspaceProjection({
+    const authoritativeWorkspaceResult = await buildAndPersistTaxWorkspaceAfterDecision({
       supabase: ctx.supabase,
       businessId: ctx.businessId,
       taxYear: ctx.taxYear,
@@ -239,6 +239,7 @@ router.post("/deduction-decisions/apply", async (req, res) => {
         correlationId: data.operationId || null,
         transactionCount: Number(data.appliedCount || 0),
         groupedDecision: true,
+        workspaceProjectionPublished: true,
       },
     });
     return sendTaxSuccess(res, { ...data, authoritativeWorkspace });

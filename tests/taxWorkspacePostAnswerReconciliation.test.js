@@ -148,7 +148,10 @@ test("population mismatch logs once without another database call and preserves 
   let failure;
   try {
     await reconcileTaxWorkspaceProjection({
-      supabase: { from() { return query; } }, record, businessId: "business-a", taxYear: 2026,
+      supabase: { from(table) { return table === "transaction_tax_classifications" ? query : {
+      select() { return this; }, eq() { return this; },
+      then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+    }; } }, record, businessId: "business-a", taxYear: 2026,
       requestId: "request-safe", diagnosticLogger: (...args) => logs.push(args),
     });
   } catch (error) { failure = error; }
@@ -164,7 +167,10 @@ test("population mismatch logs once without another database call and preserves 
 
   await assert.rejects(
     reconcileTaxWorkspaceProjection({
-      supabase: { from() { return query; } }, record, businessId: "business-a", taxYear: 2026,
+      supabase: { from(table) { return table === "transaction_tax_classifications" ? query : {
+      select() { return this; }, eq() { return this; },
+      then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+    }; } }, record, businessId: "business-a", taxYear: 2026,
       diagnosticLogger() { throw new Error("logging unavailable"); },
     }),
     (error) => error.code === "tax_workspace_live_population_mismatch",
@@ -264,7 +270,10 @@ test("a 714-row production-shaped workspace reconciles with one database read un
   };
   const startedAt = performance.now();
   const reconciled = await reconcileTaxWorkspaceProjection({
-    supabase: { from() { return query; } },
+    supabase: { from(table) { return table === "transaction_tax_classifications" ? query : {
+      select() { return this; }, eq() { return this; },
+      then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+    }; } },
     record: { source_fingerprint: baseline.sourceFingerprint, projection_data: baseline },
     businessId: "business-a",
     taxYear: 2026,
@@ -285,7 +294,10 @@ test("a sparse 713-row live overlay preserves the immutable 714-member productio
   };
   const startedAt = performance.now();
   const reconciled = await reconcileTaxWorkspaceProjection({
-    supabase: { from() { return query; } },
+    supabase: { from(table) { return table === "transaction_tax_classifications" ? query : {
+      select() { return this; }, eq() { return this; },
+      then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+    }; } },
     record: { id: "projection-sparse", source_fingerprint: baseline.sourceFingerprint, projection_data: baseline },
     businessId: "business-a", taxYear: 2026, diagnosticLogger() {}, metricLogger() {},
   });
@@ -323,7 +335,10 @@ test("a persisted-only sparse partition survives the complete v2 route response 
     then(resolve) { return Promise.resolve(resolve({ data: classifications, error: null })); },
   };
   const reconciled = await reconcileTaxWorkspaceProjection({
-    supabase: { from() { return query; } },
+    supabase: { from(table) { return table === "transaction_tax_classifications" ? query : {
+      select() { return this; }, eq() { return this; },
+      then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+    }; } },
     record: { id: "projection-sparse", source_fingerprint: baseline.sourceFingerprint, projection_data: baseline },
     businessId: "business-a", taxYear: 2026, diagnosticLogger() {}, metricLogger() {},
   });
@@ -347,7 +362,10 @@ test("sparse overlay isolates actionable, outside, and extra membership without 
     let reads = 0;
     const query = { select() { return this; }, eq() { return this; }, limit() { return this; },
       then(resolve) { reads += 1; return Promise.resolve(resolve({ data: fixture.classifications, error: null })); } };
-    const value = await reconcileTaxWorkspaceProjection({ supabase: { from() { return query; } },
+    const value = await reconcileTaxWorkspaceProjection({ supabase: { from(table) { return table === "transaction_tax_classifications" ? query : {
+      select() { return this; }, eq() { return this; },
+      then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+    }; } },
       record: { id: "projection-sparse", projection_data: fixture.baseline }, businessId: "business-a", taxYear: 2026,
       diagnosticLogger() {}, metricLogger() {} });
     assert.equal(reads, 1);
