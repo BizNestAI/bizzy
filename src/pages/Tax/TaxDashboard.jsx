@@ -12,6 +12,7 @@ import { AnimatePresence, motion as Motion, useReducedMotion } from "framer-moti
 import { useNavigate } from "react-router-dom";
 
 import TaxTrendCard from "../../components/Tax/TaxTrendCard";
+import TaxProfileSelectField from "../../components/Tax/Setup/TaxProfileSelectField.jsx";
 import TaxProfileModal from "../../components/Tax/TaxProfileModal.jsx";
 import TaxSetupWorkflow from "../../components/Tax/Setup/TaxSetupWorkflow.jsx";
 import RecordTaxPaymentModal from "../../components/Tax/Planning/RecordTaxPaymentModal.jsx";
@@ -2875,6 +2876,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
   const selectedRows = decisionRowsForAnswer(rows, businessUseAnswer, exceptionIds);
   const action = isTaxRecord(group.decision) ? group.decision : reviewDecisionForType(group.decisionType);
   const categoryQuestion = ["category_confirmation","rent_treatment"].includes(action.kind);
+  const simpleCategoryQuestion = action.kind === "category_confirmation";
   let categoryAnswerValid = true;
   if (categoryQuestion) { try { categoryTreatmentForAnswer({ taxCategory: resolutionTaxCategory, businessPurposeConfirmed, rentUse, currentYearConfirmed }, action.kind); } catch { categoryAnswerValid = false; } }
   const requiresPercent = action.kind === "business_use_percent" || (action.kind === "utility_allocation" && !dedicatedPremises);
@@ -2890,7 +2892,14 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
   const changingReviewedEstimate = Boolean(group.completed && (action.kind === "business_use_percent" || action.kind === "utility_allocation"));
   const actionGrossTotal = Math.abs(Number(serverPreview?.grossAmountCents ?? group.actionableGrossAmountCents ?? 0)) / 100;
   const actionEstimatedTotal = Number(serverPreview?.estimatedDeductionCents ?? group.actionableEstimatedDeductibleAmountCents ?? 0) / 100;
-  const actionButtonLabel = decisionActionLabel(action, businessUseAnswer, group.qboAccountName);
+  const actionButtonLabel = simpleCategoryQuestion ? "Save tax category" : decisionActionLabel(action, businessUseAnswer, group.qboAccountName);
+  let selectedCategoryEstimate = null;
+  if (simpleCategoryQuestion && resolutionTaxCategory) {
+    try {
+      const treatment = categoryTreatmentForAnswer({ taxCategory: resolutionTaxCategory, businessPurposeConfirmed: true, rentUse, currentYearConfirmed }, action.kind);
+      selectedCategoryEstimate = { percent: treatment.deductiblePercent, amount: Math.round(actionGrossTotal * treatment.deductiblePercent) / 100 };
+    } catch { /* Additional category facts are still required before an estimate. */ }
+  }
   const vehiclePreviewPercent = vehicleMethod === "standard_mileage" || actualExpenseUse === "not_business"
     ? 0
     : actualExpenseUse === "all_business"
@@ -2933,7 +2942,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
     confirmRetroactiveChange,
   });
   const canSubmit = submitEligibility.canSubmit && categoryAnswerValid;
-  const disabledReason = GROUPED_DECISION_DISABLED_COPY[submitEligibility.reason] || null;
+  const disabledReason = simpleCategoryQuestion && submitEligibility.reason === "no_answer_selected" ? null : GROUPED_DECISION_DISABLED_COPY[submitEligibility.reason] || null;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -3039,8 +3048,8 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
         <header className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
           <div className="min-w-0">
             <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-100/62">Tax question</div>
-            <h3 className="mt-1 text-lg font-semibold">{decisionTitle(action, group.qboAccountName)}</h3>
-            <p className="mt-1 text-sm leading-relaxed text-white/54">{decisionIntro(action, group.qboAccountName, population, taxYear)}</p>
+            <h3 className="mt-1 text-lg font-semibold">{simpleCategoryQuestion ? `Tax category for ${group.qboAccountName || "these expenses"}` : decisionTitle(action, group.qboAccountName)}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-white/54">{simpleCategoryQuestion ? `${taxYear} · ${population.actionableTransactionCount} posted transactions · ${formatCurrencyLocal(actionGrossTotal)}` : decisionIntro(action, group.qboAccountName, population, taxYear)}</p>
           </div>
           <button ref={closeButtonRef} type="button" onClick={onClose} disabled={saving || outcomeUnknown} className="rounded-full border border-white/10 bg-white/[0.04] p-1.5 text-white/70 hover:bg-white/10 disabled:opacity-50" aria-label="Close tax review">
             <X className="h-4 w-4" />
@@ -3055,11 +3064,11 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
             />
           ) : <>
           {error ? <div className="mb-3 rounded-xl border border-rose-300/20 bg-rose-400/[0.08] px-3 py-2 text-sm text-rose-100" role="status" aria-live="polite">{error}</div> : null}
-          <div className="grid gap-2 sm:grid-cols-3" aria-label="Decision summary">
+          {!simpleCategoryQuestion && <div className="grid gap-2 sm:grid-cols-3" aria-label="Decision summary">
             <DecisionSummaryCard changed={changedSummary && changedSummary.actionable !== population.actionableTransactionCount} label="Expenses being updated" value={`${population.actionableTransactionCount} transaction${population.actionableTransactionCount === 1 ? "" : "s"}`} />
             <DecisionSummaryCard changed={changedSummary && changedSummary.gross !== group.actionableGrossAmountCents} label="Gross expense total" value={formatCurrencyLocal(actionGrossTotal)} />
             <DecisionSummaryCard changed={changedSummary && changedSummary.estimated !== group.actionableEstimatedDeductibleAmountCents} label={action.kind === "vehicle_method" && vehicleMethod === "actual_expense" ? "Estimated deductible gas expense" : "Estimated deduction if confirmed"} value={currentEstimate} />
-          </div>
+          </div>}
           {action.kind === "vehicle_method" && serverPreview?.matrixReconciliation ? (
             <p className="mt-3 text-xs leading-relaxed text-white/48" data-testid="vehicle-matrix-reconciliation">
               This question contains {serverPreview.matrixReconciliation.questionTransactionCount} of the {serverPreview.matrixReconciliation.matrixTransactionCount} transactions in {serverPreview.matrixReconciliation.categoryLabel}. The remaining {serverPreview.matrixReconciliation.otherMatrixTransactionCount} already have another tax status. Question expenses total {formatCurrencyLocal(serverPreview.matrixReconciliation.questionGrossExpenseCents / 100)}; the full matrix category totals {formatCurrencyLocal(serverPreview.matrixReconciliation.matrixGrossExpenseCents / 100)}.
@@ -3067,15 +3076,25 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
           ) : null}
           {Number(serverPreview?.protectedUnresolvedCount || 0) > 0 ? <p className="mt-3 text-xs leading-relaxed text-white/46">{serverPreview.protectedUnresolvedCount} transactions have protected prior decisions but still need confirmation. They are unchanged here; use Change treatment to correct them explicitly.</p> : population.alreadyResolvedCount > 0 ? <p className="mt-3 text-xs leading-relaxed text-white/46">{population.alreadyResolvedCount} transaction{population.alreadyResolvedCount === 1 ? " already has" : "s already have"} a reviewed treatment and will not be changed here.</p> : null}
           {categoryQuestion ? <div className="space-y-3 rounded-xl border border-amber-300/20 p-3 text-sm">
-            <p className="text-xs text-white/60">{action.kind === "rent_treatment" ? "Confirm what was rented before choosing its treatment. Vehicle, home-office, prepaid or asset costs need separate review." : "No final tax category is saved yet. Choose the category supported by your records."}</p>
-            <label className="block text-xs">Tax category<select aria-label="Resolution tax category" value={resolutionTaxCategory} onChange={event=>setResolutionTaxCategory(event.target.value)} className="dark-dropdown mt-1 w-full rounded-lg bg-[#151a18] p-2"><option value="">Choose a tax category</option>{CATEGORY_RESOLUTION_OPTIONS.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+            <p className="text-xs text-white/60">{action.kind === "rent_treatment" ? "Confirm what was rented before choosing its treatment. Vehicle, home-office, prepaid or asset costs need separate review." : "Choose a tax category so Bizzi can calculate the deductible amount."}</p>
+            <TaxProfileSelectField
+              label="Tax category"
+              ariaLabel="Resolution tax category"
+              value={resolutionTaxCategory}
+              onChange={setResolutionTaxCategory}
+              options={[{ value: "", label: "Choose a tax category" }, ...CATEGORY_RESOLUTION_OPTIONS]}
+              menuZIndex={30000}
+            />
             {(action.kind === "rent_treatment" || ["rent_lease","equipment_rental"].includes(resolutionTaxCategory)) ? <>
               <label className="block text-xs">What was rented?<select aria-label="What was rented" value={rentUse} onChange={event=>{setRentUse(event.target.value);if(event.target.value === "business_premises")setResolutionTaxCategory("rent_lease");if(event.target.value === "equipment_rental")setResolutionTaxCategory("equipment_rental");}} className="dark-dropdown mt-1 w-full rounded-lg bg-[#151a18] p-2"><option value="">Choose what was rented</option><option value="business_premises">Business premises</option><option value="equipment_rental">Business equipment rental</option><option value="vehicle">Vehicle</option><option value="home_office">Home office</option><option value="prepaid">Prepaid rent or an asset</option><option value="not_sure">I’m not sure</option></select></label>
               <label className="flex gap-2 text-xs"><input type="checkbox" checked={currentYearConfirmed} onChange={event=>setCurrentYearConfirmed(event.target.checked)} />This payment covers use during {taxYear}.</label>
               {rentUse && !["business_premises","equipment_rental"].includes(rentUse) ? <p role="status" className="text-xs text-amber-100">Keep this expense in Needs Input. Review vehicle treatment, home-office eligibility or payment timing in All transactions before confirming.</p> : null}
             </> : null}
-            <label className="flex gap-2 text-xs"><input type="checkbox" checked={businessPurposeConfirmed} onChange={event=>{setBusinessPurposeConfirmed(event.target.checked);setBusinessUseAnswer(event.target.checked ? "all_business" : "");}} />I reviewed the purpose of these expenses and the selected category.</label>
-            <p className="text-xs text-white/50">Vehicle expenses need the dedicated Change treatment workflow in All transactions. Nothing changes until you confirm a complete answer.</p><button type="button" onClick={onOpenTransactions} className="text-xs text-amber-100 underline">Open All transactions for separate review</button>
+            <label className="flex gap-2 text-xs"><input type="checkbox" checked={businessPurposeConfirmed} onChange={event=>{setBusinessPurposeConfirmed(event.target.checked);setBusinessUseAnswer(event.target.checked ? "all_business" : "");}} />{simpleCategoryQuestion ? "I confirm this category applies to these expenses." : "I reviewed the purpose of these expenses and the selected category."}</label>
+            {simpleCategoryQuestion ? <div className="rounded-xl bg-white/[0.04] px-3 py-3 text-sm" aria-live="polite">
+              <p className="text-white/60">Estimated deductible amount</p>
+              <p className="mt-1 font-semibold">{selectedCategoryEstimate ? `${formatCurrencyLocal(selectedCategoryEstimate.amount)} (${selectedCategoryEstimate.percent}%)` : "Choose a category to see the amount."}</p>
+            </div> : <><p className="text-xs text-white/50">Vehicle expenses need the dedicated Change treatment workflow in All transactions. Nothing changes until you confirm a complete answer.</p><button type="button" onClick={onOpenTransactions} className="text-xs text-amber-100 underline">Open All transactions for separate review</button></>}
           </div> : null}
           {action.kind === "confirm_business_purpose" ? (
             <div className="mt-3 space-y-2 rounded-2xl border border-amber-300/12 bg-amber-300/[0.04] px-4 py-3 text-sm text-white/72">
@@ -3162,13 +3181,13 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               />
             </>
           ) : null}
-          {businessUseAnswer && businessUseAnswer !== "unsure" && !vehicleDecisionUnresolved ? (
+          {!categoryQuestion && businessUseAnswer && businessUseAnswer !== "unsure" && !vehicleDecisionUnresolved ? (
             <section className="mt-3 rounded-xl border border-emerald-300/14 bg-emerald-300/[0.045] px-3 py-2.5 text-xs leading-relaxed text-emerald-50/84" aria-label="Future deduction default">
               <div className="font-semibold text-emerald-50">Updates the currently listed {taxYear} transactions</div>
               <p className="mt-1">This also saves a default for future {group.qboAccountName || "this category"} transactions. You can change it later.</p>
             </section>
           ) : null}
-          <p className="mt-3 text-xs leading-relaxed text-white/42">Personal exceptions stay separate from the saved category decision.</p>
+          {!simpleCategoryQuestion && <p className="mt-3 text-xs leading-relaxed text-white/42">Personal exceptions stay separate from the saved category decision.</p>}
           </>}
         </div>
         <footer className="flex flex-col gap-2 border-t border-white/10 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -3179,7 +3198,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               ? `${selectedRows.length} business expense${selectedRows.length === 1 ? "" : "s"} will receive this treatment`
               : businessUseAnswer === "unsure" || vehicleDecisionUnresolved
                 ? "All expenses will remain in Needs input"
-                : `${rows.length} expense${rows.length === 1 ? "" : "s"} will receive this treatment`}
+                : simpleCategoryQuestion ? "Applies to the transactions listed above." : `${rows.length} expense${rows.length === 1 ? "" : "s"} will receive this treatment`}
             {disabledReason ? <span className="mt-1 block text-amber-100/72" role="status">{disabledReason}</span> : null}
           </div>
           <div className="flex justify-end gap-2">

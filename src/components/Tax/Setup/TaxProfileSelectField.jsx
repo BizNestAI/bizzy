@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef,
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 
-export default function TaxProfileSelectField({ label, value, options, onChange, helper = "", id = null, required = false, disabled = false, ariaLabel = null }) {
+export default function TaxProfileSelectField({ label, value, options, onChange, helper = "", id = null, required = false, disabled = false, ariaLabel = null, menuZIndex = 120 }) {
   const buttonRef = useRef(null);
   const menuRef = useRef(null);
   const generatedId = useId();
@@ -157,7 +157,7 @@ export default function TaxProfileSelectField({ label, value, options, onChange,
           id={`${selectId}-listbox`}
           role="listbox"
           aria-labelledby={`${selectId}-label`}
-          style={menuStyle}
+          style={{ ...menuStyle, zIndex: menuZIndex }}
           className="z-[120] overflow-y-auto rounded-xl border border-white/12 bg-[#080b0f] p-1 text-sm text-white shadow-[0_22px_54px_rgba(0,0,0,0.72)] ring-1 ring-emerald-300/10"
         >
           {normalizedOptions.map((option, index) => {
