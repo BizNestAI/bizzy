@@ -22,13 +22,13 @@ else if(p.includes('AdminView'))contents='export const useAdminView=()=>({active
 else if(p.includes('AuthContext'))contents='const user={id:"test"};export const useAuth=()=>({user,loading:false});';
 else if(p.includes('RightExtras'))contents='const noop=()=>{};export const useRightExtras=()=>({setRightExtras:noop});';
 else if(p.includes('useIntegration'))contents='export default ()=>({getStatus:()=>({status:"connected"})});';
-else if(p.includes('useFinancialPeriod'))contents='const setYearMonth=()=>{};export default ()=>({year:2026,month:9,setYearMonth});';
+else if(p.includes('useFinancialPeriod'))contents='const setYearMonth=()=>{};export default ()=>({...{year:2026,month:9},...globalThis.__healthTest?.period,setYearMonth});';
 else if(p.includes('useModuleTheme'))contents='export default ()=>({});';
 else if(p==='react-router-dom')contents='const noop=()=>{};export const useNavigate=()=>noop;';
 else contents='export default ()=>null;';return {contents,loader:'js'};});}}] });
 const module={exports:{}};new Function('require','module','exports',result.outputFiles[0].text)(require,module,module.exports);const C=module.exports;
 let serial=0;
-function setup(fetch) { globalThis.__healthTest={ business:{id:'health-test-'+(++serial)},fetch:fetch|| (async url=>url.includes('monthly-summary')?structuredClone(summary):url.includes('available-months')?{months:[{month:'2026-09-01',has_activity:true,last_refreshed_at:'2026-11-07T12:00:00Z'}]}:url.includes('window-coverage')?{complete:true,covered_count:12,months_total:12}:url.includes('backfill/status')?{status:'idle'}:url.includes('/series')?{revenue:rows,profit:rows}:url.includes('/pulse/latest')?{ok:true,status:'not_generated',request_id:'test',brief:null}:{} )}; }
+function setup(fetch) { globalThis.__healthTest={ business:{id:'health-test-'+(++serial)},fetch:fetch|| (async url=>url.includes('monthly-summary')?structuredClone(summary):url.includes('available-months')?{months:[{month:'2026-09-01',has_activity:true,last_refreshed_at:'2026-11-07T12:00:00Z'}]}:url.includes('window-coverage')?{complete:true,covered_count:12,months_total:12}:url.includes('backfill/status')?{status:'idle'}:url.includes('/series')?{revenue:rows,profit:rows}:url.includes('/pulse')?{ok:true,status:'not_generated',request_id:'test',brief:null}:{} )}; }
 async function mount(Component,props={}){let r;await act(async()=>{r=create(React.createElement(Component,props));});return r;}
 const text = r=>JSON.stringify(r.toJSON());
 async function close(r){await act(async()=>r.unmount());}
@@ -44,3 +44,60 @@ test('expense donut retains gross amounts and discloses credits separately; nega
 test('undefined profit margin at zero revenue is unavailable rather than zero percent',async()=>{setup(async()=>({...structuredClone(summary),metrics:{...summary.metrics,total_revenue:0,total_expenses:100,net_profit:-100,profit_margin:null}}));const r=await mount(C.Kpis);try{const margin=r.root.findByProps({className:'health-margin'});assert.match(JSON.stringify(margin.findByType('strong').children),/—/);assert.equal(margin.findAll(n=>typeof n.props.className==='string'&&n.props.className.startsWith('health-delta')).length,0);}finally{await close(r);}});
 test('successful refresh emits a four-second toast instead of a persistent banner',async()=>{setup();const fetch=globalThis.__healthTest.fetch;globalThis.__healthTest.fetch=async(url,...args)=>url.includes('/health/refresh')?structuredClone(summary):fetch(url,...args);const previousWindow=globalThis.window,events=[];globalThis.window={dispatchEvent:event=>{events.push(event);return true;}};const r=await mount(C.Page);try{const button=r.root.findAllByType('button').find(n=>n.props['aria-label']==='Refresh live data');await act(async()=>button.props.onClick());assert.equal(events.length,1);assert.equal(events[0].type,'bizzy:toast');assert.equal(events[0].detail.severity,'success');assert.equal(events[0].detail.title,'QuickBooks data refreshed.');assert.equal(events[0].detail.timeout,4000);assert.doesNotMatch(text(r),/QuickBooks data refreshed/);}finally{await close(r);globalThis.window=previousWindow;}});
 test('failed refresh retains the error state without emitting a success toast',async()=>{setup();const fetch=globalThis.__healthTest.fetch;globalThis.__healthTest.fetch=async(url,...args)=>{if(url.includes('/health/refresh'))throw Error('refresh failed');return fetch(url,...args);};const previousWindow=globalThis.window,events=[];globalThis.window={dispatchEvent:event=>{events.push(event);return true;}};const r=await mount(C.Page);try{await act(async()=>r.root.findAllByType('button').find(n=>n.props['aria-label']==='Refresh live data').props.onClick());assert.equal(events.length,0);assert.match(text(r),/Unable to load financial data/);}finally{await close(r);globalThis.window=previousWindow;}});
+
+test('month changes never flash missing-snapshot notice before the selected response settles', async () => {
+  setup();
+  const normal = globalThis.__healthTest.fetch;
+  const waiting = [];
+  globalThis.__healthTest.fetch = async url => url.includes('monthly-summary')
+    ? new Promise((resolve, reject) => waiting.push({ resolve, reject })) : normal(url);
+  let r = await mount(C.Page);
+  try {
+    assert.doesNotMatch(text(r), /No QuickBooks snapshot has been imported/);
+    await act(async () => { waiting.splice(0).forEach(request => request.resolve({ data_status: 'missing', metrics: {} })); });
+    assert.match(text(r), /No QuickBooks snapshot has been imported/);
+    globalThis.__healthTest.period = { year: 2026, month: 10 };
+    await act(async () => r.update(React.createElement(C.Page)));
+    assert.doesNotMatch(text(r), /No QuickBooks snapshot has been imported/);
+    await act(async () => { waiting.splice(0).forEach(request => request.resolve(structuredClone(summary))); });
+    assert.doesNotMatch(text(r), /No QuickBooks snapshot has been imported/);
+    globalThis.__healthTest.period = { year: 2026, month: 11 };
+    await act(async () => r.update(React.createElement(C.Page)));
+    assert.doesNotMatch(text(r), /No QuickBooks snapshot has been imported/);
+    await act(async () => { waiting.splice(0).forEach(request => request.resolve({ data_status: 'missing', metrics: {} })); });
+    assert.match(text(r), /No QuickBooks snapshot has been imported/);
+    globalThis.__healthTest.period = { year: 2026, month: 12 };
+    await act(async () => r.update(React.createElement(C.Page)));
+    assert.doesNotMatch(text(r), /No QuickBooks snapshot has been imported/);
+    await act(async () => { waiting.splice(0).forEach(request => request.reject(Error('offline'))); });
+    assert.doesNotMatch(text(r), /No QuickBooks snapshot has been imported/);
+  } finally { await close(r); }
+});
+
+test('Health brief follows the selected month and never displays a late response from the previous month', async () => {
+  setup();
+  const normal = globalThis.__healthTest.fetch;
+  const waiting = [];
+  globalThis.__healthTest.fetch = url => url.includes('/pulse?')
+    ? new Promise(resolve => waiting.push({ url, resolve })) : normal(url);
+  const r = await mount(C.Page);
+  const brief = (month, summary) => ({ ok: true, status: 'available', request_id: 'brief-test', brief: {
+    id: summary, reporting_month: `2026-${month}-01`, cadence: 'final', generated_at: '2026-11-30T00:00:00Z',
+    content: { revenue_summary: summary, business_insights: [] }
+  }});
+  try {
+    assert.match(waiting[0].url, /year=2026&month=9/);
+    const september = waiting.shift();
+    globalThis.__healthTest.period = { year: 2026, month: 10 };
+    await act(async () => r.update(React.createElement(C.Page)));
+    await act(async () => september.resolve(brief('09', 'September-only brief')));
+    assert.doesNotMatch(text(r), /September-only brief/);
+    await act(async () => waiting.shift().resolve(brief('10', 'October-only brief')));
+    assert.match(text(r), /October-only brief/);
+    globalThis.__healthTest.period = { year: 2026, month: 11 };
+    await act(async () => r.update(React.createElement(C.Page)));
+    assert.doesNotMatch(text(r), /October-only brief/);
+    await act(async () => waiting.shift().resolve({ ok: true, status: 'not_generated', request_id: 'brief-missing', brief: null }));
+    assert.match(text(r), /No monthly brief has been generated for Nov 2026/);
+  } finally { await close(r); }
+});

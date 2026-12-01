@@ -24,8 +24,8 @@ const septemberMid = fixture({ id: "sep-mid", month: "2026-09-01", cadence: "mid
 const septemberFinal = fixture({ id: "sep-final", month: "2026-09-01", cadence: "final", generated_at: "2026-10-01T04:00:38Z" });
 const octoberMid = fixture({ id: "oct-mid", month: "2026-10-01", cadence: "mid_month", generated_at: "2026-10-15T04:05:04Z" });
 
-test("September final deterministically wins over September mid-month and October", () => {
-  assert.equal(selectPreferredAvailablePulse([octoberMid, septemberMid, septemberFinal]).id, "sep-final");
+test("month-scoped selection chooses the latest generation regardless of cadence", () => {
+  assert.equal(selectPreferredAvailablePulse([septemberMid, septemberFinal]).id, "sep-final");
 });
 
 test("latest automatic brief ranks logical cadence slots, not late creation time", () => {
@@ -205,7 +205,7 @@ function fakeDb(rows, failure = null) {
   const query = {
     select() { return this; },
     eq(column, value) { (filters[column] ||= []).push(value); return this; },
-    then(resolve) { resolve(failure ? { data: null, error: failure } : { data: rows, error: null }); },
+    then(resolve) { resolve(failure ? { data: null, error: failure } : { data: rows.filter((row) => Object.entries(filters).every(([column, values]) => values.every((value) => row[column] === value))), error: null }); },
   };
   return { filters, from() { return query; } };
 }
@@ -238,3 +238,13 @@ function response(status, payload) {
     async json() { return payload; },
   };
 }
+
+ test("selected month returns its newest generated brief, never another month's brief", async () => {
+  const regenerated = fixture({ id: "oct-regenerated", month: "2026-10-01", cadence: "manual", generated_at: "2026-11-20T00:00:00Z" });
+  const november = fixture({ id: "nov-mid", month: "2026-11-01", cadence: "mid_month", generated_at: "2026-11-25T00:00:00Z" });
+  const handler = createMonthlyBriefLookupHandler({ db: fakeDb([octoberMid, regenerated, november]) });
+  const october = await invoke(handler, { ...canonicalRequest(), query: { year: "2026", month: "10" } });
+  assert.equal(october.body.brief.id, "oct-regenerated");
+  const missing = await invoke(createMonthlyBriefLookupHandler({ db: fakeDb([november]) }), canonicalRequest());
+  assert.equal(missing.body.status, "not_generated");
+ });

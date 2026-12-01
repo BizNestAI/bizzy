@@ -135,9 +135,10 @@ function AccountingDashboard() {
   const [kpiLoading, setKpiLoading] = useState(true);
   const [emptyMonth, setEmptyMonth] = useState(false);
   const [fallbackTag, setFallbackTag] = useState(false);
-  const userSelectedPeriodRef = useRef(false);
   const refreshInFlightRef = useRef(false);
   const [hasMetrics, setHasMetrics] = useState(false);
+  const [snapshotAvailability, setSnapshotAvailability] = useState(null);
+  const snapshotScope = `${businessId}:${year}:${month}:${financialRefreshVersion}`;
   const [backfillStatus, setBackfillStatus] = useState(null);
   const [backfillWarning, setBackfillWarning] = useState("");
   const [windowCoverage, setWindowCoverage] = useState(null);
@@ -254,15 +255,7 @@ function AccountingDashboard() {
         setAvailableMonths(months);
         setMonthAvailabilityError("");
 
-        const now = new Date();
-        const currentValue = `${now.getFullYear()}-${padMonth(now.getMonth() + 1)}`;
-        const currentHasData = months.some((entry) => entry.value === currentValue && entry.hasActivity);
-        const latest = months[0] || null;
-        if (latest && !currentHasData && periodValue === currentValue && !userSelectedPeriodRef.current) {
-          const [y, m] = latest.value.split("-");
-          setFallbackTag(true);
-          setYearMonth(Number(y), Number(m));
-        }
+
       } catch (e) {
         if (!alive) return;
         setMonthAvailabilityError(e?.message || "Unable to load available financial months.");
@@ -306,6 +299,7 @@ function AccountingDashboard() {
           Number(m.totalExpenses ?? m.total_expenses ?? 0) !== 0 ||
           Number(m.netProfit ?? m.net_profit ?? 0) !== 0;
         if (alive) {
+          setSnapshotAvailability({ scope: snapshotScope, status: resp?.data_status || "unknown" });
           setHasMetrics(!!has);
           if (has) {
             setEmptyMonth(false);
@@ -330,7 +324,7 @@ function AccountingDashboard() {
     }
     checkMetrics();
     return () => { alive = false; };
-  }, [businessId, userId, year, month, financialRefreshVersion]);
+  }, [businessId, userId, year, month, financialRefreshVersion, snapshotScope]);
 
   // Poll backfill job status when connected (lightweight)
   useEffect(() => {
@@ -419,7 +413,9 @@ function AccountingDashboard() {
     return <LiveModePlaceholder title="Connect QuickBooks to view Financial Hub insights" />;
   }
 
-  const showSyncCta = needsSync && !kpiLoading;
+  // A pending request is not evidence that this month has no snapshot.
+  const showSyncCta = needsSync && !kpiLoading &&
+    snapshotAvailability?.scope === snapshotScope && snapshotAvailability.status === "missing";
 
   const runHealthRefresh = async ({ source = "toolbar" } = {}) => {
     if (refreshInFlightRef.current) return;
@@ -631,7 +627,6 @@ function AccountingDashboard() {
                           onClick={() => {
                             if (!opt.selectable) return;
                             const [y, m] = opt.value.split("-");
-                            userSelectedPeriodRef.current = true;
                             setYearMonth(Number(y), Number(m));
                             setFallbackTag(false);
                             setEmptyMonth(false);
@@ -674,7 +669,7 @@ function AccountingDashboard() {
 
         {/* Main content */}
         <RowGap>
-        {emptyMonth ? (
+        {emptyMonth && snapshotAvailability?.scope === snapshotScope && snapshotAvailability.status === "empty" ? (
           <div className="rounded-2xl border border-[rgba(255,255,255,0.14)] bg-[rgba(0,0,0,0.35)] px-4 py-3 flex flex-col gap-2">
             <div className="text-sm text-white/80">
               No financial activity for {periodLabel()}.
@@ -852,7 +847,7 @@ function AccountingDashboard() {
         {/* Insights below the charts */}
 
           <div className="rounded-[inherit] overflow-hidden">
-            <MonthlyBriefCard presentation="health" />
+            <MonthlyBriefCard key={`${businessId}:${year}:${month}`} presentation="health" year={year} month={month} />
           </div>
 
       </RowGap>
@@ -866,6 +861,7 @@ export default function ScopedAccountingDashboard() {
   const { businessId, currentBusiness } = useBusiness();
   const adminView = useAdminView();
   const scope = adminView.active ? adminView.businessId : businessId || currentBusiness?.id || localStorage.getItem('currentBusinessId');
-  const period = useFinancialPeriod(scope);
-  return <AccountingDashboard key={`${moduleSessionIdentity()}:${scope}:${period.year}:${period.month}:${adminView.active}`} />;
+  const period = useFinancialPeriod(scope, { initialize: true });
+  if (period.initializing) return <div className="p-6 text-white/60" role="status">Loading financial period…</div>;
+  return <AccountingDashboard key={`${moduleSessionIdentity()}:${scope}:${adminView.active}`} />;
 }

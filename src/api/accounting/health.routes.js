@@ -1,7 +1,7 @@
 import express from "express";
 import {
   getHealthSeries,
-  getLatestAvailableHealthMonth,
+  getDefaultHealthMonth,
   getMonthlyHealthSummary,
   getSelectedHealthWindowCoverage,
   listAvailableHealthMonths,
@@ -69,8 +69,8 @@ router.get("/latest-month", async (req, res) => {
   try {
     const businessId = readBusinessId(req);
     if (!businessId) return res.status(400).json({ error: "missing_business_id" });
-    const latest = await getLatestAvailableHealthMonth({ businessId });
-    return res.status(200).json({ month: latest?.month || null, source: "monthly_review_qbo_pnl_snapshots" });
+    const latest = await getDefaultHealthMonth({ businessId });
+    return res.status(200).json(latest);
   } catch (err) {
     return res.status(err?.status || 500).json({ error: err?.error || err?.message || "health_latest_month_failed" });
   }

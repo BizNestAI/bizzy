@@ -89,8 +89,6 @@ export function selectPreferredAvailablePulse(rows = []) {
   return [...rows]
     .filter((row) => row?.status === "available")
     .sort((a, b) => {
-      const cadence = cadencePriority(b.cadence) - cadencePriority(a.cadence);
-      if (cadence) return cadence;
       const generated = String(b.generated_at || b.created_at || "")
         .localeCompare(String(a.generated_at || a.created_at || ""));
       if (generated) return generated;

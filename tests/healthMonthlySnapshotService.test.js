@@ -7,6 +7,7 @@ process.env.SUPABASE_SERVICE_ROLE_KEY ||= "test-service-role-key";
 
 const {
   HEALTH_ACCOUNTING_METHOD,
+  getDefaultHealthMonth,
   getLatestAvailableHealthMonth,
   getMonthlyHealthSummary,
   getSelectedHealthWindowCoverage,
@@ -524,4 +525,23 @@ test("Health snapshot reconciliation preserves signed contra-expense rows", asyn
   assert.deepEqual(summary.expense_adjustments, [{ category: "Venmo", amount: -553 }]);
   assert.equal(db.tables.monthly_review_qbo_pnl_snapshots[0].metadata.reconciliation.account_totals.expenses, 1916.54);
   assert.equal(db.tables.monthly_review_qbo_pnl_snapshots[0].metadata.reconciliation.components.qbo_net_income, -765.71);
+});
+
+
+test("Health defaults to latest finalized month, not a newer unapproved snapshot or report", async () => {
+  const db = makeDb({ financial_monthly_review_stamps: [
+    { business_id: BUSINESS_ID, review_month: "2026-09-01", status: "finalized" },
+    { business_id: BUSINESS_ID, review_month: "2026-10-01", status: "finalized", completed_at: "2026-11-30T23:59:00Z" },
+    { business_id: BUSINESS_ID, review_month: "2026-11-01", status: "reopened" },
+    { business_id: OTHER_BUSINESS_ID, review_month: "2026-12-01", status: "finalized" },
+  ] });
+  assert.deepEqual(await getDefaultHealthMonth({ db, businessId: BUSINESS_ID }), { month: "2026-10", source: "financial_monthly_review_stamps", approved_at: "2026-11-30T23:59:00Z" });
+  db.tables.financial_monthly_review_stamps[1].status = "reopened";
+  assert.equal((await getDefaultHealthMonth({ db, businessId: BUSINESS_ID })).month, "2026-09");
+});
+test("Health without an approved month falls back to available Cash snapshots", async () => {
+  const db = makeDb({ financial_monthly_review_stamps: [], monthly_review_qbo_pnl_snapshots: [
+    { business_id: BUSINESS_ID, id: "available", review_year: 2026, review_month: 8, revenue: 10, expenses: 0, net_profit: 10, accounting_method: "Cash", is_current: true, status: "current" },
+  ] });
+  assert.equal((await getDefaultHealthMonth({ db, businessId: BUSINESS_ID })).month, "2026-08-01");
 });

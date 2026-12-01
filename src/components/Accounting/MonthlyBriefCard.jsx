@@ -90,7 +90,8 @@ function adaptDemoPulseToPeriod(pulse, year, month) {
   };
 }
 
-export default function MonthlyBriefCard({ presentation = 'default' }) {
+export default function MonthlyBriefCard({ presentation = 'default', year, month }) {
+  const selectedMonth = year && month ? `${year}-${String(month).padStart(2, "0")}-01` : null;
   const adminView = useAdminView();
   const { user, loading: authLoading } = useAuth() || {};
   const { businessId: contextBusinessId, loading: businessLoading } = useBusiness();
@@ -110,8 +111,8 @@ export default function MonthlyBriefCard({ presentation = 'default' }) {
     if (!usingDemo) return null;
     const demo = getDemoData();
     const now = new Date();
-    return adaptDemoPulseToPeriod(normalizePulse(demo?.financials?.pulse || null), now.getFullYear(), now.getMonth() + 1);
-  }, [usingDemo]);
+    return adaptDemoPulseToPeriod(normalizePulse(demo?.financials?.pulse || null), year || now.getFullYear(), month || now.getMonth() + 1);
+  }, [usingDemo, year, month]);
 
   const pulsePeriod = useMemo(() => {
     const [year, month] = String(lookup.brief?.month || "").split("-").map(Number);
@@ -134,9 +135,14 @@ export default function MonthlyBriefCard({ presentation = 'default' }) {
     }
     setLookup({ status: MONTHLY_BRIEF_STATES.LOADING, brief: null, error: null, requestId: null });
     try {
-      const url = "/api/accounting/pulse/latest";
+      const url = selectedMonth
+        ? `/api/accounting/pulse?year=${year}&month=${month}`
+        : "/api/accounting/pulse/latest";
 
       const next = await fetchMonthlyBriefLookup({ apiFetch, url, signal });
+      if (next.brief && selectedMonth && next.brief.month !== selectedMonth) {
+        throw new Error("monthly_brief_period_mismatch");
+      }
       if (generation === requestGeneration.current && identityScopeAtRequest === requestIdentityScope && !signal?.aborted) {
         setLookup({ ...next, error: null });
       }
@@ -145,7 +151,7 @@ export default function MonthlyBriefCard({ presentation = 'default' }) {
         setLookup(monthlyBriefErrorState(err.requestId || null));
       }
     }
-  }, [adminView.active, adminView.loading, authLoading, businessLoading, demoPulse, requestIdentityScope, user]);
+  }, [adminView.active, adminView.loading, authLoading, businessLoading, demoPulse, requestIdentityScope, user, selectedMonth, year, month]);
 
   const handleRefresh = useCallback(async () => {
     const ac = new AbortController();
@@ -241,7 +247,7 @@ export default function MonthlyBriefCard({ presentation = 'default' }) {
             ))}
           </div>
 	        ) : lookup.status === MONTHLY_BRIEF_STATES.NOT_GENERATED ? (
-	          <p className="text-sm text-white/60">Your first monthly brief will appear automatically after the next eligible 1st or 15th processing cycle.</p>
+	          <p className="text-sm text-white/60">{selectedMonth ? `No monthly brief has been generated for ${monthLabel(year, month)}.` : "Your first monthly brief will appear automatically after the next eligible 1st or 15th processing cycle."}</p>
 	        ) : lookup.status === MONTHLY_BRIEF_STATES.AUTHENTICATION_PENDING ? (
 	          <p className="text-sm text-white/60">Loading your latest monthly brief...</p>
 	        ) : null}

@@ -258,6 +258,20 @@ export async function listAvailableHealthMonths({ db = defaultSupabase, business
   }));
 }
 
+// Approval, rather than report publication or snapshot refresh, chooses Health's default.
+export async function getDefaultHealthMonth({ db = defaultSupabase, businessId } = {}) {
+  if (!businessId) throw new HealthMonthlySnapshotError("missing_business_id", 400);
+  const { data: stamp, error } = await db.from("financial_monthly_review_stamps")
+    .select("review_month,completed_at")
+    .eq("business_id", businessId)
+    .in("status", ["completed", "closed", "finalized"])
+    .order("review_month", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw error;
+  if (stamp?.review_month) return { month: String(stamp.review_month).slice(0, 7), source: "financial_monthly_review_stamps", approved_at: stamp.completed_at || null };
+  const latest = await getLatestAvailableHealthMonth({ db, businessId });
+  return { month: latest?.month || null, source: "monthly_review_qbo_pnl_snapshots", approved_at: null };
+}
+
 export async function getLatestAvailableHealthMonth({ db = defaultSupabase, businessId } = {}) {
   const months = await listAvailableHealthMonths({ db, businessId });
   return months.find((row) => row.has_activity) || months[0] || null;

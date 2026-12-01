@@ -1,5 +1,5 @@
 // src/hooks/useFinancialPeriod.js
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePeriod } from "../context/PeriodContext.jsx";
 import { safeFetch } from "../utils/safeFetch.js";
 import { lastFullMonthParts } from "../utils/monthKey.js";
@@ -16,11 +16,12 @@ function parseMonth(text) {
   if (parts.length < 2) return null;
   const year = Number(parts[0]);
   const month = Number(parts[1]);
-  if (!Number.isFinite(year) || !Number.isFinite(month)) return null;
+  if (!Number.isInteger(year) || year < 1900 || !Number.isInteger(month) || month < 1 || month > 12) return null;
   return { year, month };
 }
 
-export function useFinancialPeriod(businessId) {
+// Only the page boundary initializes; charts consume the shared period without resetting it.
+export function useFinancialPeriod(businessId, { initialize = false } = {}) {
   const { period, setYearMonth } = usePeriod();
 
   const persist = useCallback(
@@ -34,51 +35,48 @@ export function useFinancialPeriod(businessId) {
     [businessId]
   );
 
+  const [readyBusiness, setReadyBusiness] = useState(null);
+  const lastDefaultRef = useRef(null);
   useEffect(() => {
+    if (!initialize || !businessId) return undefined;
     let cancelled = false;
-    async function init() {
-      if (!businessId) return;
-      const now = new Date();
-      const current = { year: now.getFullYear(), month: now.getMonth() + 1 };
-      const key = storageKey(businessId);
-      const stored = (() => {
-        try {
-          const raw = localStorage.getItem(key);
-          return raw ? JSON.parse(raw) : null;
-        } catch {
-          return null;
-        }
-      })();
-      if (stored?.year && stored?.month) {
-        setYearMonth(stored.year, stored.month);
-      } else {
-        setYearMonth(current.year, current.month);
-      }
+    let requestVersion = 0;
+    lastDefaultRef.current = null;
+    async function refreshDefault() {
+      const version = ++requestVersion;
+      const storedText = (() => { try { return localStorage.getItem(storageKey(businessId)); } catch { return null; } })();
+      let stored;
+      try { stored = JSON.parse(storedText); } catch { /* unavailable */ }
       try {
-        const res = await safeFetch(`/api/accounting/health/latest-month?business_id=${encodeURIComponent(businessId)}`);
-        const parsed = parseMonth(res?.month);
-        if (!cancelled && parsed) {
-          const isCurrent = parsed.year === current.year && parsed.month === current.month;
-          if (!isCurrent) {
-            setYearMonth(parsed.year, parsed.month);
-            persist(parsed.year, parsed.month);
-            return;
-          }
+        const result = await safeFetch(`/api/accounting/health/latest-month?business_id=${encodeURIComponent(businessId)}`, { cache: "no-store" });
+        if (cancelled || version !== requestVersion) return;
+        const parsed = parseMonth(result?.month) || parseMonth(stored ? `${stored.year}-${stored.month}` : null) || lastFullMonthParts();
+        const signature = `${result?.source}:${result?.month}:${result?.approved_at || ""}`;
+        if (parsed && signature !== lastDefaultRef.current) {
+          lastDefaultRef.current = signature;
+          setYearMonth(parsed.year, parsed.month);
+          persist(parsed.year, parsed.month);
         }
       } catch {
-        /* fall through */
-      }
-      const fallback = lastFullMonthParts();
-      if (!stored?.year || !stored?.month) {
-        setYearMonth(fallback.year, fallback.month);
-        persist(fallback.year, fallback.month);
+        if (cancelled || version !== requestVersion) return;
+        // Keep an existing selection on refresh failure; initialize safely on first entry.
+        if (lastDefaultRef.current === null) {
+          const fallback = parseMonth(stored ? `${stored.year}-${stored.month}` : null) || lastFullMonthParts();
+          setYearMonth(fallback.year, fallback.month);
+        }
+      } finally {
+        if (!cancelled && version === requestVersion) setReadyBusiness(businessId);
       }
     }
-    init();
+    refreshDefault();
+    window.addEventListener("bizzy:financial-review-stamp-updated", refreshDefault);
+    window.addEventListener("focus", refreshDefault);
     return () => {
       cancelled = true;
+      window.removeEventListener("bizzy:financial-review-stamp-updated", refreshDefault);
+      window.removeEventListener("focus", refreshDefault);
     };
-  }, [businessId, setYearMonth, persist]);
+  }, [businessId, initialize, setYearMonth, persist]);
 
   const wrappedSetYearMonth = useCallback(
     (y, m) => {
@@ -95,12 +93,13 @@ export function useFinancialPeriod(businessId) {
 
   return useMemo(
     () => ({
+      initializing: initialize && Boolean(businessId) && readyBusiness !== businessId,
       year: period?.year,
       month: period?.month,
       setYearMonth: wrappedSetYearMonth,
       resetToCurrentMonth: resetToCurrent,
     }),
-    [period?.year, period?.month, wrappedSetYearMonth, resetToCurrent]
+    [initialize, businessId, readyBusiness, period?.year, period?.month, wrappedSetYearMonth, resetToCurrent]
   );
 }
 
