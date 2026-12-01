@@ -98,3 +98,50 @@ test('API bounds both sides, retains v2/Cash/current filters and returns one zer
     } finally { await act(async () => renderer.unmount()); }
   } finally { delete globalThis.__accuracyDb; delete globalThis.__accuracyResponse; }
 });
+
+test('expected month requires a completed Cash v2 forecast saved before its target month', async () => {
+  const { firstExpectedComparisonMonth } = await import('../src/services/accounting/operatingForecastAccuracy.js');
+  const valid = forecast('2026-12-01', '2026-11-25T03:10:48Z');
+  Object.assign(valid.run, { status: 'completed', model_version: 'operating_accounts_monthly_v2', accounting_method: 'Cash' });
+  const options = { timezone: 'America/New_York', start: '2026-06-01' };
+  assert.equal(firstExpectedComparisonMonth([valid], options), '2026-12-01');
+  for (const override of [{ status: 'failed' }, { model_version: 'forecast_v1' }, { accounting_method: 'Accrual' }, { generated_at: '2026-12-01T05:00:00Z' }, { generated_at: 'invalid' }]) {
+    assert.equal(firstExpectedComparisonMonth([{ ...valid, run: { ...valid.run, ...override } }], options), null);
+  }
+  assert.equal(firstExpectedComparisonMonth([], options), null);
+  assert.equal(firstExpectedComparisonMonth([{ ...valid, baseline_revenue: null }], options), null);
+});
+
+test('empty UI is neutral, expected month is optional, and errors/loading stay distinct', async () => {
+  for (const response of [
+    { rows: [], data_status: 'unavailable' },
+    { rows: [], data_status: 'unavailable', first_expected_comparison_month: '2026-12-01' },
+    { rows: [], data_status: 'generation_failed', error: 'Failed to load forecast accuracy.' }
+  ]) {
+    globalThis.__accuracyResponse = response;
+    let renderer;
+    await act(async () => { renderer = create(React.createElement(Chart, { businessId: 'A' })); });
+    try {
+      const markup = JSON.stringify(renderer.toJSON());
+      if (response.error) {
+        assert.equal(renderer.root.findAllByProps({ role: 'alert' }).length, 1);
+        assert.doesNotMatch(markup, /Your first comparison is on the way|First expected comparison/);
+      } else {
+        assert.equal(renderer.root.findAllByProps({ role: 'alert' }).length, 0);
+        assert.equal(markup.split('Your first comparison is on the way').length - 1, 1);
+        assert.doesNotMatch(markup, /Forecast accuracy will appear/);
+        if (response.first_expected_comparison_month) assert.match(markup, /December 2026/);
+        else assert.doesNotMatch(markup, /First expected comparison/);
+      }
+    } finally { await act(async () => renderer.unmount()); }
+  }
+  let finish;
+  globalThis.__accuracyResponse = new Promise(resolve => { finish = resolve; });
+  let renderer;
+  await act(async () => { renderer = create(React.createElement(Chart, { businessId: 'A' })); });
+  assert.equal(renderer.root.findAllByProps({ 'aria-label': 'Loading forecast accuracy' }).length, 1);
+  assert.doesNotMatch(JSON.stringify(renderer.toJSON()), /Your first comparison is on the way/);
+  await act(async () => { finish({ rows: [], data_status: 'unavailable' }); });
+  await act(async () => renderer.unmount());
+  delete globalThis.__accuracyResponse;
+});

@@ -110,3 +110,15 @@ test('unfinalized Health month shows the month-end summary placeholder', async (
   try { assert.match(text(r), /Month-End performance summary will appear here once the books are finalized/); }
   finally { await close(r); }
 });
+
+test('initial period resolution shows the Health layout skeleton instead of a text-only loader', async () => {
+  setup();
+  globalThis.__healthTest.period = { initializing: true };
+  const r = await mount(C.Page);
+  try {
+    assert.match(text(r), /Financial Health/);
+    assert.doesNotMatch(text(r), /Loading financial period/);
+    assert.equal(r.root.findByProps({ 'aria-label': 'Loading financial health' }).props['aria-busy'], 'true');
+    assert.equal(r.root.findAllByProps({ className: 'health-skeleton health-kpi-skeleton' }).length, 3);
+  } finally { await close(r); }
+});

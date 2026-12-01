@@ -14,7 +14,7 @@ import {
 import { percentageError } from '../../utils/forecast/operatingForecastDisplay.js';
 import { safeFetch } from '../../utils/safeFetch';
 import { getDemoData, shouldUseDemoData } from '../../services/demo/demoClient.js';
-import { Loader2, AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import KpiCard from '../UI/KpiCard.jsx';
 
 const currency = (n) =>
@@ -27,6 +27,7 @@ export default function ForecastVsActualChart({ userId, businessId, months = 6, 
   const [loading, setLoading] = useState(true);
   const [metric, setMetric] = useState('Revenue');
   const [error, setError] = useState('');
+  const [firstExpectedMonth, setFirstExpectedMonth] = useState(null);
   const isDemo = useDemoData || !businessId || shouldUseDemoData();
   const demoFinancials = useMemo(() => (isDemo ? getDemoData()?.financials || null : null), [isDemo]);
   const demoAccuracy = useMemo(() => buildAccuracyFromFinancials(demoFinancials, months), [demoFinancials, months]);
@@ -37,6 +38,7 @@ export default function ForecastVsActualChart({ userId, businessId, months = 6, 
     async function load() {
       setLoading(true);
       setError('');
+      setFirstExpectedMonth(null);
       if (isDemo) {
         if (ignore) return;
         const base =
@@ -61,9 +63,11 @@ export default function ForecastVsActualChart({ userId, businessId, months = 6, 
         const resp = await safeFetch(`/api/accounting/forecast-accuracy?${params.toString()}`);
         const data = Array.isArray(resp?.rows) ? resp.rows : [];
         if (ignore) return;
+        if (resp?.error || ['generation_failed', 'missing_context'].includes(resp?.data_status)) throw new Error('accuracy_load_failed');
         if (!data.length) {
           setRows([]);
-          setError(resp?.message || 'Forecast accuracy will appear after forecasted months close and Cash-basis QuickBooks actuals are available.');
+          const expected = resp?.first_expected_comparison_month;
+          setFirstExpectedMonth(/^\d{4}-(0[1-9]|1[0-2])-01$/.test(expected) ? expected : null);
           return;
         }
         setRows(alignToRollingWindow(data, months, { fillMissing: false, window: resp?.window }));
@@ -71,7 +75,7 @@ export default function ForecastVsActualChart({ userId, businessId, months = 6, 
         if (ignore) return;
         if (readOnly) {
           setRows([]);
-          setError('No persisted forecast accuracy is available for this business.');
+          setError('Unable to load forecast accuracy for this business.');
           return;
         }
         setRows([]);
@@ -132,11 +136,7 @@ export default function ForecastVsActualChart({ userId, businessId, months = 6, 
         <div>
           <p className="text-xs uppercase tracking-[0.4em] text-white/60">Accuracy radar</p>
           <h2 className="mt-2 text-2xl font-semibold text-white">Forecast vs actual (last {months} completed months)</h2>
-          {error && (
-            <div className="mt-2 inline-flex items-center gap-2 rounded-full border border-rose-400/40 bg-rose-500/10 px-3 py-1 text-xs text-rose-200">
-              <AlertTriangle size={14} /> {error}
-            </div>
-          )}
+
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-full bg-black/25 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.045),0_14px_30px_rgba(0,0,0,0.24)] ring-1 ring-white/[0.055] backdrop-blur">
@@ -180,16 +180,24 @@ export default function ForecastVsActualChart({ userId, businessId, months = 6, 
 
       <div className="mt-6 rounded-2xl bg-[#070b0a]/72 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.025),0_18px_44px_rgba(0,0,0,0.26)]">
         {loading ? (
-          <div className="h-64 w-full rounded-2xl bg-white/[0.05] shadow-[0_18px_40px_rgba(0,0,0,0.28)] ring-1 ring-white/[0.05] backdrop-blur-xl p-4 animate-pulse">
+          <div role="status" aria-label="Loading forecast accuracy" className="h-64 w-full rounded-2xl bg-white/[0.05] shadow-[0_18px_40px_rgba(0,0,0,0.28)] ring-1 ring-white/[0.05] backdrop-blur-xl p-4 animate-pulse">
             <div className="space-y-3">
               <div className="h-3 w-32 bg-white/15 rounded-full" />
               <div className="h-5 w-48 bg-white/18 rounded-md" />
               <div className="h-[140px] w-full bg-white/8 rounded-lg" />
             </div>
           </div>
+        ) : error ? (
+          <div role="alert" className="flex h-64 items-center justify-center gap-2 px-6 text-center text-rose-200">
+            <AlertTriangle size={16} /> {error}
+          </div>
         ) : !rows.length ? (
-          <div className="flex h-64 items-center justify-center px-6 text-center text-white/60">
-            {error || 'Forecast accuracy will appear after forecasted months close and Cash-basis QuickBooks actuals are available.'}
+          <div className="flex h-64 flex-col items-center justify-center gap-3 px-6 text-center">
+            <p className="font-medium text-white/85">Your first comparison is on the way</p>
+            <p className="max-w-2xl text-white/60">Once a month that Bizzi forecasted in advance ends and its QuickBooks results are available, you’ll see the comparison here.</p>
+            {firstExpectedMonth && (
+              <p className="text-sm text-white/45">First expected comparison {new Date(`${firstExpectedMonth}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}, once that month has ended and its QuickBooks results are available.</p>
+            )}
           </div>
         ) : (
           <ResponsiveContainer width="100%" height={320}>

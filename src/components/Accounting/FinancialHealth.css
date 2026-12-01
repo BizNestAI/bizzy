@@ -50,3 +50,10 @@
 .health-brief .health-panel-header { padding: 0; flex-wrap: wrap; align-items: center; }
 .health-brief .health-panel-header h3 { white-space: nowrap; }
 .health-brief .health-panel-header > div { justify-content: flex-start; }
+
+.health-skeleton { animation: health-loading-pulse 1.8s ease-in-out infinite; }
+.health-loading-title { width: min(330px, 65vw); height: 38px; margin-top: 12px; }
+.health-loading-control { width: 150px; height: 36px; border-radius: 999px; }
+.health-loading-source { width: min(220px, 80%); height: 14px; margin: 18px 0; }
+@keyframes health-loading-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .health-skeleton { animation: none; } }

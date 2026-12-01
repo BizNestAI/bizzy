@@ -3,7 +3,7 @@ import express from "express";
 import { supabase } from "../../services/supabaseAdmin.js";
 import { HEALTH_ACCOUNTING_METHOD } from "../../services/accounting/healthMonthlySnapshotService.js";
 import { MODEL_VERSION as FORECAST_MODEL_VERSION } from "../../services/accounting/operatingForecastModel.js";
-import { accuracyWindow, operatingAccuracyRows } from "../../services/accounting/operatingForecastAccuracy.js";
+import { accuracyWindow, operatingAccuracyRows, firstExpectedComparisonMonth } from "../../services/accounting/operatingForecastAccuracy.js";
 
 const router = express.Router();
 
@@ -38,17 +38,6 @@ router.get("/", async (req, res) => {
       .limit(500);
     if (forecastError) throw forecastError;
 
-    if (!Array.isArray(forecastRows) || forecastRows.length === 0) {
-      return res.status(200).json({
-        data_status: "unavailable",
-        window,
-        rows: [],
-        is_sample: false,
-        source: "forecast_v1",
-        message: "Forecast accuracy will appear after forecasted months have completed.",
-      });
-    }
-
     const { data: actuals, error: actualError } = await supabase
       .from("monthly_review_qbo_pnl_snapshots")
       .select("review_year,review_month,revenue,cogs,expenses,net_profit")
@@ -61,10 +50,28 @@ router.get("/", async (req, res) => {
     // System baselines avoid retroactive user edits contaminating accuracy.
     const rows = operatingAccuracyRows(forecastRows, actuals || [], { timezone, months, now });
 
+    let firstExpectedMonth = null;
+    if (!rows.length) {
+      const { data: saved, error: savedError } = await supabase
+        .from("forecast_months")
+        .select("month,baseline_revenue,baseline_expenses,run:forecast_runs!forecast_months_run_business_fkey!inner(status,model_version,accounting_method,generated_at)")
+        .eq("business_id", businessId)
+        .eq("run.business_id", businessId)
+        .eq("run.status", "completed")
+        .eq("run.model_version", FORECAST_MODEL_VERSION)
+        .eq("run.accounting_method", HEALTH_ACCOUNTING_METHOD)
+        .gte("month", window.start)
+        .order("month", { ascending: true })
+        .limit(500);
+      // Optional hint failure must not turn a successful accuracy read into an error.
+      if (!savedError) firstExpectedMonth = firstExpectedComparisonMonth(saved || [], { timezone, start: window.start });
+    }
+
     return res.status(200).json({
       data_status: rows.length ? "available" : "unavailable",
       reason: rows.length ? null : "no_completed_forecast_samples",
       samples: rows.length,
+      first_expected_comparison_month: firstExpectedMonth,
       window,
       usingMock: false,
       is_sample: false,

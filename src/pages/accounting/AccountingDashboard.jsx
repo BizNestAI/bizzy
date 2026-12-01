@@ -857,11 +857,37 @@ function AccountingDashboard() {
   );
 }
 
+function HealthLoadingSkeleton() {
+  return <div className="financial-health w-full pt-0 pb-36" role="status" aria-label="Loading financial health" aria-busy="true">
+    <div className="bizzy-page-width bizzy-page-width--workspace">
+      <header className="mb-2"><h1 className="text-[20px] sm:text-[22px] font-semibold tracking-[0.2em] text-white">Financial Health</h1><p className="mt-3 text-[13px] text-white/70">Understand your recent revenue, spending, and profitability.</p></header>
+      <section className="operating-forecast health-snapshot" aria-hidden="true">
+        <header className="forecast-header">
+          <div className="forecast-heading"><p className="forecast-eyebrow">Monthly snapshot</p><div className="health-skeleton health-loading-title" /></div>
+          <div className="health-skeleton health-loading-control" />
+        </header>
+        <div className="health-skeleton health-loading-source" />
+        <div className="forecast-kpis health-kpis">
+          {['Revenue', 'Expenses', 'Net profit'].map(label => <section className="forecast-kpi" key={label}>
+            <div className="forecast-kpi-label">{label}</div>
+            <div className="health-skeleton health-kpi-skeleton" />
+            <div className="health-skeleton health-loading-source" />
+          </section>)}
+        </div>
+        <div className="forecast-chart-surface health-chart-panel"><div className="health-skeleton health-chart-skeleton" /></div>
+        <div className="health-secondary-charts">
+          {[0, 1].map(index => <div key={index} className="forecast-chart-surface health-chart-panel"><div className="health-skeleton health-chart-skeleton" /></div>)}
+        </div>
+      </section>
+    </div>
+  </div>;
+}
+
 export default function ScopedAccountingDashboard() {
   const { businessId, currentBusiness } = useBusiness();
   const adminView = useAdminView();
   const scope = adminView.active ? adminView.businessId : businessId || currentBusiness?.id || localStorage.getItem('currentBusinessId');
   const period = useFinancialPeriod(scope, { initialize: true });
-  if (period.initializing) return <div className="p-6 text-white/60" role="status">Loading financial period…</div>;
+  if (period.initializing) return <HealthLoadingSkeleton />;
   return <AccountingDashboard key={`${moduleSessionIdentity()}:${scope}:${adminView.active}`} />;
 }
