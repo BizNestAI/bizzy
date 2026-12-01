@@ -2571,7 +2571,7 @@ export default function MonthlyReviewConsole() {
   return (
     <div className="admin-monthly-review-scroll fixed inset-0 bg-app px-4 py-5 pb-10 text-white md:px-8">
       <div className="mx-auto max-w-[1680px] space-y-5">
-        <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <header data-monthly-review-header style={{ zIndex: 30 }} className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-300/18 bg-emerald-300/[0.07] px-3 py-1 text-xs text-emerald-100/90">
               <ShieldCheck className="h-3.5 w-3.5" />

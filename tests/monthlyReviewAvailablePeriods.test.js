@@ -92,6 +92,8 @@ test("Monthly Review console consumes backend periods instead of generated futur
 test("Monthly Review month menu is opaque, interactive, and stacked above panel actions", () => {
   const ui = readFileSync(join(root, "src/pages/Admin/MonthlyReviewConsole.jsx"), "utf8");
 
+  // The menu cannot escape the header stacking context: elevate that ancestor too.
+  assert.match(ui, /<header data-monthly-review-header style=\{\{ zIndex: 30 \}\}/);
   assert.match(ui, /relative z-\[10030\] min-w-\[220px\] isolate/);
   assert.match(ui, /pointer-events-auto absolute left-0 top-full z-10/);
   assert.match(ui, /bg-\[#101216\][^"]*opacity-100/);
