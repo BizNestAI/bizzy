@@ -205,10 +205,11 @@ export default function ForecastEditorChart({
 
     <div className="forecast-metadata">
       <div className="forecast-metadata-line">
-        {updated && <Tooltip align="start" content={updated.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}><time dateTime={meta.generated_at} aria-label={`Updated ${updated.toLocaleString()}`}>Updated {updated.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</time></Tooltip>}
+        {updated && <Tooltip align="start" content={updated.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}><time dateTime={meta.generated_at} aria-label={`Generated ${updated.toLocaleString()}`}>Generated {updated.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</time></Tooltip>}
         <span className={`forecast-badge ${stale ? 'forecast-badge-amber' : 'forecast-badge-green'}`}><span aria-hidden="true" className="forecast-status-dot" />{isDemo ? 'Demo forecast' : !meta ? 'Loading' : blocked ? 'Needs attention' : stale ? 'Stale estimate' : 'Current'}</span>
         {meta?.assumptions_preserved && <span className="forecast-badge forecast-badge-green"><CheckCircle2 size={12} aria-hidden="true" />Saved assumptions preserved</span>}
       </div>
+      {!isDemo && meta?.generated_at && <p>Scheduled for daily evaluation · Regenerated when inputs change</p>}
       {meta?.history?.start && <p>Based on {label(meta.history.start)}–{label(meta.history.end)} cash-basis QuickBooks activity</p>}
       {meta?.forecast?.start && <p className="forecast-coverage">Coverage: {label(meta.forecast.start)}–{label(meta.forecast.end)}<span aria-hidden="true"> · </span>{['operating_accounts_launch_v1', 'operating_accounts_monthly_v2'].includes(meta.model_version) ? 'Account-based estimates' : isDemo ? 'Demo estimates' : 'Previous forecast method'}</p>}
       <details className="forecast-method"><summary><Info size={13} aria-hidden="true" />How this forecast works<ChevronDown size={12} aria-hidden="true" /></summary>
