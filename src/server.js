@@ -257,6 +257,16 @@ app.get(
   requireMonthlyBriefEntitlement(),
   createMonthlyBriefLookupHandler({ latest: true })
 );
+// Month-scoped reads use the same authenticated tenant resolution as /latest.
+// Keep generation mutations on the existing router and write guards below.
+app.get(
+  "/api/accounting/pulse",
+  monthlyBriefRequestContext,
+  requireAuthOrAdminView,
+  requireBusinessAccess({ inferSingleBusiness: true }),
+  requireMonthlyBriefEntitlement(),
+  createMonthlyBriefLookupHandler()
+);
 app.use("/api/accounting/pulse", monthlyBriefRequestContext);
 app.use("/api/accounting/pulse", ...requireCustomerOrAdminView, pulseRoute);
 app.use("/api/accounting/expense-breakdown", ...requireCustomerOrAdminView, expenseBreakdownRouter);

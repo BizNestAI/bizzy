@@ -248,3 +248,17 @@ function response(status, payload) {
   const missing = await invoke(createMonthlyBriefLookupHandler({ db: fakeDb([november]) }), canonicalRequest());
   assert.equal(missing.body.status, "not_generated");
  });
+
+test("mounted month-scoped read shares latest lookup authentication, tenant inference and entitlement", () => {
+  const server = readFileSync("src/server.js", "utf8");
+  for (const path of ["/api/accounting/pulse", "/api/accounting/pulse/latest"]) {
+    const start = server.indexOf(`app.get(\n  "${path}"`);
+    assert.ok(start >= 0);
+    const route = server.slice(start, server.indexOf("\n);", start));
+    assert.match(route, /requireAuthOrAdminView/);
+    assert.match(route, /requireBusinessAccess\(\{ inferSingleBusiness: true \}\)/);
+    assert.match(route, /requireMonthlyBriefEntitlement\(\)/);
+    assert.match(route, /createMonthlyBriefLookupHandler/);
+  }
+  assert.ok(server.indexOf('app.get(\n  "/api/accounting/pulse"') < server.indexOf('app.use("/api/accounting/pulse"'));
+});
