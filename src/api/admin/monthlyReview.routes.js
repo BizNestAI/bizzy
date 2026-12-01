@@ -1,3 +1,4 @@
+import { ensureMonthlyBriefForTarget } from '../../services/accounting/monthlyBriefSchedulerService.js';
 import { buildMonthlyReviewPostingPreview, submitMonthlyReviewPosting } from "../../services/bookkeeping/monthlyReviewPostingPreviewService.js";
 import { reviewHandledDuplicate } from "../../services/bookkeeping/handledDuplicateReviewService.js";
 import { pendingResolutionSummary } from "../../services/bookkeeping/pendingResolutionCompatibility.js";
@@ -2154,6 +2155,11 @@ router.post("/runs/:runId/finalize", async (req, res) => {
       fetchStamp(run.business_id, run.review_month),
       fetchActiveCloseAuthority(run.business_id, run.review_month),
     ]);
+
+    // Approval is durable before generation; failures are retried by the finalized-month sweep.
+    ensureMonthlyBriefForTarget({ business: { business_id: run.business_id, user_id: req.user.id },
+      target: { target_month: run.review_month, cadence: "final", due_on: new Date().toISOString().slice(0, 10) } })
+      .catch(err => console.warn("[monthly-review] final brief pending", err?.message || err));
 
     ensureForecastV1Run({ businessId: run.business_id, createdBy: req.user.id, reason: "completed_month" }).catch((err) => {
       console.warn("[monthly-review] post-close forecast ensure skipped", err?.message || err);

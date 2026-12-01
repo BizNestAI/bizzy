@@ -1,4 +1,5 @@
 export const MONTHLY_BRIEF_STATES = Object.freeze({
+  AWAITING_FINALIZATION: "awaiting_finalization",
   LOADING: "loading",
   AVAILABLE: "available",
   NOT_GENERATED: "not_generated",
@@ -11,8 +12,8 @@ export function parseMonthlyBriefResponse(payload) {
   if (!payload || payload.ok !== true || typeof payload.request_id !== "string") {
     throw new Error("malformed_monthly_brief_response");
   }
-  if (payload.status === MONTHLY_BRIEF_STATES.NOT_GENERATED && payload.brief === null) {
-    return { status: MONTHLY_BRIEF_STATES.NOT_GENERATED, brief: null, requestId: payload.request_id };
+  if ([MONTHLY_BRIEF_STATES.NOT_GENERATED, MONTHLY_BRIEF_STATES.AWAITING_FINALIZATION].includes(payload.status) && payload.brief === null) {
+    return { status: payload.status, brief: null, requestId: payload.request_id };
   }
   if (payload.status !== MONTHLY_BRIEF_STATES.AVAILABLE || !payload.brief || !payload.brief.content) {
     throw new Error("malformed_monthly_brief_response");

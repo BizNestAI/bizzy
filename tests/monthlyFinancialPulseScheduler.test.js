@@ -27,45 +27,10 @@ const dashboard = read("src/pages/accounting/AccountingDashboard.jsx");
 const pulseGenerator = read("src/api/accounting/monthlyFinancialPulse.js");
 const sweepScript = read("src/scripts/runMonthlyFinancialPulseSweep.js");
 
-test("Monthly Brief schedule targets previous month final on the 1st in New York", () => {
-  const targets = dueMonthlyBriefTargets({
-    now: new Date("2026-09-01T16:00:00.000Z"),
-    lookbackDays: 0,
-  });
-  assert.deepEqual(targets, [
-    { target_month: "2026-08-01", cadence: "final", due_on: "2026-09-01" },
-  ]);
-});
-
-test("Monthly Brief schedule targets current month mid-month on the 15th", () => {
-  const targets = dueMonthlyBriefTargets({
-    now: new Date("2026-09-15T16:00:00.000Z"),
-    lookbackDays: 0,
-  });
-  assert.deepEqual(targets, [
-    { target_month: "2026-09-01", cadence: "mid_month", due_on: "2026-09-15" },
-  ]);
-});
-
-test("Monthly Brief calendar cadence remains October MTD, October final, then November MTD", () => {
-  assert.deepEqual(dueMonthlyBriefTargets({ now: new Date("2026-10-15T16:00:00.000Z"), lookbackDays: 0 }), [
-    { target_month: "2026-10-01", cadence: "mid_month", due_on: "2026-10-15" },
-  ]);
-  assert.deepEqual(dueMonthlyBriefTargets({ now: new Date("2026-11-01T16:00:00.000Z"), lookbackDays: 0 }), [
-    { target_month: "2026-10-01", cadence: "final", due_on: "2026-11-01" },
-  ]);
-  assert.deepEqual(dueMonthlyBriefTargets({ now: new Date("2026-11-15T16:00:00.000Z"), lookbackDays: 0 }), [
-    { target_month: "2026-11-01", cadence: "mid_month", due_on: "2026-11-15" },
-  ]);
-});
-
-test("Monthly Brief catch-up sweep includes recent missed due dates", () => {
-  const targets = dueMonthlyBriefTargets({
-    now: new Date("2026-09-20T16:00:00.000Z"),
-    lookbackDays: 20,
-  });
-  assert.ok(targets.some((row) => row.target_month === "2026-08-01" && row.cadence === "final"));
-  assert.ok(targets.some((row) => row.target_month === "2026-09-01" && row.cadence === "mid_month"));
+test("calendar dates never trigger briefs before finalization", () => {
+  for (const date of ['2026-09-01', '2026-09-15', '2026-09-30']) {
+    assert.deepEqual(dueMonthlyBriefTargets({ now: new Date(date) }), []);
+  }
 });
 
 test("Monthly Brief migration stores cadence, status, source snapshot, and durable job identity", () => {
@@ -78,7 +43,7 @@ test("Monthly Brief migration stores cadence, status, source snapshot, and durab
 });
 
 test("Monthly Brief scheduler requires Cash Health snapshots and records waiting state", () => {
-  assert.match(scheduler, /getMonthlyHealthSummary/);
+  assert.match(scheduler, /approvedBriefSummary/);
   assert.match(scheduler, /HEALTH_ACCOUNTING_METHOD/);
   assert.match(scheduler, /current_cash_snapshot_required/);
   assert.match(scheduler, /waiting_for_snapshot/);
@@ -140,7 +105,7 @@ test("Monthly Brief September 1 catch-up creates job, persists pulse, and comple
         source_snapshot_id: sourceSnapshotId,
         generated_at: "2026-09-01T16:00:01.000Z",
         data_through_date: month,
-        generation_metadata: { embedding_status: "disabled" },
+        generation_metadata: { embedding_status: "disabled", finalization_key: `stamp-${business_id.slice(-1)}:2026-09-01T00:00:00Z:${sourceSnapshotId}` },
         revenue_summary: "Revenue was steady.",
         spending_trend: "Spending was controlled.",
         variance_from_forecast: "No forecast data.",
@@ -214,7 +179,7 @@ test("Monthly Brief completed job without persisted pulse is retried", async () 
         source_snapshot_id: sourceSnapshotId,
         generated_at: "2026-09-01T16:00:01.000Z",
         data_through_date: month,
-        generation_metadata: { embedding_status: "disabled" },
+        generation_metadata: { embedding_status: "disabled", finalization_key: `stamp-${business_id.slice(-1)}:2026-09-01T00:00:00Z:${sourceSnapshotId}` },
         revenue_summary: "Revenue was steady.",
         spending_trend: "Spending was controlled.",
         variance_from_forecast: "No forecast data.",
@@ -245,6 +210,7 @@ test("Monthly Brief existing-pulse reuse preserves source_snapshot_id", async ()
         cadence: "final",
         status: "available",
         source_snapshot_id: "cash-snapshot-id",
+        generation_metadata: { finalization_key: "stamp-a:2026-09-01T00:00:00Z:snap-a-aug" },
       }],
       monthly_financial_pulse_jobs: [{
         id: "existing-job",
@@ -353,6 +319,8 @@ function createFakePulseDb(overrides = {}) {
       { id: "acct-a-2", snapshot_id: "snap-a-aug", business_id: "biz-a", account_name: "Software", account_type: "Expense", total_amount: 160, display_order: 1, row_order: 1 },
       { id: "acct-a-3", snapshot_id: "snap-a-aug", business_id: "biz-a", account_name: "Payment Processing Fees", account_type: "Expense", total_amount: 32.9, display_order: 2, row_order: 2 },
     ],
+    financial_monthly_review_stamps: ['a','b'].map(x => ({ id: `stamp-${x}`, business_id: `biz-${x}`, review_month: '2026-08-01', status: 'finalized', completed_at: '2026-09-01T00:00:00Z' })),
+    accounting_period_closes: ['a','b'].map(x => ({ business_id: `biz-${x}`, period_month: '2026-08-01', is_active: true, approved_snapshot_id: `snap-${x}-aug` })),
     monthly_financial_pulse: [],
     monthly_financial_pulse_jobs: [],
     ...(overrides.tables || {}),
@@ -414,6 +382,8 @@ class FakeQuery {
     return this;
   }
 
+  update(row) { this.pendingUpdate = row; return this; }
+
   insert(rows) {
     this.pendingInsert = Array.isArray(rows) ? rows : [rows];
     return this;
@@ -435,7 +405,13 @@ class FakeQuery {
   }
 
   execute() {
+    if (this.pendingUpdate) {
+      const rows = (this.tables[this.table] || []).filter(row => this.filters.every(f => row[f.column] === f.value));
+      rows.forEach(row => Object.assign(row, this.pendingUpdate));
+      return { data: rows, error: null };
+    }
     if (this.pendingInsert) {
+      if (this.table === 'monthly_financial_pulse_jobs' && this.pendingInsert.some(row => this.tables[this.table].some(existing => ['business_id','target_month','cadence'].every(k => row[k] === existing[k])))) return { data: null, error: { code: '23505' } };
       const rows = this.pendingInsert.map((row) => ({ id: row.id || `${this.table}-${this.tables[this.table].length + 1}`, ...row }));
       this.tables[this.table].push(...rows);
       return { data: rows, error: null, status: 201 };
@@ -467,3 +443,44 @@ class FakeQuery {
     return { data: rows, error: null, status: 200 };
   }
 }
+
+test("unfinalized and mid-month targets never generate", async () => {
+  const db = createFakePulseDb({ tables: { financial_monthly_review_stamps: [] } });
+  const result = await ensureMonthlyBriefForTarget({ db, business: { business_id: 'biz-a', user_id: 'owner-a' },
+    target: { target_month: '2026-08-01', cadence: 'final' }, generatePulse: () => { throw Error('must not generate'); } });
+  assert.equal(result.status, 'not_finalized');
+  assert.equal(db.tables.monthly_financial_pulse_jobs.length, 0);
+  const sweep = await runMonthlyBriefSchedulerSweepOnce({ db, now: new Date('2026-09-15'), generatePulse: () => { throw Error('must not generate'); } });
+  assert.equal(sweep.completed, 0);
+});
+
+test("approved snapshot is authoritative after a newer Health import", async () => {
+  const db = createFakePulseDb();
+  db.tables.monthly_review_qbo_pnl_snapshots[0].is_current = false;
+  db.tables.monthly_review_qbo_pnl_snapshots[0].status = 'superseded';
+  let input;
+  await ensureMonthlyBriefForTarget({ db, business: { business_id: 'biz-a', user_id: 'owner-a' },
+    target: { target_month: '2026-08-01', cadence: 'final', due_on: '2026-09-01' },
+    generatePulse: async args => { input = args; throw Error('stop before external generation'); } });
+  assert.equal(input.monthlyMetrics.total_revenue, 1175);
+  assert.equal(input.monthlyMetrics.total_expenses, 192.9);
+  assert.equal(input.sourceSnapshotId, 'snap-a-aug');
+  assert.equal(input.finalizationKey, 'stamp-a:2026-09-01T00:00:00Z:snap-a-aug');
+});
+
+test("approval hook and sweep share one claim and reuse the completed finalized brief", async () => {
+  const db = createFakePulseDb(); let calls = 0;
+  const args = { db, business: { business_id: 'biz-a', user_id: 'owner-a' },
+    target: { target_month: '2026-08-01', cadence: 'final', due_on: '2026-09-01' },
+    generatePulse: async input => {
+      calls++;
+      await db.from('monthly_financial_pulse').upsert({ id: 'final-brief', business_id: 'biz-a', month: input.month, cadence: 'final', status: 'available',
+        source_snapshot_id: input.sourceSnapshotId, generation_metadata: { finalization_key: input.finalizationKey } }, { onConflict: 'business_id,month,cadence' });
+      return { persisted: true };
+    } };
+  await Promise.all([ensureMonthlyBriefForTarget(args), ensureMonthlyBriefForTarget(args)]);
+  assert.equal(calls, 1);
+  assert.equal((await ensureMonthlyBriefForTarget(args)).status, 'already_available');
+  assert.equal(calls, 1);
+  assert.equal(db.tables.monthly_financial_pulse_jobs.length, 1);
+});

@@ -1,80 +1,32 @@
+import { readFinalizedBriefAuthority, approvedBriefSummary } from './finalizedBriefService.js';
 import { supabase as defaultSupabase } from "../supabaseAdmin.js";
 import { qboEnvName } from "../../utils/qboEnv.js";
 import {
   generateFinancialPulseSnapshot,
-  scheduledPulseTargetMonth,
+
 } from "../../api/accounting/monthlyFinancialPulse.js";
 import {
-  getMonthlyHealthSummary,
   HEALTH_ACCOUNTING_METHOD,
 } from "./healthMonthlySnapshotService.js";
 import { filterEntitledBusinessIds } from "../billing/entitledBusinesses.js";
 
 const JOB_TABLE = "monthly_financial_pulse_jobs";
 const PULSE_TABLE = "monthly_financial_pulse";
-const DEFAULT_LOOKBACK_DAYS = 35;
 const DEFAULT_STALE_RUNNING_MS = 2 * 60 * 60 * 1000;
 
-function nyDateParts(date = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const get = (type) => Number(parts.find((part) => part.type === type)?.value || 0);
-  return { year: get("year"), month: get("month"), day: get("day") };
-}
-
-function dateKey({ year, month, day }) {
-  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-}
-
-function addDays(date, days) {
-  const next = new Date(date);
-  next.setUTCDate(next.getUTCDate() + days);
-  return next;
-}
-
-export function dueMonthlyBriefTargets({ now = new Date(), lookbackDays = DEFAULT_LOOKBACK_DAYS } = {}) {
-  const targets = new Map();
-  for (let i = 0; i <= lookbackDays; i += 1) {
-    const date = addDays(now, -i);
-    const target = scheduledPulseTargetMonth(date);
-    if (!target) continue;
-    const due = nyDateParts(date);
-    const key = `${target.monthText}:${target.cadence}`;
-    if (!targets.has(key)) {
-      targets.set(key, {
-        target_month: target.monthText,
-        cadence: target.cadence,
-        due_on: dateKey(due),
-      });
-    }
-  }
-  return Array.from(targets.values()).sort((a, b) => a.target_month.localeCompare(b.target_month));
-}
+// Calendar dates no longer create generation targets.
+export function dueMonthlyBriefTargets() { return []; }
 
 export async function runMonthlyBriefSchedulerSweepOnce({
   db = defaultSupabase,
   now = new Date(),
-  lookbackDays = DEFAULT_LOOKBACK_DAYS,
   generatePulse = generateFinancialPulseSnapshot,
 } = {}) {
   const sweepId = `monthly-brief-${now.toISOString()}`;
-  const targets = dueMonthlyBriefTargets({ now, lookbackDays });
-  if (!targets.length) {
-    console.info("[monthly-brief-scheduler] no due targets", { sweep_id: sweepId, now_utc: now.toISOString() });
-    return { ok: true, sweep_id: sweepId, targets: 0, businesses: 0, completed: 0, waiting: 0, failed: 0, skipped: 0 };
-  }
-
-  console.info("[monthly-brief-scheduler] sweep started", {
-    sweep_id: sweepId,
-    now_utc: now.toISOString(),
-    targets_due: targets.length,
-    target_months: targets.map((target) => `${target.target_month}:${target.cadence}`),
-  });
-
+  const { data: stamps, error } = await db.from("financial_monthly_review_stamps").select("*")
+    .in("status", ["completed", "closed", "finalized"]);
+  if (error) throw error;
+  const targets = stamps || [];
   const discovery = await discoverEligibleQboBusinesses({ db });
   const businesses = discovery.businesses || [];
   let completed = 0;
@@ -86,7 +38,8 @@ export async function runMonthlyBriefSchedulerSweepOnce({
   const failures = [];
 
   for (const business of businesses) {
-    for (const target of targets) {
+    for (const stamp of targets.filter(row => row.business_id === business.business_id)) {
+      const target = { target_month: stamp.review_month, cadence: "final", due_on: String(stamp.completed_at).slice(0, 10) };
       try {
         const result = await ensureMonthlyBriefForTarget({ db, business, target, generatePulse, now });
         if (result.status === "completed") {
@@ -191,8 +144,10 @@ export async function ensureMonthlyBriefForTarget({
   if (!businessId) throw new Error("missing_business_id");
   if (!userId) throw new Error("missing_user_id");
 
+  const authority = await readFinalizedBriefAuthority({ db, businessId, month: target.target_month });
+  if (!authority || target.cadence !== "final") return { status: "not_finalized" };
   const existingPulse = await readPulse({ db, businessId, target });
-  if (existingPulse?.status === "available") {
+  if (existingPulse?.status === "available" && existingPulse.generation_metadata?.finalization_key === authority.key) {
     await upsertJob({
       db,
       businessId,
@@ -225,13 +180,14 @@ export async function ensureMonthlyBriefForTarget({
     userId,
     target,
     status: "running",
+    claim: true, existingJob,
     started: true,
     attempts: Number(existingJob?.attempts || 0) + 1,
     result: existingJob?.status === "running" ? { recovered_stale_running_job_id: existingJob.id } : {},
   });
-  const { year, month } = partsFromMonthText(target.target_month);
+  if (!job) return { status: "skipped_active" };
   try {
-    const summary = await getMonthlyHealthSummary({ db, businessId, year, month });
+    const summary = await approvedBriefSummary({ db, businessId, month: target.target_month, authority });
     if (!["available", "empty"].includes(summary?.data_status) || !summary?.snapshot?.id) {
       await upsertPulseStatus({
         db,
@@ -270,6 +226,7 @@ export async function ensureMonthlyBriefForTarget({
       month: target.target_month,
       cadence: target.cadence,
       sourceSnapshotId: summary.snapshot.id,
+      finalizationKey: authority.key,
     });
     const saved = await readPulse({ db, businessId, target });
     if (!saved?.id) {
@@ -386,6 +343,8 @@ async function upsertJob({
   started = false,
   finished = false,
   attempts = null,
+  claim = false,
+  existingJob = null,
 }) {
   const now = new Date().toISOString();
   const payload = {
@@ -405,20 +364,19 @@ async function upsertJob({
   if (started && !finished) payload.finished_at = null;
   if (finished) payload.finished_at = now;
   if (attempts != null) payload.attempts = attempts;
-  const { data, error: upsertError } = await db
-    .from(JOB_TABLE)
-    .upsert(payload, { onConflict: "business_id,target_month,cadence" })
-    .select("*")
-    .maybeSingle();
+  let query = db.from(JOB_TABLE);
+  if (claim && existingJob) {
+    query = query.update(payload).eq("id", existingJob.id).eq("status", existingJob.status);
+    if (existingJob.updated_at) query = query.eq("updated_at", existingJob.updated_at);
+  } else if (claim) query = query.insert(payload);
+  else query = query.upsert(payload, { onConflict: "business_id,target_month,cadence" });
+  const { data, error: upsertError } = await query.select("*").maybeSingle();
+  if (claim && upsertError?.code === "23505") return null;
   if (upsertError) throw new Error(`monthly_brief_job_upsert_failed: ${upsertError.message || upsertError}`);
   return data || null;
 }
 
-function partsFromMonthText(monthText) {
-  const [year, month] = String(monthText || "").split("-").map(Number);
-  if (!Number.isInteger(year) || !Number.isInteger(month)) throw new Error("invalid_target_month");
-  return { year, month };
-}
+
 
 export default {
   discoverEligibleQboBusinesses,

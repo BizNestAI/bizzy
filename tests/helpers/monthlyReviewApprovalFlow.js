@@ -23,6 +23,7 @@ export function monthlyApprovalEndpoint({ run, feed, report, rpc, stamp = () => 
     countSourceLedgerPendingTransactions: () => feed.rows_by_status.pending.length,
     fetchRun: async () => run, fetchStamp: async () => stamp(), fetchActiveCloseAuthority: async () => ({ status: "approved" }),
     ensureForecastV1Run: async () => {},
+    ensureMonthlyBriefForTarget: async () => ({ status: "completed" }),
   };
   const handler = new Function(...Object.keys(bindings), `return ${source.slice(start, end + 2)}`)(...Object.values(bindings));
   return async (body = {}, user = { id: '22222222-2222-4222-8222-222222222222', email: 'operator@example.test' }) => {

@@ -1,11 +1,8 @@
+import { readFinalizedBriefAuthority } from '../../services/accounting/finalizedBriefService.js';
 // File: /src/api/accounting/pulse.js
 import express from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { supabase } from "../../services/supabaseAdmin.js";
-import {
-  generateFinancialPulseSnapshot,
-  shouldGenerateScheduledFinancialPulse,
-} from "./monthlyFinancialPulse.js";
 import {
   FULL_ENTITLEMENT_STATUSES,
   resolveBusinessEntitlement,
@@ -233,18 +230,30 @@ export function createMonthlyBriefLookupHandler({ db = supabase, latest = false 
         return res.status(200).json({ ok: true, status: "available", brief, request_id: requestId });
       }
 
+      const authority = !latest ? await readFinalizedBriefAuthority({ db, businessId, month: monthText }) : null;
+      if (!latest && !authority) {
+        return res.status(200).json({ ok: true, status: "awaiting_finalization", brief: null, request_id: requestId });
+      }
       let query = db
         .from("monthly_financial_pulse")
-        .select("id,business_id,month,cadence,status,accounting_method,generated_at,data_through_date,created_at,revenue_summary,spending_trend,variance_from_forecast,business_insights,motivational_message")
+        .select("id,business_id,month,cadence,status,accounting_method,generated_at,data_through_date,created_at,generation_metadata,revenue_summary,spending_trend,variance_from_forecast,business_insights,motivational_message")
         .eq("business_id", businessId)
         .eq("status", "available");
       if (!latest) query = query.eq("month", monthText);
       const { data, error } = await query;
       if (error) throw error;
 
+      if (latest) {
+        const approved = [];
+        for (const row of data || []) {
+          const rowAuthority = await readFinalizedBriefAuthority({ db, businessId, month: row.month });
+          if (row.cadence === "final" && rowAuthority?.key === row.generation_metadata?.finalization_key) approved.push(row);
+        }
+        data.splice(0, data.length, ...approved);
+      }
       const selected = latest
         ? selectLatestAvailableAutomaticPulse(data || [])
-        : selectPreferredAvailablePulse(data || []);
+        : selectPreferredAvailablePulse((data || []).filter(row => row.cadence === "final" && row.generation_metadata?.finalization_key === authority.key));
       if (!selected) {
         setTelemetry({ response_status: "not_generated", selected_cadence: null, brief_present: false, safe_error_code: null });
         return res.status(200).json({ ok: true, status: "not_generated", brief: null, request_id: requestId });
@@ -324,45 +333,9 @@ router.get("/", createMonthlyBriefLookupHandler());
  * POST /api/accounting/pulse/generate
  * body/query/headers: user_id, business_id, year, month
  */
-router.post("/generate", async (req, res) => {
-  try {
-    const b = req.body || {};
-    const q = req.query || {};
-    const user_id =
-      req.auth?.userId || req.user?.id || b.user_id || b.userId || q.user_id || q.userId || req.header("x-user-id") || null;
-    const business_id =
-      req.business?.id || req.auth?.businessId || b.business_id || b.businessId || q.business_id || q.businessId || req.header("x-business-id") || null;
-    const year = Number(b.year || q.year || 0);
-    const month = Number(b.month || q.month || 0);
-    const monthText = year && month ? monthKey(year, month) : null;
-    const cadence = b.cadence || q.cadence || "manual";
-
-    if (!user_id || !business_id || !monthText) {
-      return res.status(400).json({ error: "Missing user_id, business_id, year or month" });
-    }
-
-    if (!shouldGenerateScheduledFinancialPulse(monthText)) {
-      return res.status(409).json({
-        error: "pulse_generation_not_scheduled",
-        message: "Monthly Brief generation only runs on the 15th for the current month and on the 1st for the previous month.",
-      });
-    }
-
-    const out = await generateFinancialPulseSnapshot({
-      monthlyMetrics: {}, // allow self-hydration
-      forecastData: {},
-      priorMonthMetrics: {},
-      user_id,
-      business_id,
-      month: monthText,
-      cadence,
-    });
-
-    return res.status(200).json({ ok: true, pulse: out });
-  } catch (err) {
-    console.error("[pulse.generate] error", err?.message || err);
-    return res.status(500).json({ error: "pulse_generate_unhandled" });
-  }
-});
+router.post("/generate", (_req, res) => res.status(409).json({
+  error: "monthly_brief_requires_books_finalization",
+  message: "Month-end summaries are generated automatically after books are finalized in Monthly Review.",
+}));
 
 export default router;

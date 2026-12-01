@@ -55,8 +55,8 @@ test("latest route returns October independently of a selected September chart p
     business: { id: "canonical-business" },
     auth: { businessId: "canonical-business", userId: "canonical-user" },
   });
-  assert.equal(result.body.brief.id, "oct-mid");
-  assert.equal(result.body.brief.reporting_month, "2026-10-01");
+  assert.equal(result.body.brief.id, "sep-final");
+  assert.equal(result.body.brief.reporting_month, "2026-09-01");
   assert.equal(result.headers["Cache-Control"], "no-store");
   assert.equal(db.filters.month, undefined);
 });
@@ -188,6 +188,7 @@ function fixture(overrides) {
     variance_from_forecast: "Synthetic variance",
     business_insights: ["Synthetic insight"],
     motivational_message: "Synthetic message",
+    generation_metadata: { finalization_key: "stamp:approved:snapshot" },
     ...overrides,
   };
 }
@@ -207,7 +208,14 @@ function fakeDb(rows, failure = null) {
     eq(column, value) { (filters[column] ||= []).push(value); return this; },
     then(resolve) { resolve(failure ? { data: null, error: failure } : { data: rows.filter((row) => Object.entries(filters).every(([column, values]) => values.every((value) => row[column] === value))), error: null }); },
   };
-  return { filters, from() { return query; } };
+  return { filters, from(table) {
+    if (table === 'financial_monthly_review_stamps' || table === 'accounting_period_closes') {
+      const authority = { select() { return this; }, eq() { return this; }, async maybeSingle() {
+        return { data: table === 'financial_monthly_review_stamps' ? { id: 'stamp', completed_at: 'approved', status: 'finalized' } : { approved_snapshot_id: 'snapshot' }, error: failure };
+      }}; return authority;
+    }
+    return query;
+  } };
 }
 
 async function invoke(handler, request) {
@@ -240,7 +248,7 @@ function response(status, payload) {
 }
 
  test("selected month returns its newest generated brief, never another month's brief", async () => {
-  const regenerated = fixture({ id: "oct-regenerated", month: "2026-10-01", cadence: "manual", generated_at: "2026-11-20T00:00:00Z" });
+  const regenerated = fixture({ id: "oct-regenerated", month: "2026-10-01", cadence: "final", generated_at: "2026-11-20T00:00:00Z" });
   const november = fixture({ id: "nov-mid", month: "2026-11-01", cadence: "mid_month", generated_at: "2026-11-25T00:00:00Z" });
   const handler = createMonthlyBriefLookupHandler({ db: fakeDb([octoberMid, regenerated, november]) });
   const october = await invoke(handler, { ...canonicalRequest(), query: { year: "2026", month: "10" } });
@@ -261,4 +269,16 @@ test("mounted month-scoped read shares latest lookup authentication, tenant infe
     assert.match(route, /createMonthlyBriefLookupHandler/);
   }
   assert.ok(server.indexOf('app.get(\n  "/api/accounting/pulse"') < server.indexOf('app.use("/api/accounting/pulse"'));
+});
+
+test("unfinalized month hides legacy briefs and returns the finalization placeholder", async () => {
+  const db = fakeDb([octoberMid]);
+  const from = db.from.bind(db);
+  db.from = table => table === 'financial_monthly_review_stamps' ? {
+    select() { return this; }, eq() { return this; }, async maybeSingle() { return { data: null, error: null }; }
+  } : from(table);
+  const result = await invoke(createMonthlyBriefLookupHandler({ db }), { ...canonicalRequest(), query: { year: '2026', month: '10' } });
+  assert.equal(result.body.status, 'awaiting_finalization');
+  assert.equal(result.body.brief, null);
+  assert.equal(parseMonthlyBriefResponse(result.body).status, 'awaiting_finalization');
 });

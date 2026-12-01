@@ -246,8 +246,10 @@ export default function MonthlyBriefCard({ presentation = 'default', year, month
               </div>
             ))}
           </div>
-	        ) : lookup.status === MONTHLY_BRIEF_STATES.NOT_GENERATED ? (
-	          <p className="text-sm text-white/60">{selectedMonth ? `No monthly brief has been generated for ${monthLabel(year, month)}.` : "Your first monthly brief will appear automatically after the next eligible 1st or 15th processing cycle."}</p>
+	        ) : lookup.status === MONTHLY_BRIEF_STATES.AWAITING_FINALIZATION ? (
+              <p className="text-sm text-white/60">Month-End performance summary will appear here once the books are finalized.</p>
+            ) : lookup.status === MONTHLY_BRIEF_STATES.NOT_GENERATED ? (
+	          <p className="text-sm text-white/60">{selectedMonth ? `The month-end performance summary for ${monthLabel(year, month)} is being prepared.` : "Your first monthly brief will appear automatically after the next eligible 1st or 15th processing cycle."}</p>
 	        ) : lookup.status === MONTHLY_BRIEF_STATES.AUTHENTICATION_PENDING ? (
 	          <p className="text-sm text-white/60">Loading your latest monthly brief...</p>
 	        ) : null}
@@ -266,7 +268,7 @@ export default function MonthlyBriefCard({ presentation = 'default', year, month
 
       <div className="border-t border-white/[0.06] bg-black/12 px-5 py-2.5">
         <p className="text-[11px] font-medium text-white/45">
-	          Calculated on the 15th and 1st of every month from Cash-basis QuickBooks snapshots.
+	          Generated after the books are finalized, using the approved Cash-basis QuickBooks snapshot.
 	        </p>
       </div>
     </div>

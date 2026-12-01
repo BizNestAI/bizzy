@@ -98,6 +98,14 @@ test('Health brief follows the selected month and never displays a late response
     await act(async () => r.update(React.createElement(C.Page)));
     assert.doesNotMatch(text(r), /October-only brief/);
     await act(async () => waiting.shift().resolve({ ok: true, status: 'not_generated', request_id: 'brief-missing', brief: null }));
-    assert.match(text(r), /No monthly brief has been generated for Nov 2026/);
+    assert.match(text(r), /month-end performance summary for Nov 2026 is being prepared/);
   } finally { await close(r); }
+});
+
+test('unfinalized Health month shows the month-end summary placeholder', async () => {
+  setup(); const normal = globalThis.__healthTest.fetch;
+  globalThis.__healthTest.fetch = url => url.includes('/pulse?') ? { ok: true, status: 'awaiting_finalization', request_id: 'unfinalized', brief: null } : normal(url);
+  const r = await mount(C.Page);
+  try { assert.match(text(r), /Month-End performance summary will appear here once the books are finalized/); }
+  finally { await close(r); }
 });

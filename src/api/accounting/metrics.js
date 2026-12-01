@@ -3,10 +3,6 @@
 import express from "express";
 import OpenAI from "openai";
 
-import {
-  generateFinancialPulseSnapshot,
-  shouldGenerateScheduledFinancialPulse,
-} from "./monthlyFinancialPulse.js";
 import { supabase } from "../../services/supabaseAdmin.js";
 import { upsertExpenseTotalsMonthly } from "../../services/expenseTotalsMonthly.js";
 import {
@@ -378,9 +374,8 @@ function accumulatePL(rows, acc = { income: 0, expense: 0, lines: [] }, header =
   return acc;
 }
 
-/** Build mock response (with optional background insights) */
-function buildMock({ user_id, business_id, today, generateInsights = false }) {
-  const monthText = ymd(startOfMonth(today)); // e.g., "2025-09-01"
+/** Build mock response without generating financial briefs. */
+function buildMock() {
 
   const cur = {
     total_revenue: 48200,
@@ -397,32 +392,7 @@ function buildMock({ user_id, business_id, today, generateInsights = false }) {
     top_spending_category: "Contractors"
   };
 
-  if (generateInsights) {
-    (async () => {
-      try {
-        if (shouldGenerateScheduledFinancialPulse(monthText)) {
-          await generateFinancialPulseSnapshot({
-            monthlyMetrics: {
-              business_id,
-              month: monthText,
-              total_revenue: cur.total_revenue,
-              total_expenses: cur.total_expenses,
-              net_profit: cur.net_profit,
-              profit_margin: cur.profit_margin,
-              top_spending_category: cur.top_spending_category
-            },
-            priorMonthMetrics: prior,
-            forecastData: {},
-            user_id,
-            business_id,
-            month: monthText
-          });
-        }
-      } catch (e) {
-        console.warn("[metrics mock] insights failed:", e?.message || e);
-      }
-    })();
-  }
+
 
   return {
     metrics: {
@@ -1098,24 +1068,7 @@ router.get("/", async (req, res) => {
 
         // Monthly Brief generation is intentionally scheduled to avoid spending
         // OpenAI credits on every metrics refresh.
-        if (shouldGenerateScheduledFinancialPulse(monthText)) {
-          await generateFinancialPulseSnapshot({
-            monthlyMetrics: {
-              business_id,
-              month: monthText,
-              total_revenue: totalRevenue,
-              total_expenses: totalExpenses,
-              net_profit: netProfit,
-              profit_margin: profitMargin,
-              top_spending_category: topExpenseName
-            },
-            priorMonthMetrics: prior || {},
-            forecastData: {},
-            user_id,
-            business_id,
-            month: monthText
-          }).catch(e => console.warn("[pulse] failed:", e?.message || e));
-        }
+
 
       } catch (persistErr) {
         console.warn("[metrics persist async] error:", persistErr?.message || persistErr);

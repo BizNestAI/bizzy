@@ -1,3 +1,4 @@
+import { readFinalizedBriefAuthority, approvedBriefSummary } from '../../services/accounting/finalizedBriefService.js';
 // File: /src/api/accounting/monthlyFinancialPulse.js
 import OpenAI from "openai";
 import { supabase } from "../../services/supabaseAdmin.js";
@@ -17,35 +18,8 @@ function asDateText(mm) {
   return null;
 }
 function num(n, d = 0) { const v = Number(n); return Number.isFinite(v) ? v : d; }
-function nyParts(date = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const get = (type) => Number(parts.find((p) => p.type === type)?.value || 0);
-  return { year: get("year"), month: get("month"), day: get("day") };
-}
-function previousMonth({ year, month }) {
-  return month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
-}
-export function scheduledPulseTargetMonth(date = new Date()) {
-  const current = nyParts(date);
-  if (current.day === 15) {
-    return { monthText: monthKey(current.year, current.month), cadence: "mid_month" };
-  }
-  if (current.day === 1) {
-    const target = previousMonth(current);
-    return { monthText: monthKey(target.year, target.month), cadence: "final" };
-  }
-  return null;
-}
-export function shouldGenerateScheduledFinancialPulse(month, date = new Date()) {
-  const monthText = asDateText(month) || month;
-  const target = scheduledPulseTargetMonth(date);
-  return !!target && target.monthText === monthText;
-}
+export function scheduledPulseTargetMonth() { return null; }
+export function shouldGenerateScheduledFinancialPulse() { return false; }
 function cleanJsonString(s = "") {
   return String(s)
     .trim()
@@ -58,13 +32,13 @@ function cleanJsonString(s = "") {
  * Lightweight context loader so the pulse can self-hydrate when upstream
  * services don’t pass everything. Safe to call even if inputs were provided.
  */
-async function loadPulseContext({ db = supabase, business_id, monthText }) {
+async function loadPulseContext({ db = supabase, business_id, monthText, authority }) {
   const [y, m] = monthText.split("-").map(Number);
   const prevM = m === 1 ? 12 : m - 1;
   const prevY = m === 1 ? y - 1 : y;
   const prevText = monthKey(prevY, prevM);
 
-  const current = await getMonthlyHealthSummary({ db, businessId: business_id, year: y, month: m });
+  const current = await approvedBriefSummary({ db, businessId: business_id, month: monthText, authority });
   if (!["available", "empty"].includes(current?.data_status)) {
     throw new Error("monthly_brief_cash_snapshot_required");
   }
@@ -135,32 +109,21 @@ export async function generateFinancialPulseSnapshot({
   cadence = "manual",
   sourceSnapshotId = null,
   embed = true,
+  finalizationKey = null,
 }) {
   if (!business_id || !month) {
     throw new Error("generateFinancialPulseSnapshot requires business_id and month");
   }
 
   const monthText = asDateText(month) || month;
-  // Enrich context if fields missing
-  let ctx = { monthlyMetrics, priorMonthMetrics, forecastData, deltas: {}, kpis: {}, top_expense_categories: [] };
-  try {
-    const loaded = await loadPulseContext({ db, business_id, monthText });
-    ctx = {
-      monthlyMetrics: monthlyMetrics && Object.keys(monthlyMetrics).length ? monthlyMetrics : loaded.monthlyMetrics,
-      priorMonthMetrics: Object.keys(priorMonthMetrics || {}).length ? priorMonthMetrics : loaded.priorMonthMetrics,
-      forecastData,
-      deltas: loaded.deltas,
-      kpis: loaded.kpis,
-      top_expense_categories: loaded.top_expense_categories,
-      sourceSnapshotId: sourceSnapshotId || loaded.sourceSnapshotId || null,
-    };
-  } catch (e) {
-    console.warn("[pulse] context load failed:", e?.message || e);
+  const authority = await readFinalizedBriefAuthority({ db, businessId: business_id, month: monthText });
+  if (!authority || cadence !== "final" || (finalizationKey && finalizationKey !== authority.key)) {
+    throw new Error("monthly_brief_finalization_required");
   }
-
-  if (!ctx.monthlyMetrics || Object.keys(ctx.monthlyMetrics).length === 0) {
-    throw new Error("Missing required monthlyMetrics input.");
-  }
+  const loaded = await loadPulseContext({ db, business_id, monthText, authority });
+  const ctx = { ...loaded, forecastData };
+  // Caller-supplied metrics never override the approved snapshot.
+  void monthlyMetrics; void priorMonthMetrics;
 
   const prompt =
 `You are Bizzy — the proactive, emotionally intelligent voice of a home-services business.
@@ -223,6 +186,7 @@ forecastData: ${JSON.stringify(forecastData)}
   let embedding = null;
   const generationMetadata = {
     source: "monthly_financial_pulse",
+    finalization_key: authority.key,
     accounting_method: HEALTH_ACCOUNTING_METHOD,
     source_snapshot_id: ctx.sourceSnapshotId || sourceSnapshotId || null,
     embedding_status: embed ? "pending" : "disabled",
@@ -242,6 +206,8 @@ forecastData: ${JSON.stringify(forecastData)}
     }
   }
 
+  const currentAuthority = await readFinalizedBriefAuthority({ db, businessId: business_id, month: monthText });
+  if (currentAuthority?.key !== authority.key) throw new Error("monthly_brief_finalization_changed");
   const generatedAt = new Date().toISOString();
   const { data: saved, error } = await db.from("monthly_financial_pulse").upsert(
     {
