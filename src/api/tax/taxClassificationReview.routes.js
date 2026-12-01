@@ -164,16 +164,16 @@ router.post("/deduction-decisions/preview", async (req, res) => {
   }
 });
 
-async function withGroupedPreviewTimeout(operation, timeoutMs = 11_000) {
+export async function withGroupedPreviewTimeout(operation, timeoutMs = 11_000) {
   let timer = null;
   try {
     return await Promise.race([
       operation,
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(dataUnavailableError(
+        timer = setTimeout(() => reject(Object.assign(dataUnavailableError(
           "This question couldn’t be loaded in time.",
           { code: "grouped_decision_preview_timeout", retryable: true },
-        )), timeoutMs);
+        ), { code: "grouped_decision_preview_timeout" })), timeoutMs);
       }),
     ]);
   } finally {

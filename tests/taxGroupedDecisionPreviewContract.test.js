@@ -420,3 +420,21 @@ test("new vehicle scope choices preserve confirmation fingerprints for legacy re
   assert.equal(previewTestables.fingerprintConfirmation(input), `gdc-v1-${createHash("sha256").update(oldPayload).digest("hex")}`);
   assert.notEqual(previewTestables.fingerprintConfirmation({ ...input, vehicleScope: "one" }), previewTestables.fingerprintConfirmation(input));
 });
+
+for (const count of [34, 7]) test(`unclassified category preview reconciles ${count} exact members against the Unresolved matrix`, () => {
+  const rows = Array.from({ length: count }, (_, i) => ({ ...BASE, transaction_id: `category-${i}`, tax_category: 'unclassified', source_qbo_account_name: count === 34 ? 'Entertainment' : 'CC Interest', tax_treatment: 'not_determined', deductible_percent: 0 }));
+  const ids = rows.map(r => r.transaction_id);
+  const projection = { projection_data: { matrix: [{ categoryKey: 'unresolved', categoryLabel: 'Unresolved', months: { '2026-01': { bookExpenseAmount: count * 41.17 } } }], identityEvidence: { categories: { unresolved: ids }, questionGroups: { category: ids } } } };
+  const record = { id: 'preview-category', group_id: 'category', decision_type: 'category_confirmation' };
+  const preview = previewTestables.customerPreview(record, rows, summariesFor(rows), projection);
+  assert.equal(preview.transactions.length, count);
+  assert.equal(preview.matrixReconciliation.categoryKey, 'unresolved');
+  assert.equal(preview.matrixReconciliation.questionTransactionCount, count);
+  assert.equal(preview.proposedTreatment.taxCategory, 'unclassified', 'presentation mapping never finalizes a tax category');
+  const changed = structuredClone(projection);
+  changed.projection_data.identityEvidence.questionGroups.category = ids.slice(1);
+  assert.throws(() => previewTestables.customerPreview(record, rows, summariesFor(rows), changed), e => e.code === 'grouped_decision_projection_stale');
+  const outside = structuredClone(projection);
+  outside.projection_data.identityEvidence.categories.unresolved = ids.slice(1);
+  assert.throws(() => previewTestables.customerPreview(record, rows, summariesFor(rows), outside), e => e.code === 'grouped_decision_projection_stale');
+});

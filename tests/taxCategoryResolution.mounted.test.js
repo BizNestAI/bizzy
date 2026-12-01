@@ -48,5 +48,15 @@ test('category question renders exact groups, requires confirmation, and keeps u
     assert.match(document.body.textContent, /Keep this expense in Needs Input/);
     assert.equal(save().hasAttribute('disabled'), true);
     assert.equal(apply.length, 1);
+    await renderModal({ ...groups[0], id: 'generic', resolutionTitle: 'Choose a tax category', resolutionFacts: {} });
+    assert.equal(save().hasAttribute('disabled'), true);
+    await change('Resolution tax category', 'interest_expense');
+    const genericCheckbox = elements(document.body, n => n.tagName === 'INPUT' && handler(n)?.type === 'checkbox')[0];
+    await act(async () => handler(genericCheckbox).onChange({ target: { checked: true } }));
+    assert.equal(save().hasAttribute('disabled'), false);
+    await act(async () => save().click());
+    assert.equal(apply.length, 2);
+    assert.equal(apply[1].command.taxCategory, 'interest_expense');
+    assert.equal(apply[1].command.previewId, 'preview');
   } finally { if (root) await act(async () => root.unmount()); await vite.close(); }
 });

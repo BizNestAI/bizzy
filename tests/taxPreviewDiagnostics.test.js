@@ -56,7 +56,7 @@ for (const comparison of ["matrix_category_missing", "question_membership_mismat
       },
     };
     assert.throws(() => __testables.matrixReconciliation({
-      record: { group_id: "semantic:gas" }, actionable: [{ transaction_id: "gas-1", tax_category: "vehicle_expense" }],
+      record: { group_id: "semantic:gas" }, actionable: [{ transaction_id: "gas-1", tax_category: "vehicle_expense", classification_status: "needs_review", requires_review: true }],
       workspaceProjection: { projection_data: payload }, diagnostics,
     }), { code: "grouped_decision_projection_stale", status: 409 });
     assert.equal(diagnostics.stage, "matrix_reconciliation");

@@ -1,3 +1,4 @@
+import { mapDeductionTransactionRow } from "../../components/Tax/Deductions/deductionsWorkspaceViewModel.js";
 import { categoryResolutionFacts, categoryTreatmentForAnswer } from "./taxCategoryResolution.js";
 import { withTaxPreviewDeadline } from "./taxPreviewDeadline.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -269,7 +270,9 @@ function matrixReconciliation({ record, actionable, workspaceProjection, diagnos
   diagnostics.stage = "matrix_reconciliation";
   const payload = workspaceProjection?.projection_data;
   if (!payload || !actionable.length) return null;
-  const categoryKey = String(actionable[0].tax_category || "");
+  // Reconcile against the same presentation bucket used to build the matrix.
+  // The saved classification and semantic group identity remain unchanged.
+  const categoryKey = String(mapDeductionTransactionRow(actionable[0]).taxCategory || "");
   const matrixRow = (payload.matrix || []).find((row) => String(row.categoryKey) === categoryKey);
   const categoryIds = (payload.identityEvidence?.categories?.[categoryKey] || []).map(String);
   const rawQuestionIds = payload.identityEvidence?.questionGroups?.[record.group_id] || [];

@@ -146,6 +146,8 @@ test("mounted real Gas modal bounds the complete lifecycle and rejects obsolete 
     await render({ ...props, onPreview: async () => { sameCalls += 1; throw { code: "grouped_decision_projection_stale" }; },
       onScopeChanged: async () => ({ workspaceSnapshot: { projectionId: "P1", sourceFingerprint: "F1", projection: { questionGroups: [group] } } }) });
     assert.equal(sameCalls, 1); assert.match(text(), /question changed/);
+    assert.match(text(), /Reload this question to review its current transactions/);
+    assert.doesNotMatch(text(), /preview took too long/);
     await act(async () => t.mock.timers.tick(12_001)); assert.equal(sameCalls, 1);
     await render(null);
     let disappearedCalls = 0, disappearedResolved = 0;

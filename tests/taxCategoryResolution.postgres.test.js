@@ -1,8 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import process from 'node:process';
 import {vehicleDatabase} from './fixtures/vehicleDatabase.js';
-import {buildGroupedDecisionManifest} from '../src/services/tax/taxGroupedDecisionManifest.js';
 import {buildGroupedDeductionDecisionFingerprint} from '../src/services/tax/taxGroupedDeductionDecisionFingerprint.js';
-import {confirmGroupedDecisionPreview} from '../src/services/tax/taxGroupedDecisionPreview.service.js';
+import {createGroupedDecisionPreview,confirmGroupedDecisionPreview} from '../src/services/tax/taxGroupedDecisionPreview.service.js';
 import {buildTaxQuestionIdentity} from '../src/services/tax/taxQuestionSemanticIdentity.js';
 import {buildTaxDeductionsLifecycleProjection} from '../src/services/tax/taxDeductionsLifecycleProjection.js';
 import {mapDeductionTransactionRow} from '../src/components/Tax/Deductions/deductionsWorkspaceViewModel.js';
@@ -14,12 +13,18 @@ test('category questions recategorize atomically with immutable history, project
   const migration=readFileSync('supabase/migrations/20261105120000_tax_category_resolution.sql','utf8');db.check(db.sql(migration));db.check(db.sql(migration));
   db.check(db.sql(`update public.transaction_tax_classifications set tax_category='unclassified',source_qbo_account_id='unknown',source_qbo_account_name='Entertainment',tax_treatment='{"type":"unclassified"}',deductibility_status='needs_review',deductible_percent=0,metadata='{}' where transaction_id in(select id from public.bank_transactions order by id limit 4);`));
   const query=(sql)=>{const r=db.sql(sql,'service_role');if(r.status)return {error:{code:(r.stderr.match(/ERROR:\s+([A-Z0-9]+)/)||[])[1],message:r.stderr}};return {data:r.stdout.trim()?JSON.parse(r.stdout.trim()):null,error:null};};
-  const supabase={rpc(name,args){return query(`select public.${name}(${Object.entries(args).map(([key,value])=>`${key} => ${lit(value)}`).join(',')});`);},from(table){const filters=[];const chain={select(){return this;},eq(k,v){filters.push(`${k}=${lit(v)}`);return this;},order(){return this;},range(){return this;},then(resolve){return Promise.resolve(query(`select coalesce(jsonb_agg(t),'[]'::jsonb) from public.${table} t ${filters.length?'where '+filters.join(' and '):''};`)).then(resolve);},maybeSingle(){return query(`select to_jsonb(t) from public.${table} t where ${filters.join(' and ')} limit 1;`);}};return chain;}};
+  const supabase={rpc(name,args){return query(`select public.${name}(${Object.entries(args).map(([key,value])=>`${key} => ${lit(value)}`).join(',')});`);},from(table){const filters=[];const chain={select(){return this;},eq(k,v){filters.push(`${k}=${lit(v)}`);return this;},in(k,v){filters.push(`${k} in (${v.map(lit).join(',')})`);return this;},gte(k,v){filters.push(`${k}>=${lit(v)}`);return this;},lte(k,v){filters.push(`${k}<=${lit(v)}`);return this;},limit(){return this;},abortSignal(){return this;},insert(row){return query(`insert into public.${table}(${Object.keys(row).join(',')}) values(${Object.values(row).map(lit).join(',')});`);},order(){return this;},range(){return this;},then(resolve){return Promise.resolve(query(`select coalesce(jsonb_agg(t),'[]'::jsonb) from public.${table} t ${filters.length?'where '+filters.join(' and '):''};`)).then(resolve);},maybeSingle(){return query(`select to_jsonb(t) from public.${table} t where ${filters.join(' and ')} limit 1;`);}};return chain;}};
   const rows=query(`select jsonb_agg(c) from public.transaction_tax_classifications c where tax_category='unclassified';`).data;
   const identity=buildTaxQuestionIdentity({businessId:B,taxYear:2026,decisionType:'category_confirmation',row:{qboAccountId:'unknown',taxCategory:'unclassified',taxTreatment:'unclassified',metadata:{}}});
-  const manifest=buildGroupedDecisionManifest({businessId:B,taxYear:2026,rows});const ids=rows.map(r=>r.transaction_id).sort();
-  const previewId='77777777-7777-4777-8777-777777777777';
-  db.check(db.sql(`insert into public.tax_grouped_deduction_decision_previews(id,business_id,tax_year,actor_user_id,group_id,decision_type,scope,semantic_manifest,semantic_fingerprint,actionable_transaction_ids,protected_transaction_ids,expires_at) values(${lit(previewId)},${lit(B)},2026,${lit(U)},${lit(identity.id)},'category_confirmation',${lit({workspace_projection_id:'33333333-3333-4333-8333-333333333333',workspace_source_fingerprint:'a'.repeat(64)})},${lit(manifest)},'test',${lit(ids)},'[]',now()+interval '10 minutes');`));
+  const ids=rows.map(r=>r.transaction_id).sort();
+  const allRows=query('select jsonb_agg(c) from public.transaction_tax_classifications c;').data;
+  const lifecycle=buildTaxDeductionsLifecycleProjection({rows:allRows.map(r=>mapDeductionTransactionRow({...r,taxScopeDisposition:'expense_cogs_in_matrix'})),businessId:B,taxYear:2026});
+  const payload=workspace.buildPayload({overview:{},lifecycle,businessId:B,taxYear:2026,sourceFingerprint:'a'.repeat(64),generatedAt:new Date().toISOString()});
+  db.check(db.sql(`update public.tax_workspace_projections set projection_data=${lit(payload)};`));
+  const preview=await createGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,groupId:identity.id,projectionId:'33333333-3333-4333-8333-333333333333',sourceFingerprint:'a'.repeat(64),actor:{userId:U,source:'user',role:'user'}});
+  assert.equal(preview.actionableCount,4);assert.equal(preview.transactions.length,4);assert.equal(preview.matrixReconciliation.categoryKey,'unresolved');
+  const previewId=preview.previewId;
+
   const changes={taxCategory:'supplies',deductibilityStatus:'fully_deductible',deductiblePercent:100,taxTreatment:'category_business_purchase_confirmed'};
   const scope={taxCategory:'unclassified',qboAccountId:'unknown',decisionType:'category_confirmation',semanticFingerprint:identity.semanticFingerprint};
   const reason='Explicit test category confirmation';const fingerprint=buildGroupedDeductionDecisionFingerprint({businessId:B,taxYear:2026,...scope,transactionIds:ids,expectedPopulationTransactionIds:ids,personalExceptionIds:[],changes,reason});

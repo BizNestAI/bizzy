@@ -3236,7 +3236,7 @@ function GroupedDecisionPreviewState({ state, requestId, onRetry }) {
   return (
     <div className="rounded-xl border border-rose-300/20 bg-rose-400/[0.08] px-3 py-3 text-sm text-rose-100" role="alert">
       <p className="font-semibold">{stale ? "This question changed while you were viewing it." : "This question couldn’t be loaded."}</p>
-      <p className="mt-1 text-rose-100/72">{timedOut ? "The transaction preview took too long. Try again." : "No changes were made. Try again."}</p>
+      <p className="mt-1 text-rose-100/72">{timedOut ? "The transaction preview took too long. Try again." : stale ? "Reload this question to review its current transactions. No changes were made." : "No changes were made. Try again."}</p>
       {requestId ? <p className="mt-1 font-mono text-xs text-rose-100/60">Request ID: {requestId}</p> : null}
       <button type="button" onClick={onRetry} className="mt-3 rounded-full border border-rose-200/25 px-3 py-1.5 text-xs font-semibold hover:bg-rose-100/10">Retry</button>
     </div>
