@@ -162,7 +162,7 @@ export function taxDeductionsLifecycleOutcomeForRow(row = {}) {
   if (bucket === "technical_evidence_incomplete" || bucket === "unclassified") return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.BOOKKEEPING_EVIDENCE_REQUIRED;
   if (bucket === "failed") return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.TECHNICAL_UPDATE_PENDING;
   if (bucket === "needs_tax_review") return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.TAX_REVIEW_REQUIRED;
-  if (bucket === "user_confirmed" || bucket === "accountant_confirmed") return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.REVIEWED;
+  if (["user_confirmed", "accountant_confirmed", "bizzi_operator_confirmed"].includes(bucket)) return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.REVIEWED;
   if (bucket === "auto_classified") return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.STANDARD_RULE_APPLIED;
   if (isSupportedStandardRuleEstimate(row)) return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.STANDARD_RULE_ESTIMATED_NO_ACTION;
   if (requiresCustomerTaxDecision(row)) return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.CUSTOMER_INPUT_REQUIRED;

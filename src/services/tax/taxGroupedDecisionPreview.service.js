@@ -1,3 +1,4 @@
+import { hasAdminBookkeepingWriteCapability } from "../adminBookkeepingAccess.js";
 import { mapDeductionTransactionRow } from "../../components/Tax/Deductions/deductionsWorkspaceViewModel.js";
 import { categoryResolutionFacts, categoryTreatmentForAnswer } from "./taxCategoryResolution.js";
 import { withTaxPreviewDeadline } from "./taxPreviewDeadline.js";
@@ -19,7 +20,7 @@ const DEFAULT_PREVIEW_TTL_SECONDS = 10 * 60;
 
 export async function createGroupedDecisionPreview({ supabase, businessId, taxYear, groupId, projectionId = null, sourceFingerprint = null, actor = {}, now = new Date(), diagnostics = {} } = {}) {
   diagnostics.stage = "customer_authorization";
-  requireCustomerActor(actor);
+  requireQuestionActor(actor, businessId);
   let workspaceProjection = await requireCurrentWorkspaceProjection({ supabase, businessId, taxYear, projectionId, sourceFingerprint, groupId, diagnostics });
   const publishedProjection = workspaceProjection;
   if (workspaceProjection) {
@@ -100,13 +101,13 @@ export async function optionalVehicleContext(load, timeoutMs = 1_000) {
 }
 
 export async function confirmGroupedDecisionPreview({ supabase, businessId, taxYear, input = {}, actor = {}, now = new Date() } = {}) {
-  requireCustomerActor(actor);
+  requireQuestionActor(actor, businessId);
   const previewId = text(input.previewId);
   if (!previewId) throw validationError("missing_grouped_decision_preview", "A current decision preview is required.");
   const { data: preview, error } = await supabase.from("tax_grouped_deduction_decision_previews").select("*")
     .eq("id", previewId).eq("business_id", businessId).eq("tax_year", Number(taxYear)).maybeSingle();
   if (error) throw error;
-  if (!preview || String(preview.actor_user_id) !== String(actor.userId)) throw forbiddenBusinessError("This decision preview does not belong to the current customer.");
+  if (!preview || String(preview.actor_user_id) !== String(actor.userId)) throw forbiddenBusinessError("This decision preview does not belong to the current reviewer.");
   const confirmationFingerprint = fingerprintConfirmation(input);
   if (preview.consumed_at) {
     if (preview.idempotency_key === input.idempotencyKey && preview.confirmation_fingerprint === confirmationFingerprint) {
@@ -140,7 +141,7 @@ async function applyFromPreview({ supabase, businessId, taxYear, preview, input,
   const targetIds = businessIds;
   const first = currentRows.find((row) => businessIds.includes(String(row.transaction_id)));
   const changes = treatmentForAnswer(first, input);
-  const reason = "Customer confirmed a grouped Tax question from a server preview.";
+  const reason = actor.tenantMode === "admin_view" ? "Staff confirmed a grouped Tax question through Bookkeeping Access from a server preview." : "Customer confirmed a grouped Tax question from a server preview.";
   const scope = { taxCategory: first.tax_category, qboAccountId: accountId(first), decisionType: preview.decision_type, resolutionFacts: categoryResolutionFacts(first), semanticFingerprint: preview.scope?.semantic_fingerprint };
   const scopeFingerprint = buildGroupedDeductionDecisionFingerprint({ businessId, taxYear, ...scope, transactionIds: targetIds, expectedPopulationTransactionIds: [...actionableIds], personalExceptionIds: [...exceptions], changes, reason });
   const vehicleExpenseEstimate = input.answer === "vehicle_method" ? calculateVehicleExpenseEstimate({ ...input, rows: currentRows.filter((row) => businessIds.includes(String(row.transaction_id))), taxCategory: first.tax_category }) : null;
@@ -359,7 +360,14 @@ function compareQuestionTransactions(a, b) {
   return String(b.date || "").localeCompare(String(a.date || "")) || String(a.transactionId).localeCompare(String(b.transactionId));
 }
 
-function requireCustomerActor(actor) { if (!actor.userId || actor.source !== "user" || actor.tenantMode === "admin_view") throw forbiddenBusinessError("Customer authorization is required for this decision."); }
+function requireQuestionActor(actor, businessId) {
+  const customer = actor.source === "user" && actor.tenantMode !== "admin_view";
+  const staff = actor.tenantMode === "admin_view" && hasAdminBookkeepingWriteCapability(actor)
+    && String(actor.businessId) === String(businessId)
+    && ((["admin", "operator"].includes(actor.role) && actor.source === "bizzi_operator")
+      || (actor.role === "cpa" && actor.source === "cpa"));
+  if (!actor.userId || (!customer && !staff)) throw forbiddenBusinessError("Customer authorization or scoped Bookkeeping Access is required for this decision.");
+}
 function isActionable(row) { return row.classification_status === "needs_review" && row.requires_review === true && !row.user_override && !row.cpa_override; }
 function accountId(row) { return text(row.source_qbo_account_id || row.metadata?.source_qbo_account_id); }
 function ruleVersion(row) { return text(row.rule_version || row.metadata?.rule_version || row.rule_code || row.tax_treatment?.type || row.tax_treatment); }

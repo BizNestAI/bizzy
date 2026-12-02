@@ -11,6 +11,7 @@ const TREATMENT_LABELS = {
 
 const STATUS_LABELS = {
   user_confirmed: "Confirmed by you",
+  bizzi_operator_confirmed: "Reviewed by Bizzi",
   cpa_confirmed: "Confirmed by accountant",
   accountant_reviewed: "Confirmed by accountant",
   auto_classified: "Auto-classified",

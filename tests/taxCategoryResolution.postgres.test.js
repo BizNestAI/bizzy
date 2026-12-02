@@ -8,11 +8,22 @@ import {mapDeductionTransactionRow} from '../src/components/Tax/Deductions/deduc
 import {buildAndPersistTaxWorkspaceAfterDecision,__taxWorkspaceProjectionTestInternals as workspace} from '../src/services/tax/taxWorkspaceProjection.service.js';
 const container=process.env.TAX_VEHICLE_TEST_CONTAINER;const B='11111111-1111-4111-8111-111111111111',U='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const lit=v=>v==null?'null':typeof v==='number'?String(v):`'${(typeof v==='object'?JSON.stringify(v):String(v)).replaceAll("'","''")}'${typeof v==='object'?'::jsonb':''}`;
-test('category questions recategorize atomically with immutable history, projection reconciliation, stale scope and retry protections',{skip:!container},async()=>{
+for (const mode of ['customer', 'admin']) test(`${mode} category questions recategorize atomically with immutable history, projection reconciliation, stale scope and retry protections`,{skip:!container},async()=>{
+ const actor=mode==='customer'?{userId:U,source:'user',role:'user'}:{userId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',source:'bizzi_operator',role:'admin',tenantMode:'admin_view',businessId:B,capabilities:['admin_bookkeeping_write']};
  const db=vehicleDatabase();try{
+  // Apply the real operator constraint definitions absent from the older vehicle fixture snapshot.
+  const operatorSchema=readFileSync('supabase/migrations/20261103120000_atomic_bizzi_operator_tax_decision.sql','utf8');
+  const sourceStart=operatorSchema.indexOf('alter table public.transaction_tax_classifications');
+  const sourceEnd=operatorSchema.indexOf('create or replace function',sourceStart);
+  db.check(db.sql(operatorSchema.slice(sourceStart,sourceEnd)));
+  const runItems=readFileSync('supabase/migrations/20261102120000_tax_classification_run_items_and_operator_authority.sql','utf8');
+  db.check(db.sql(runItems.slice(runItems.lastIndexOf('alter table public.tax_classification_overrides\n  drop'))));
+
   const migration=readFileSync('supabase/migrations/20261105120000_tax_category_resolution.sql','utf8');db.check(db.sql(migration));db.check(db.sql(migration));
   const catalogMigration=readFileSync('supabase/migrations/20261202090000_tax_trades_category_catalog.sql','utf8');db.check(db.sql(catalogMigration));db.check(db.sql(catalogMigration));
+  const authorityMigration=readFileSync('supabase/migrations/20261202100000_admin_tax_question_authority.sql','utf8');db.check(db.sql(authorityMigration));db.check(db.sql(authorityMigration));
   db.check(db.sql(`update public.transaction_tax_classifications set tax_category='unclassified',source_qbo_account_id='unknown',source_qbo_account_name='Entertainment',tax_treatment='{"type":"unclassified"}',deductibility_status='needs_review',deductible_percent=0,metadata='{}' where transaction_id in(select id from public.bank_transactions order by id limit 4);`));
+  db.check(db.sql(`update public.transaction_tax_classifications set tax_category='business_meals',source_qbo_account_id='meals',source_qbo_account_name='Meals',tax_treatment='{"type":"business_meals","substantiation_required":true}',deductibility_status='partially_deductible',deductible_percent=50,metadata='{}' where transaction_id in(select id from public.bank_transactions order by id offset 4 limit 2);`));
   const query=(sql)=>{const r=db.sql(sql,'service_role');if(r.status)return {error:{code:(r.stderr.match(/ERROR:\s+([A-Z0-9]+)/)||[])[1],message:r.stderr}};return {data:r.stdout.trim()?JSON.parse(r.stdout.trim()):null,error:null};};
   const supabase={rpc(name,args){return query(`select to_jsonb(public.${name}(${Object.entries(args).map(([key,value])=>`${key} => ${lit(value)}`).join(',')}));`);},from(table){const filters=[];const chain={select(){return this;},eq(k,v){filters.push(`${k}=${lit(v)}`);return this;},in(k,v){filters.push(`${k} in (${v.map(lit).join(',')})`);return this;},gte(k,v){filters.push(`${k}>=${lit(v)}`);return this;},lte(k,v){filters.push(`${k}<=${lit(v)}`);return this;},limit(){return this;},abortSignal(){return this;},insert(row){return query(`insert into public.${table}(${Object.keys(row).join(',')}) values(${Object.values(row).map(lit).join(',')});`);},order(){return this;},range(){return this;},then(resolve){return Promise.resolve(query(`select coalesce(jsonb_agg(t),'[]'::jsonb) from public.${table} t ${filters.length?'where '+filters.join(' and '):''};`)).then(resolve);},maybeSingle(){return query(`select to_jsonb(t) from public.${table} t where ${filters.join(' and ')} limit 1;`);}};return chain;}};
   const rows=query(`select jsonb_agg(c) from public.transaction_tax_classifications c where tax_category='unclassified';`).data;
@@ -22,7 +33,7 @@ test('category questions recategorize atomically with immutable history, project
   const lifecycle=buildTaxDeductionsLifecycleProjection({rows:allRows.map(r=>mapDeductionTransactionRow({...r,taxScopeDisposition:'expense_cogs_in_matrix'})),businessId:B,taxYear:2026});
   const payload=workspace.buildPayload({overview:{},lifecycle,businessId:B,taxYear:2026,sourceFingerprint:'a'.repeat(64),generatedAt:new Date().toISOString()});
   db.check(db.sql(`update public.tax_workspace_projections set projection_data=${lit(payload)};`));
-  const preview=await createGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,groupId:identity.id,projectionId:'33333333-3333-4333-8333-333333333333',sourceFingerprint:'a'.repeat(64),actor:{userId:U,source:'user',role:'user'}});
+  const preview=await createGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,groupId:identity.id,projectionId:'33333333-3333-4333-8333-333333333333',sourceFingerprint:'a'.repeat(64),actor});
   assert.equal(preview.actionableCount,4);assert.equal(preview.transactions.length,4);assert.equal(preview.matrixReconciliation.categoryKey,'unresolved');
   const previewId=preview.previewId;
 
@@ -32,7 +43,7 @@ test('category questions recategorize atomically with immutable history, project
   const input={scope,reason,scopeFingerprint:fingerprint,changes,targetTransactionIds:ids,expectedPopulationTransactionIds:ids,personalExceptionIds:[],previewId,idempotencyKey:'category-resolution-test-0001',confirmationFingerprint:'answer-supplies'};
   const before=query('select count(*) from public.tax_deduction_rules;').data;
   const answer={previewId,idempotencyKey:input.idempotencyKey,answer:'category_confirmation',taxCategory:'job_materials',businessPurposeConfirmed:true};
-  const submit=(extra={})=>confirmGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,actor:{userId:U,source:'user',role:'user'},input:answer,...extra});
+  const submit=(extra={})=>confirmGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,actor,input:answer,...extra});
   await assert.rejects(submit({actor:{userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',source:'user',role:'user'}}),e=>e.code==='business_access_denied');
   await assert.rejects(submit({businessId:'22222222-2222-4222-8222-222222222222'}),e=>e.code==='business_access_denied');
   db.check(db.sql(`update public.transaction_tax_classifications set book_amount=book_amount-1 where transaction_id=${lit(ids[0])};`));
@@ -51,6 +62,9 @@ test('category questions recategorize atomically with immutable history, project
   const result=await submit();assert.equal(result.appliedCount,4);assert.equal(result.rule,null);assert.equal(query('select count(*) from public.tax_deduction_rules;').data,before,'no future account-wide rule created');
   const replay=await submit();assert.equal(replay.appliedCount,4);await assert.rejects(submit({input:{...answer,taxCategory:'bank_fees'}}),e=>e.code==='idempotency_payload_conflict');assert.equal(query('select count(*) from public.tax_classification_overrides;').data,4);
   const after=query(`select jsonb_agg(c) from public.transaction_tax_classifications c where source_qbo_account_id='unknown';`).data;
+  assert.ok(after.every(r=>r.classification_status===(mode==='customer'?'user_confirmed':'bizzi_operator_confirmed')));
+  assert.ok(after.every(r=>r.source===(mode==='customer'?'user':'bizzi_operator')));
+  assert.equal(query(`select count(*) from public.tax_classification_overrides where overridden_by=${lit(actor.userId)} and override_source=${lit(actor.source)};`).data,4);
   const published=await buildAndPersistTaxWorkspaceAfterDecision({supabase,businessId:B,taxYear:2026});
   assert.notEqual(published.projectionId,'33333333-3333-4333-8333-333333333333');
   assert.equal(published.payload.questionGroups.some(g=>g.id===identity.id),false);
@@ -60,6 +74,23 @@ test('category questions recategorize atomically with immutable history, project
 
   const makeProjection=source=>{const lifecycle=buildTaxDeductionsLifecycleProjection({rows:source.map(r=>mapDeductionTransactionRow({...r,taxScopeDisposition:'expense_cogs_in_matrix'})),businessId:B,taxYear:2026});return workspace.buildPayload({overview:{},lifecycle,businessId:B,taxYear:2026,sourceFingerprint:'test',generatedAt:'2026-11-03'});};
   const pending=makeProjection(rows),resolved=makeProjection(after);assert.equal(pending.questionGroupCount,1);assert.equal(resolved.questionGroupCount,0);assert.equal(resolved.matrix[0].categoryKey,'job_materials');assert.equal(resolved.matrix[0].months['2026-06'].reviewedTransactionCount,4);workspace.validatePayload(resolved);
+  // The same staff-authorized path must also complete the existing Meals and Gas question types.
+  const mealsGroup=published.payload.questionGroups.find(g=>g.qboAccountName==='Meals');assert.ok(mealsGroup);
+  const mealsPreview=await createGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,groupId:mealsGroup.id,projectionId:published.projectionId,sourceFingerprint:published.payload.sourceFingerprint,actor});
+  assert.equal(mealsPreview.actionableCount,2);
+  await confirmGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,actor,input:{previewId:mealsPreview.previewId,idempotencyKey:'meals-admin-test-command-0001',answer:'all_business'}});
+  assert.ok(query("select jsonb_agg(c) from public.transaction_tax_classifications c where source_qbo_account_id='meals';").data.every(r=>r.deductible_percent===50&&r.classification_status===(mode==='customer'?'user_confirmed':'bizzi_operator_confirmed')));
+  const afterMeals=await buildAndPersistTaxWorkspaceAfterDecision({supabase,businessId:B,taxYear:2026});
+  const gasGroup=afterMeals.payload.questionGroups.find(g=>g.decisionType==='vehicle_method');assert.ok(gasGroup);
+  const protectedBefore=query("select jsonb_agg(c order by transaction_id) from public.transaction_tax_classifications c where user_override=true and source_qbo_account_id='gas';").data;
+  const gasPreview=await createGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,groupId:gasGroup.id,projectionId:afterMeals.projectionId,sourceFingerprint:afterMeals.payload.sourceFingerprint,actor});
+  assert.equal(gasPreview.actionableCount,64);
+  await confirmGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,actor,input:{previewId:gasPreview.previewId,idempotencyKey:'gas-admin-test-command-00001',answer:'vehicle_method',vehicleScope:'one',vehicleMethod:'actual_expense',actualExpenseUse:'mixed_use',businessUsePercent:60}});
+  const gasRows=query(`select jsonb_agg(c) from public.transaction_tax_classifications c where transaction_id in (${gasPreview.transactions.map(t=>lit(t.transactionId)).join(',')});`).data;
+  assert.equal(gasRows.length,64);assert.ok(gasRows.every(r=>r.deductible_percent===60&&r.classification_status===(mode==='customer'?'user_confirmed':'bizzi_operator_confirmed')));
+  const election=query("select to_jsonb(e) from public.tax_vehicle_method_elections e where status='active';").data;
+  assert.equal(election.authority,mode==='customer'?'customer':'bizzi_operator');assert.equal(election.elected_by,actor.userId);
+  assert.deepEqual(query(`select jsonb_agg(c order by transaction_id) from public.transaction_tax_classifications c where transaction_id in (${protectedBefore.map(r=>lit(r.transaction_id)).join(',')});`).data,protectedBefore);
   assert.notEqual(db.sql(`update public.transaction_tax_classifications set tax_category='unresolved' where transaction_id=${lit(ids[0])};`).status,0);
   assert.notEqual(db.sql(`select public.apply_grouped_tax_category_decision_from_preview(null,null,null,null,null,null,null,null,null,null,null,null,null,null);`,'authenticated').status,0);
  }finally{db.cleanup();}

@@ -1,3 +1,4 @@
+import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
 import ModuleDataStatus from '../../components/UI/ModuleDataStatus.jsx';
 import { CATEGORY_RESOLUTION_OPTIONS, CATEGORY_RESOLUTION_POLICIES, TEMPORARY_TAX_CATEGORIES, categoryTreatmentForAnswer } from "../../services/tax/taxCategoryResolution.js";
 import { formatTaxCurrency as formatCurrencyLocal } from "../../components/Tax/taxCurrency.js";
@@ -241,6 +242,7 @@ export default function TaxDashboard() {
                 businessId={businessId}
                 year={taxYear}
                 readOnly={readOnly}
+                questionReadOnly={readOnly && !hasAdminBookkeepingWriteCapability(adminView)}
                 contextPending={contextPending}
               />
             </section>
@@ -568,7 +570,7 @@ function resolveOverviewStatus(model, isDemo) {
   };
 }
 
-export function TaxDashboardDeductions({ businessId, year, readOnly = false, contextPending = false }) {
+export function TaxDashboardDeductions({ businessId, year, readOnly = false, questionReadOnly = readOnly, contextPending = false }) {
   const [selectedCell, setSelectedCell] = useState(null);
   const [matrixDrilldown, setMatrixDrilldown] = useState({ loading: false, error: null });
   const matrixCellCacheRef = useRef(new Map());
@@ -1153,7 +1155,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, con
         decision={reviewDecision}
         businessId={businessId}
         taxYear={year}
-        readOnly={readOnly}
+        readOnly={questionReadOnly}
         workspaceReconciling={deductions.refreshing}
         onOpenTransactions={() => {setReviewDecision(null);setWorkspaceView("all_transactions");setClassificationTab("all");}}
         onClose={() => setReviewDecision(null)}
@@ -1165,7 +1167,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, con
         onScopeChanged={(options = {}) => deductions.refreshWorkspaceSnapshot(options)}
         onOpenVehicleWorkflow={openVehicleWorkflow}
         onApply={async ({ command }) => {
-          if (!reviewDecision || readOnly) return null;
+          if (!reviewDecision || questionReadOnly) return null;
           const result = await deductions.confirmGroupedDeductionDecision({
             previewId: command.previewId,
             idempotencyKey: command?.idempotencyKey,
@@ -3036,6 +3038,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
         role="dialog"
         aria-modal="true"
         aria-label={`${group.qboAccountName} tax review`}
+        data-admin-bookkeeping-tax-question="true"
         tabIndex={-1}
         className="flex max-h-[calc(100dvh-32px)] w-full max-w-[760px] flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#080b0f] text-white shadow-[0_24px_90px_rgba(0,0,0,0.68)] sm:max-h-[calc(100dvh-48px)]"
         initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.975, y: 12 }}

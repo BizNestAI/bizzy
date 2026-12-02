@@ -31,6 +31,7 @@ export default function AdminViewReadOnlyGuard() {
   const bookkeepingRoute =
     location.pathname.startsWith("/dashboard/accounting/bookkeeping") ||
     location.pathname.startsWith("/dashboard/leads-jobs/job-costing");
+  const allowTaxQuestions = adminView.bookkeepingAccess === true && location.pathname === "/dashboard/tax";
   const allowBookkeepingControls = adminView.bookkeepingAccess === true && bookkeepingRoute;
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export default function AdminViewReadOnlyGuard() {
     const disabled = new WeakMap();
     const apply = () => {
       document.querySelectorAll(".bizzy-app-shell main button, .bizzy-app-shell main input[type='button'], .bizzy-app-shell main input[type='submit']").forEach((element) => {
-        if (!isAdminViewMutationControl(element)) return;
+        if (!isAdminViewMutationControl(element) || (allowTaxQuestions && element.closest?.("[data-admin-bookkeeping-tax-question]"))) return;
         if (!disabled.has(element)) {
           disabled.set(element, {
             disabled: element.disabled,
@@ -56,7 +57,7 @@ export default function AdminViewReadOnlyGuard() {
     const block = (event) => {
       const target = event.target?.closest?.("button,input[type='button'],input[type='submit']");
       if (!target || !target.matches?.(".bizzy-app-shell main *")) return;
-      if (!isAdminViewMutationControl(target)) return;
+      if (!isAdminViewMutationControl(target) || (allowTaxQuestions && target.closest?.("[data-admin-bookkeeping-tax-question]"))) return;
       event.preventDefault();
       event.stopPropagation();
     };
@@ -81,7 +82,7 @@ export default function AdminViewReadOnlyGuard() {
         element.removeAttribute("data-admin-view-read-only");
       });
     };
-  }, [adminView.active, adminView.readOnly, allowBookkeepingControls]);
+  }, [adminView.active, adminView.readOnly, allowBookkeepingControls, allowTaxQuestions]);
 
   return null;
 }

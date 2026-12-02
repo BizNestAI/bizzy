@@ -52,7 +52,7 @@ function installDom() {
 function elements(root, predicate, output = []) { for (const child of root.childNodes || []) { if (child.nodeType === 1 && predicate(child)) output.push(child); elements(child, predicate, output); } return output; }
 function button(root, label) { return elements(root, (node) => node.tagName === "BUTTON" && node.textContent.trim() === label)[0]; }
 
-test("mounted dashboard preserves an id-only Gas question while its authoritative preview is pending", async (t) => {
+for (const mode of ["customer", "bookkeeping-admin"]) test(`${mode} dashboard preserves an id-only Gas question while its authoritative preview is pending`, async (t) => {
   const container = installDom();
   const transactions = Array.from({ length: 76 }, (_, i) => ({ transactionId: `gas-${i}`, date: "2026-10-01", signedAmount: -25, merchantName: `Gas vendor ${i}`, qboAccountId: "gas", qboAccountName: "Gas", taxCategory: "vehicle_expense" }));
   const group = { id: "decision:gas", decisionType: "vehicle_method", qboAccountId: "gas", qboAccountName: "Gas", actionableTransactionCount: 76, transactionCount: 76, actionableGrossAmountCents: -190000, months: ["2026-10"], state: "needs_input" };
@@ -113,7 +113,7 @@ test("mounted dashboard preserves an id-only Gas question while its authoritativ
   const close = () => act(async () => elements(document.body, (node) => node.getAttribute("aria-label") === "Close tax review")[0].click());
   const open = () => act(async () => button(container, "Open question").click());
   try {
-    await act(async () => root.render(React.createElement(TaxDashboardDeductions, { businessId: "business-1", year: 2026 })));
+    await act(async () => root.render(React.createElement(TaxDashboardDeductions, { businessId: "business-1", year: 2026, readOnly: mode === "bookkeeping-admin", questionReadOnly: false })));
     await act(async () => button(container, "Questions for you · 1").click());
     await act(async () => button(container, "Open question").click());
     t.diagnostic(JSON.stringify({ phase: "open", calls: calls.length, aborts }));

@@ -1,3 +1,4 @@
+import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
 // /src/api/tax/taxClassificationReview.routes.js
 import { Router } from "express";
 import { supabase as defaultSupabase } from "../../services/supabaseAdmin.js";
@@ -407,14 +408,16 @@ async function routeContext(req, { requireServerBusinessContext = false } = {}) 
   return { supabase, businessId, taxYear };
 }
 
-function actorFromRequest(req) {
+export function actorFromRequest(req) {
   if (req?.tenantContext?.mode === "admin_view") {
     const staffRole = req.tenantContext.staffRole || req.tenantContext.staff_role || "admin";
     return {
       userId: req.tenantContext.staffUserId || null,
-      role: staffRole,
-      source: staffRole === "accountant" ? "cpa" : "admin",
+      role: staffRole === "accountant" ? "cpa" : staffRole === "owner_admin" ? "admin" : staffRole,
+      source: staffRole === "accountant" ? "cpa" : "bizzi_operator",
       tenantMode: "admin_view",
+      businessId: req.tenantContext.businessId,
+      capabilities: req.tenantContext.capabilities || [],
     };
   }
   return { userId: req.user?.id || req.user?.sub || null, role: "user", source: "user" };
@@ -501,8 +504,8 @@ function logGroupedDecisionFailure({ req, ctx, err, diagnostics, elapsedMs }) {
 }
 
 function assertTaxMutationAllowed(req) {
-  if (req?.tenantContext?.mode === "admin_view") {
-    throw forbiddenBusinessError("Tax classification decisions are unavailable in Admin View.", {
+  if (req?.tenantContext?.mode === "admin_view" && !hasAdminBookkeepingWriteCapability(req.tenantContext)) {
+    throw forbiddenBusinessError("Tax questions require Bookkeeping Access in Admin View.", {
       code: "admin_view_read_only",
     });
   }
