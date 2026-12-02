@@ -1135,10 +1135,10 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
               {filteredWorkspaceRows.length} of {deductions.allTransactions?.pagination?.total ?? workspaceRows.length} transaction rows shown
             </div>
           </div>
-          {classificationTab === "follow_up" && customerWorkflow.followUpCount > 0 ? (
-            <div className="border-b border-amber-300/[0.12] bg-amber-300/[0.05] px-3 py-2 text-xs leading-relaxed text-amber-50/85" role="status">
-              <span className="font-semibold">Needs follow-up · {customerWorkflow.followUpCount}</span>. These items are separated by who can resolve the next step; missing Tax mappings are not labeled as bookkeeping problems.
-            </div>
+          {CLASSIFICATION_TABS.find((tab) => tab.value === classificationTab)?.note ? (
+            <p className="border-b border-white/[0.08] px-3 py-2 text-xs leading-relaxed text-white/50">
+              {CLASSIFICATION_TABS.find((tab) => tab.value === classificationTab).note}
+            </p>
           ) : null}
           {questionsError && deductions.allTransactions ? <div role="alert" className="px-3 py-3 text-sm text-amber-100">Some transactions could not be loaded. <button type="button" className="underline" disabled={deductions.allTransactionsLoading} onClick={() => deductions.retryQuestions()}>Retry loading transactions</button></div> : deductions.allTransactionsLoading && deductions.allTransactions ? <p role="status" className="px-3 py-2 text-sm text-white/60">Loading remaining transactions…</p> : null}
           <ClassificationWorkspaceTable rows={filteredWorkspaceRows} loading={!deductions.allTransactions} updating={classificationTab === "updating"} updatingItemByTransaction={updatingItemByTransaction} />
@@ -1274,14 +1274,14 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
 }
 
 const CLASSIFICATION_TABS = [
-  { value: "all", label: "All" },
-  { value: "auto_classified", label: "Estimated" },
-  { value: "reviewed", label: "Reviewed" },
-  { value: "needs_answer", label: "Needs your answer" },
-  { value: "follow_up", label: "Needs follow-up" },
-  { value: "outside_deductions", label: "Outside deductions" },
-  { value: "excluded", label: "Explicitly excluded" },
-  { value: "updating", label: "Updating" },
+  { value: "all", label: "All", note: "All evaluated transactions. Each transaction counts in one tab; the tab totals add up to All." },
+  { value: "auto_classified", label: "Estimated", note: "Tax treatments assigned automatically by Bizzi, including supported rule-based estimates. These transactions do not currently need an answer or follow-up." },
+  { value: "reviewed", label: "Reviewed", note: "Tax treatments confirmed by you, a Bizzi bookkeeper, or an accountant through question answers or other review flows. Includes confirmed expenses with a $0 deduction." },
+  { value: "needs_answer", label: "Needs your answer", note: "Transactions needing your tax category, business-use details, or vehicle information. Includes those covered by Questions for you and additional transactions needing details outside the question cards." },
+  { value: "follow_up", label: "Needs follow-up", note: "Transactions needing a tax mapping, bookkeeping evidence, professional review, or resolution of a processing issue. These are separate from transactions waiting for your answer." },
+  { value: "outside_deductions", label: "Outside deductions", note: "Transactions outside the expense deduction calculation, such as income and transfers." },
+  { value: "excluded", label: "Explicitly excluded", note: "Transactions explicitly excluded from the deduction calculation. Expenses confirmed as nondeductible remain in Reviewed." },
+  { value: "updating", label: "Updating", note: "Transactions whose tax treatment is currently being processed or retried." },
 ];
 
 const WORKSPACE_VIEW_TABS = [
