@@ -1,4 +1,4 @@
-import { countTaxTransactionTabs, filterTaxTransactionTabs } from "../../services/tax/taxTransactionTabs.js";
+import { countTaxTransactionTabs, filterTaxTransactionTabs, taxTransactionStatusPresentation } from "../../services/tax/taxTransactionTabs.js";
 import AdminTaxTreatmentConfirmation from "../../components/Tax/AdminTaxTreatmentConfirmation.jsx";
 import { canConfirmSimpleTaxTreatment } from "../../services/tax/taxSimpleTreatmentConfirmation.js";
 import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
@@ -1147,6 +1147,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
           ) : null}
           {questionsError && deductions.allTransactions ? <div role="alert" className="px-3 py-3 text-sm text-amber-100">Some transactions could not be loaded. <button type="button" className="underline" disabled={deductions.allTransactionsLoading} onClick={() => deductions.retryQuestions()}>Retry loading transactions</button></div> : deductions.allTransactionsLoading && deductions.allTransactions ? <p role="status" className="px-3 py-2 text-sm text-white/60">Loading remaining transactions…</p> : null}
           <ClassificationWorkspaceTable rows={filteredWorkspaceRows} loading={!deductions.allTransactions} updating={classificationTab === "updating"} updatingItemByTransaction={updatingItemByTransaction}
+            exactUpdatingIds={focusedUpdatingIds.length ? focusedUpdatingIds : (classificationSummary.jobStatus?.exactTransactionIds || [])}
             onConfirmTreatment={canAdminConfirm && ["follow_up", "auto_classified"].includes(classificationTab) ? (row) => setAdminConfirmation({ transactionId: row.id, businessId, year }) : null} />
         </div>
       )}
@@ -3385,7 +3386,7 @@ function ClassificationProgressSummary({ summary, onViewTransactions }) {
   );
 }
 
-function ClassificationWorkspaceTable({ rows, loading, updating = false, updatingItemByTransaction = new Map(), emptyMessage = "No transactions match this classification view.", onConfirmTreatment = null }) {
+function ClassificationWorkspaceTable({ rows, loading, updating = false, updatingItemByTransaction = new Map(), exactUpdatingIds = [], emptyMessage = "No transactions match this classification view.", onConfirmTreatment = null }) {
   if (loading && !rows.length) {
     return (
       <div
@@ -3426,7 +3427,9 @@ function ClassificationWorkspaceTable({ rows, loading, updating = false, updatin
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, index) => (
+          {rows.map((row, index) => {
+            const status = taxTransactionStatusPresentation(row, exactUpdatingIds);
+            return (
             <tr key={row.id || `${row.date}-${index}`} className="border-b border-white/[0.06] last:border-b-0 hover:bg-white/[0.025]">
               <td className="whitespace-nowrap px-3 py-3 text-white/58">{formatDateLocal(row.date)}</td>
               <td className="max-w-[230px] px-3 py-3">
@@ -3452,14 +3455,15 @@ function ClassificationWorkspaceTable({ rows, loading, updating = false, updatin
                 {row.confidenceLabel ? <div className="mt-0.5 text-[11px] text-white/36">{row.confidenceLabel}</div> : null}
               </td>
               <td className="px-3 py-3">
-                <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${classificationStatusClass(classificationBucket(row))}`}>
-                  {row.statusLabel}
+                <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${classificationStatusClass(status.bucket)}`}>
+                  {status.label}
                 </span>
                 {row.substantiationStatus ? <div className="mt-1 text-[11px] text-white/35">{row.substantiationStatus}</div> : null}
               </td>
               {onConfirmTreatment ? <td className="px-3 py-3">{canConfirmSimpleTaxTreatment(row) ? <button type="button" onClick={() => onConfirmTreatment(row)} className="whitespace-nowrap text-emerald-200 underline">Confirm tax treatment</button> : <span className="text-white/40" title="This action only confirms pending Supplies or Software treatments.">—</span>}</td> : null}
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>

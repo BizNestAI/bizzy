@@ -29,3 +29,19 @@ export function filterTaxTransactionTabs(rows = [], tab = 'all', exactUpdatingId
   const updatingIds = new Set(exactUpdatingIds.map(String));
   return rows.filter(row => rowTab(row, updatingIds) === tab);
 }
+
+const STATUS_PRESENTATION = Object.freeze({
+  auto_classified: { label: 'Estimated', bucket: 'auto_classified' },
+  reviewed: { label: 'Reviewed', bucket: 'user_confirmed' },
+  needs_answer: { label: 'Needs input', bucket: 'needs_review' },
+  follow_up: { label: 'Needs follow-up', bucket: 'needs_tax_review' },
+  outside_deductions: { label: 'Outside deductions', bucket: 'outside_deductions' },
+  excluded: { label: 'Excluded', bucket: 'excluded' },
+  updating: { label: 'Updating', bucket: 'unclassified' },
+});
+
+// Presentation follows the same partition as the filters, without changing
+// persisted status or granting reviewed authority to an automatic estimate.
+export function taxTransactionStatusPresentation(row, exactUpdatingIds = []) {
+  return STATUS_PRESENTATION[rowTab(row, new Set(exactUpdatingIds.map(String)))];
+}
