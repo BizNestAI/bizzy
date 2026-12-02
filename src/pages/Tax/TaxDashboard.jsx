@@ -1,5 +1,5 @@
 import ModuleDataStatus from '../../components/UI/ModuleDataStatus.jsx';
-import { CATEGORY_RESOLUTION_OPTIONS, TEMPORARY_TAX_CATEGORIES, categoryTreatmentForAnswer } from "../../services/tax/taxCategoryResolution.js";
+import { CATEGORY_RESOLUTION_OPTIONS, CATEGORY_RESOLUTION_POLICIES, TEMPORARY_TAX_CATEGORIES, categoryTreatmentForAnswer } from "../../services/tax/taxCategoryResolution.js";
 import { formatTaxCurrency as formatCurrencyLocal } from "../../components/Tax/taxCurrency.js";
 import BusinessMileagePanel from "../../components/Tax/BusinessMileagePanel.jsx";
 import VehicleTreatmentEditor from "../../components/Tax/VehicleTreatmentEditor.jsx";
@@ -3081,7 +3081,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               label="Tax category"
               ariaLabel="Resolution tax category"
               value={resolutionTaxCategory}
-              onChange={setResolutionTaxCategory}
+              onChange={value => { setResolutionTaxCategory(value); setBusinessPurposeConfirmed(false); setBusinessUseAnswer(""); }}
               options={[{ value: "", label: "Choose a tax category" }, ...CATEGORY_RESOLUTION_OPTIONS]}
               menuZIndex={30000}
             />
@@ -3090,7 +3090,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               <label className="flex gap-2 text-xs"><input type="checkbox" checked={currentYearConfirmed} onChange={event=>setCurrentYearConfirmed(event.target.checked)} />This payment covers use during {taxYear}.</label>
               {rentUse && !["business_premises","equipment_rental"].includes(rentUse) ? <p role="status" className="text-xs text-amber-100">Keep this expense in Needs Input. Review vehicle treatment, home-office eligibility or payment timing in All transactions before confirming.</p> : null}
             </> : null}
-            <label className="flex gap-2 text-xs"><input type="checkbox" checked={businessPurposeConfirmed} onChange={event=>{setBusinessPurposeConfirmed(event.target.checked);setBusinessUseAnswer(event.target.checked ? "all_business" : "");}} />{simpleCategoryQuestion ? "I confirm this category applies to these expenses." : "I reviewed the purpose of these expenses and the selected category."}</label>
+            <label className="flex gap-2 text-xs"><input type="checkbox" checked={businessPurposeConfirmed} onChange={event=>{setBusinessPurposeConfirmed(event.target.checked);setBusinessUseAnswer(event.target.checked ? "all_business" : "");}} />{CATEGORY_RESOLUTION_POLICIES[resolutionTaxCategory]?.confirmation || "I confirm this category applies to these expenses."}</label>
             {simpleCategoryQuestion ? <div className="rounded-xl bg-white/[0.04] px-3 py-3 text-sm" aria-live="polite">
               <p className="text-white/60">Estimated deductible amount</p>
               <p className="mt-1 font-semibold">{selectedCategoryEstimate ? `${formatCurrencyLocal(selectedCategoryEstimate.amount)} (${selectedCategoryEstimate.percent}%)` : "Choose a category to see the amount."}</p>

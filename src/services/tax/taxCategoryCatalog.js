@@ -1,6 +1,8 @@
 // /src/services/tax/taxCategoryCatalog.js
 
-const CATALOG = Object.freeze({
+import { CATEGORY_RESOLUTION_POLICIES, CONDITIONAL_TAX_CATEGORY_POLICIES } from './taxCategoryResolution.js';
+
+const CATALOG_BASE = Object.freeze({
   advertising: entry("Advertising", 10, true),
   bank_fees: entry("Bank Fees", 20, true),
   contract_labor: entry("Contract Labor", 30, true),
@@ -38,6 +40,16 @@ const CATALOG = Object.freeze({
   tax_review_holding: entry("Needs Tax Review", 940, false, { defaultTone: "review", reviewSensitive: true, nonReportable: true }),
   unclassified: entry("Needs Review", 950, false, { defaultTone: "review", reviewSensitive: true }),
   excluded: entry("Excluded", 990, false),
+});
+
+const CATALOG = Object.freeze({
+  ...CATALOG_BASE,
+  ...Object.fromEntries(Object.values(CATEGORY_RESOLUTION_POLICIES).map((policy, index) => [policy.value,
+    Object.freeze({ ...(CATALOG_BASE[policy.value] || entry(policy.label, 180 + index, policy.deductiblePercent > 0, { reviewSensitive: true })), ...policy }),
+  ])),
+  ...Object.fromEntries(Object.entries(CONDITIONAL_TAX_CATEGORY_POLICIES).map(([key, policy], index) => [key,
+    Object.freeze({ ...entry(titleize(key), 250 + index, !['inventory_purchases', 'fixed_asset_capitalizable'].includes(key), { reviewSensitive: true }), ...policy }),
+  ])),
 });
 
 export function getTaxCategoryCatalog() {

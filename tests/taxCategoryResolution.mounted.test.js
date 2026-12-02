@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { CATEGORY_RESOLUTION_OPTIONS } from '../src/services/tax/taxCategoryResolution.js';
 import { installDom, elements, button } from './fixtures/taxMountedDom.js';
 
 test('category question renders exact groups, requires confirmation, and keeps uncertain rent pending', async () => {
@@ -29,7 +30,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
     const el = elements(document.body, n => n.getAttribute('aria-label') === label)[0]; assert.ok(el, label);
     if (el.getAttribute('role') === 'combobox') {
       await act(async () => el.click());
-      const optionLabel = { interest_expense: 'Interest Expense', entertainment: 'Entertainment (not deductible)' }[value] || value;
+      const optionLabel = CATEGORY_RESOLUTION_OPTIONS.find(option => option.value === value)?.label || value;
       const option = elements(document.body, n => n.getAttribute('role') === 'option' && n.textContent === optionLabel)[0];
       assert.ok(option, value); await act(async () => option.click());
     } else await act(async () => handler(el).onChange({ target: { value } }));
@@ -49,7 +50,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
     const listbox = elements(document.body, n => n.getAttribute('role') === 'listbox')[0];
     assert.ok(listbox.getAttribute('class').includes('bg-[#080b0f]'));
     assert.equal(listbox.style.zIndex, '30000');
-    assert.equal(elements(listbox, n => n.getAttribute('role') === 'option').length, 14);
+    assert.equal(elements(listbox, n => n.getAttribute('role') === 'option').length, CATEGORY_RESOLUTION_OPTIONS.length + 1);
     await act(async () => handler(select).onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} }));
     const save = () => button(document.body, 'Save tax category') || button(document.body, 'Save classification');
     assert.equal(save().hasAttribute('disabled'), true);
@@ -69,6 +70,14 @@ test('category question renders exact groups, requires confirmation, and keeps u
     assert.equal(save().hasAttribute('disabled'), true);
     await change('Resolution tax category', 'entertainment');
     assert.match(document.body.textContent, /\$0 \(0%\)/);
+    await change('Resolution tax category', 'small_tools');
+    assert.match(document.body.textContent, /\$200 or less per item/);
+    let tradeCheckbox = elements(document.body, n => n.tagName === 'INPUT' && handler(n)?.type === 'checkbox')[0];
+    await act(async () => handler(tradeCheckbox).onChange({ target: { checked: true } }));
+    assert.equal(save().hasAttribute('disabled'), false);
+    await change('Resolution tax category', 'job_materials');
+    assert.match(document.body.textContent, /not still in stock/);
+    assert.equal(save().hasAttribute('disabled'), true, 'different treatment needs a fresh confirmation');
     await change('Resolution tax category', 'interest_expense');
     assert.match(document.body.textContent, /\(100%\)/);
     const genericCheckbox = elements(document.body, n => n.tagName === 'INPUT' && handler(n)?.type === 'checkbox')[0];

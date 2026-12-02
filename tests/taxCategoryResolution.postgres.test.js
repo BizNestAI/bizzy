@@ -11,6 +11,7 @@ const lit=v=>v==null?'null':typeof v==='number'?String(v):`'${(typeof v==='objec
 test('category questions recategorize atomically with immutable history, projection reconciliation, stale scope and retry protections',{skip:!container},async()=>{
  const db=vehicleDatabase();try{
   const migration=readFileSync('supabase/migrations/20261105120000_tax_category_resolution.sql','utf8');db.check(db.sql(migration));db.check(db.sql(migration));
+  const catalogMigration=readFileSync('supabase/migrations/20261202090000_tax_trades_category_catalog.sql','utf8');db.check(db.sql(catalogMigration));db.check(db.sql(catalogMigration));
   db.check(db.sql(`update public.transaction_tax_classifications set tax_category='unclassified',source_qbo_account_id='unknown',source_qbo_account_name='Entertainment',tax_treatment='{"type":"unclassified"}',deductibility_status='needs_review',deductible_percent=0,metadata='{}' where transaction_id in(select id from public.bank_transactions order by id limit 4);`));
   const query=(sql)=>{const r=db.sql(sql,'service_role');if(r.status)return {error:{code:(r.stderr.match(/ERROR:\s+([A-Z0-9]+)/)||[])[1],message:r.stderr}};return {data:r.stdout.trim()?JSON.parse(r.stdout.trim()):null,error:null};};
   const supabase={rpc(name,args){return query(`select to_jsonb(public.${name}(${Object.entries(args).map(([key,value])=>`${key} => ${lit(value)}`).join(',')}));`);},from(table){const filters=[];const chain={select(){return this;},eq(k,v){filters.push(`${k}=${lit(v)}`);return this;},in(k,v){filters.push(`${k} in (${v.map(lit).join(',')})`);return this;},gte(k,v){filters.push(`${k}>=${lit(v)}`);return this;},lte(k,v){filters.push(`${k}<=${lit(v)}`);return this;},limit(){return this;},abortSignal(){return this;},insert(row){return query(`insert into public.${table}(${Object.keys(row).join(',')}) values(${Object.values(row).map(lit).join(',')});`);},order(){return this;},range(){return this;},then(resolve){return Promise.resolve(query(`select coalesce(jsonb_agg(t),'[]'::jsonb) from public.${table} t ${filters.length?'where '+filters.join(' and '):''};`)).then(resolve);},maybeSingle(){return query(`select to_jsonb(t) from public.${table} t where ${filters.join(' and ')} limit 1;`);}};return chain;}};
@@ -25,12 +26,12 @@ test('category questions recategorize atomically with immutable history, project
   assert.equal(preview.actionableCount,4);assert.equal(preview.transactions.length,4);assert.equal(preview.matrixReconciliation.categoryKey,'unresolved');
   const previewId=preview.previewId;
 
-  const changes={taxCategory:'supplies',deductibilityStatus:'fully_deductible',deductiblePercent:100,taxTreatment:'category_business_purchase_confirmed'};
+  const changes={taxCategory:'job_materials',deductibilityStatus:'fully_deductible',deductiblePercent:100,taxTreatment:'category_business_purchase_confirmed'};
   const scope={taxCategory:'unclassified',qboAccountId:'unknown',decisionType:'category_confirmation',semanticFingerprint:identity.semanticFingerprint};
   const reason='Explicit test category confirmation';const fingerprint=buildGroupedDeductionDecisionFingerprint({businessId:B,taxYear:2026,...scope,transactionIds:ids,expectedPopulationTransactionIds:ids,personalExceptionIds:[],changes,reason});
   const input={scope,reason,scopeFingerprint:fingerprint,changes,targetTransactionIds:ids,expectedPopulationTransactionIds:ids,personalExceptionIds:[],previewId,idempotencyKey:'category-resolution-test-0001',confirmationFingerprint:'answer-supplies'};
   const before=query('select count(*) from public.tax_deduction_rules;').data;
-  const answer={previewId,idempotencyKey:input.idempotencyKey,answer:'category_confirmation',taxCategory:'supplies',businessPurposeConfirmed:true};
+  const answer={previewId,idempotencyKey:input.idempotencyKey,answer:'category_confirmation',taxCategory:'job_materials',businessPurposeConfirmed:true};
   const submit=(extra={})=>confirmGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,actor:{userId:U,source:'user',role:'user'},input:answer,...extra});
   await assert.rejects(submit({actor:{userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',source:'user',role:'user'}}),e=>e.code==='business_access_denied');
   await assert.rejects(submit({businessId:'22222222-2222-4222-8222-222222222222'}),e=>e.code==='business_access_denied');
@@ -55,10 +56,10 @@ test('category questions recategorize atomically with immutable history, project
   assert.equal(published.payload.questionGroups.some(g=>g.id===identity.id),false);
   const committed=query(`select projection_data from public.tax_workspace_projections where id=${lit(published.projectionId)};`).data;
   assert.deepEqual(committed.identityEvidence.evaluated,payload.identityEvidence.evaluated);
-  assert.equal(committed.matrix.find(r=>r.categoryKey==='supplies').months['2026-06'].reviewedTransactionCount,4);
+  assert.equal(committed.matrix.find(r=>r.categoryKey==='job_materials').months['2026-06'].reviewedTransactionCount,4);
 
   const makeProjection=source=>{const lifecycle=buildTaxDeductionsLifecycleProjection({rows:source.map(r=>mapDeductionTransactionRow({...r,taxScopeDisposition:'expense_cogs_in_matrix'})),businessId:B,taxYear:2026});return workspace.buildPayload({overview:{},lifecycle,businessId:B,taxYear:2026,sourceFingerprint:'test',generatedAt:'2026-11-03'});};
-  const pending=makeProjection(rows),resolved=makeProjection(after);assert.equal(pending.questionGroupCount,1);assert.equal(resolved.questionGroupCount,0);assert.equal(resolved.matrix[0].categoryKey,'supplies');assert.equal(resolved.matrix[0].months['2026-06'].reviewedTransactionCount,4);workspace.validatePayload(resolved);
+  const pending=makeProjection(rows),resolved=makeProjection(after);assert.equal(pending.questionGroupCount,1);assert.equal(resolved.questionGroupCount,0);assert.equal(resolved.matrix[0].categoryKey,'job_materials');assert.equal(resolved.matrix[0].months['2026-06'].reviewedTransactionCount,4);workspace.validatePayload(resolved);
   assert.notEqual(db.sql(`update public.transaction_tax_classifications set tax_category='unresolved' where transaction_id=${lit(ids[0])};`).status,0);
   assert.notEqual(db.sql(`select public.apply_grouped_tax_category_decision_from_preview(null,null,null,null,null,null,null,null,null,null,null,null,null,null);`,'authenticated').status,0);
  }finally{db.cleanup();}
