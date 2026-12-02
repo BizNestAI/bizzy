@@ -51,3 +51,12 @@ test('verified internal staff roles map to tax authority without impersonating t
   assert.equal(actor.userId,staff);assert.equal(actor.role,role);assert.equal(actor.source,source);assert.equal(actor.businessId,businessId);
  }
 });
+
+for (const path of ['/classifications/:transactionId/admin-confirm-preview', '/classifications/:transactionId/admin-confirm']) test(`${path} enforces capability and fixed business before reading a treatment`, async () => {
+ const handler=router.stack.find(layer=>layer.route?.path===path).route.stack[0].handle;
+ for(const [tenant,body] of [[context([]),{}],[context(),{businessId:'22222222-2222-4222-8222-222222222222'}]]) {
+  let reads=0; const res=response();
+  await handler({tenantContext:tenant,body,query:{year:2026},params:{transactionId:'transaction'},headers:{},app:{locals:{supabase:{from(){reads++;throw Error('Unexpected read');}}}}},res);
+  assert.equal(res.statusCode,403); assert.equal(reads,0);
+ }
+});

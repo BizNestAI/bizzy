@@ -186,6 +186,7 @@ export function taxActionOwnerForRow(row = {}) {
     return TAX_ACTION_OWNERS.NONE;
   }
   if (requiresCustomerTaxDecision(row)) return TAX_ACTION_OWNERS.CUSTOMER_FACT_REQUIRED;
+  if (isSupportedStandardRuleEstimate(row)) return TAX_ACTION_OWNERS.NONE;
 
   const warnings = new Set((row.warnings || row.raw?.warnings || []).map((value) => String(value || "").toLowerCase()));
   const qboAccountId = firstValue(row.qboAccountId, row.qbo_account_id, row.raw?.qboAccountId, row.raw?.source_qbo_account_id);

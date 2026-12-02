@@ -4,6 +4,8 @@ import { Router } from "express";
 import { supabase as defaultSupabase } from "../../services/supabaseAdmin.js";
 import {
   applyClassificationOverride,
+  previewAdminTaxTreatment,
+  confirmAdminTaxTreatment,
   bulkApplyClassificationOverrides,
   confirmClassification,
   excludeTransactionFromTax,
@@ -281,6 +283,25 @@ router.get("/classifications/:transactionId/history", async (req, res) => {
 });
 
 router.patch("/classifications/:transactionId", async (req, res) => handleOverride(req, res));
+router.get("/classifications/:transactionId/admin-confirm-preview", async (req, res) => {
+  setTaxNoStore(res);
+  try {
+    const actor = actorFromRequest(req);
+    assertTaxMutationAllowed(req);
+    const ctx = await routeContext(req, { requireServerBusinessContext: true });
+    return sendTaxSuccess(res, await previewAdminTaxTreatment({ ...ctx, transactionId: req.params.transactionId, actor }));
+  } catch (err) { return sendTaxError(res, err, "tax_treatment_preview_failed"); }
+});
+router.post("/classifications/:transactionId/admin-confirm", async (req, res) => {
+  setTaxNoStore(res);
+  try {
+    assertTaxMutationAllowed(req);
+    const ctx = await routeContext(req, { requireServerBusinessContext: true });
+    const result = await confirmAdminTaxTreatment({ ...ctx, transactionId: req.params.transactionId,
+      actor: actorFromRequest(req), expectedUpdatedAt: req.body?.expectedUpdatedAt, reason: req.body?.reason });
+    return sendTaxSuccess(res, result);
+  } catch (err) { return sendTaxError(res, err, "tax_treatment_confirmation_failed"); }
+});
 router.post("/classifications/:transactionId/confirm", async (req, res) => {
   setTaxNoStore(res);
   try {

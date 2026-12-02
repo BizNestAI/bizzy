@@ -144,6 +144,7 @@ export function mapDeductionTransactionRow(row = {}) {
     status: isTaxReviewHolding ? "needs_tax_review" : isUnresolvedFallback ? "unclassified" : authorityStatus || "unclassified",
     statusLabel: isTaxReviewHolding ? "Needs tax review" : isUnresolvedFallback ? "Needs classification" : authorityStatus ? STATUS_LABELS[authorityStatus] || labelize(authorityStatus) : "Unclassified",
     requiresReview: hasClassificationAuthority && (row.requiresReview === true || row.requires_review === true),
+    taxScopeDisposition: row.taxScopeDisposition ?? row.tax_scope_disposition ?? null,
     businessId: row.businessId || row.business_id || null,
     taxYear: row.taxYear || row.tax_year || null,
     vehicleElectionEvidence: row.vehicleElectionEvidence || null,

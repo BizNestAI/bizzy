@@ -1,4 +1,6 @@
 import { countTaxTransactionTabs, filterTaxTransactionTabs } from "../../services/tax/taxTransactionTabs.js";
+import AdminTaxTreatmentConfirmation from "../../components/Tax/AdminTaxTreatmentConfirmation.jsx";
+import { canConfirmSimpleTaxTreatment } from "../../services/tax/taxSimpleTreatmentConfirmation.js";
 import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
 import ModuleDataStatus from '../../components/UI/ModuleDataStatus.jsx';
 import { CATEGORY_RESOLUTION_OPTIONS, CATEGORY_RESOLUTION_POLICIES, TEMPORARY_TAX_CATEGORIES, categoryTreatmentForAnswer } from "../../services/tax/taxCategoryResolution.js";
@@ -572,6 +574,9 @@ function resolveOverviewStatus(model, isDemo) {
 }
 
 export function TaxDashboardDeductions({ businessId, year, readOnly = false, questionReadOnly = readOnly, contextPending = false }) {
+  const adminView = useAdminView();
+  const [adminConfirmation, setAdminConfirmation] = useState(null);
+  const canAdminConfirm = adminView.active && adminView.businessId === businessId && hasAdminBookkeepingWriteCapability(adminView) && !questionReadOnly;
   const [selectedCell, setSelectedCell] = useState(null);
   const [matrixDrilldown, setMatrixDrilldown] = useState({ loading: false, error: null });
   const matrixCellCacheRef = useRef(new Map());
@@ -1141,10 +1146,14 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
             </p>
           ) : null}
           {questionsError && deductions.allTransactions ? <div role="alert" className="px-3 py-3 text-sm text-amber-100">Some transactions could not be loaded. <button type="button" className="underline" disabled={deductions.allTransactionsLoading} onClick={() => deductions.retryQuestions()}>Retry loading transactions</button></div> : deductions.allTransactionsLoading && deductions.allTransactions ? <p role="status" className="px-3 py-2 text-sm text-white/60">Loading remaining transactions…</p> : null}
-          <ClassificationWorkspaceTable rows={filteredWorkspaceRows} loading={!deductions.allTransactions} updating={classificationTab === "updating"} updatingItemByTransaction={updatingItemByTransaction} />
+          <ClassificationWorkspaceTable rows={filteredWorkspaceRows} loading={!deductions.allTransactions} updating={classificationTab === "updating"} updatingItemByTransaction={updatingItemByTransaction}
+            onConfirmTreatment={canAdminConfirm && ["follow_up", "auto_classified"].includes(classificationTab) ? (row) => setAdminConfirmation({ transactionId: row.id, businessId, year }) : null} />
         </div>
       )}
 
+      {canAdminConfirm && adminConfirmation?.businessId === businessId && adminConfirmation?.year === year ? <AdminTaxTreatmentConfirmation
+        key={`${businessId}:${year}:${adminConfirmation.transactionId}`} transactionId={adminConfirmation.transactionId} taxYear={year}
+        onClose={() => setAdminConfirmation(null)} onSaved={async () => { await deductions.refreshWorkspaceSnapshot(); await deductions.retryQuestions(); }} /> : null}
       {readOnly ? <TaxLifecycleConservationSummary projection={lifecycleProjection} legacy={legacyCoverageReconciliation} /> : null}
 
       <AnimatePresence>
@@ -3376,7 +3385,7 @@ function ClassificationProgressSummary({ summary, onViewTransactions }) {
   );
 }
 
-function ClassificationWorkspaceTable({ rows, loading, updating = false, updatingItemByTransaction = new Map(), emptyMessage = "No transactions match this classification view." }) {
+function ClassificationWorkspaceTable({ rows, loading, updating = false, updatingItemByTransaction = new Map(), emptyMessage = "No transactions match this classification view.", onConfirmTreatment = null }) {
   if (loading && !rows.length) {
     return (
       <div
@@ -3411,6 +3420,7 @@ function ClassificationWorkspaceTable({ rows, loading, updating = false, updatin
             <th className="px-3 py-3 text-left font-semibold">Deductibility</th>
             <th className="px-3 py-3 text-left font-semibold">Source</th>
             <th className="px-3 py-3 text-left font-semibold">Status</th>
+            {onConfirmTreatment ? <th className="px-3 py-3 text-left font-semibold">Admin action</th> : null}
             {updating ? <th className="px-3 py-3 text-left font-semibold">Last checked</th> : null}
             {updating ? <th className="px-3 py-3 text-left font-semibold">Next step</th> : null}
           </tr>
@@ -3447,6 +3457,7 @@ function ClassificationWorkspaceTable({ rows, loading, updating = false, updatin
                 </span>
                 {row.substantiationStatus ? <div className="mt-1 text-[11px] text-white/35">{row.substantiationStatus}</div> : null}
               </td>
+              {onConfirmTreatment ? <td className="px-3 py-3">{canConfirmSimpleTaxTreatment(row) ? <button type="button" onClick={() => onConfirmTreatment(row)} className="whitespace-nowrap text-emerald-200 underline">Confirm tax treatment</button> : <span className="text-white/40" title="This action only confirms pending Supplies or Software treatments.">—</span>}</td> : null}
             </tr>
           ))}
         </tbody>

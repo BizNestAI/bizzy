@@ -1,4 +1,7 @@
 import { assertFinalTaxCategory } from "./taxCategoryResolution.js";
+import { createHash, randomUUID } from "node:crypto";
+import { canConfirmSimpleTaxTreatment } from "./taxSimpleTreatmentConfirmation.js";
+import { hasAdminBookkeepingWriteCapability } from "../adminBookkeepingAccess.js";
 import { isVehicleExpenseRow, VEHICLE_WORKFLOW_AUTHORITY } from "./taxVehicleAuthority.js";
 // /src/services/tax/taxClassificationOverride.service.js
 import {
@@ -19,6 +22,60 @@ import { createOrUpdateReviewTaskForClassification, resolveReviewTaskForClassifi
 
 const OVERRIDE_VERSION = "tax-classification-override-v1";
 const BUSINESS_RULE_VERSION = "business-rule-v1";
+
+function assertAdminConfirmationActor(actor, businessId) {
+  if (actor?.tenantMode !== "admin_view" || actor.businessId !== businessId || !actor.userId
+    || !["admin", "operator", "cpa"].includes(actor.role) || !hasAdminBookkeepingWriteCapability(actor)) {
+    throw forbiddenBusinessError("Confirm Tax Treatment requires Admin Bookkeeping Access.");
+  }
+}
+
+export async function previewAdminTaxTreatment({ supabase, businessId, taxYear, transactionId, actor } = {}) {
+  assertAdminConfirmationActor(actor, businessId);
+  const current = await requireClassification({ supabase, businessId, taxYear, transactionId });
+  if (!canConfirmSimpleTaxTreatment(current) || !current.updated_at) {
+    throw conflictError("tax_treatment_confirmation_not_eligible", "This treatment needs its dedicated review workflow. Reload the transactions.");
+  }
+  return { transactionId, expectedUpdatedAt: current.updated_at, taxCategory: current.tax_category,
+    deductiblePercent: Number(current.deductible_percent), deductibleAmount: Number(current.deductible_amount),
+    bookAmount: Math.abs(Number(current.book_amount)), ruleCode: current.rule_code };
+}
+
+export async function confirmAdminTaxTreatment({ supabase, businessId, taxYear, transactionId, actor, expectedUpdatedAt, reason } = {}) {
+  const preview = await previewAdminTaxTreatment({ supabase, businessId, taxYear, transactionId, actor });
+  if (!expectedUpdatedAt || preview.expectedUpdatedAt !== expectedUpdatedAt) {
+    throw conflictError("tax_treatment_preview_stale", "This treatment changed. Reload its preview before confirming.");
+  }
+  if (typeof reason !== "string" || reason.trim().length < 8 || reason.trim().length > 1000) {
+    throw validationError("confirmation_reason_required", "Enter an audit reason of 8–1000 characters.");
+  }
+  const current = await requireClassification({ supabase, businessId, taxYear, transactionId });
+  assertNoStaleWrite(current, expectedUpdatedAt);
+  if (!canConfirmSimpleTaxTreatment(current)) throw conflictError("tax_treatment_preview_stale", "Reload the current treatment before confirming.");
+  const scope = { scope_type: "exact_transactions", decision_mode: "tax_mapping",
+    qbo_account_id: String(current.source_qbo_account_id || current.metadata?.source_qbo_account_id), reason: reason.trim() };
+  const item = { transaction_id: transactionId, classification_id: current.id, expected_updated_at: expectedUpdatedAt,
+    tax_category: current.tax_category, deductibility_status: current.deductibility_status, deductible_percent: 100,
+    deductible_amount: current.deductible_amount, nondeductible_amount: current.nondeductible_amount,
+    capitalizable_amount: current.capitalizable_amount, tax_treatment: current.tax_treatment,
+    classification_status: "bizzi_operator_confirmed", source: "bizzi_operator",
+    metadata: { operator_reason: reason.trim(), confirmation_workflow: "admin_current_tax_treatment", selected_rule_code: current.rule_code } };
+  const fingerprint = createHash("sha256").update(JSON.stringify({ businessId, taxYear, scope, item })).digest("hex");
+  // Reuse the audited operator RPC, which locks and compares the exact row version.
+  // The older generic override RPC does not support operator-confirmed authority.
+  const { data, error } = await supabase.rpc("apply_bizzi_operator_tax_decision", {
+    p_business_id: businessId, p_tax_year: taxYear, p_actor_user_id: actor.userId,
+    p_actor_authority: "bizzi_operator", p_request_id: randomUUID(), p_idempotency_key: randomUUID(),
+    p_scope: scope, p_scope_fingerprint: fingerprint, p_payload_fingerprint: fingerprint,
+    p_expected_population_transaction_ids: [transactionId], p_items: [item], p_rule: {},
+  });
+  if (error) {
+    if (error.code === "40001") throw conflictError("tax_treatment_preview_stale", "This treatment changed. Reload its preview before confirming.");
+    throw mapOverrideRpcError(error, { transactionId, taxYear });
+  }
+  emitTaxDataChanged({ businessId, taxYear, changeType: TAX_CHANGE_TYPES.CLASSIFICATION_OVERRIDDEN, entityId: transactionId, userId: actor.userId });
+  return data;
+}
 export const TAX_REVIEW_HOLDING_CATEGORY = "tax_review_holding";
 export const TAX_REVIEW_HOLDING_ACTION = "moved_to_tax_review";
 
