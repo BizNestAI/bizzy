@@ -194,6 +194,12 @@ function restoreSparseProjectionMembers({ payload, baselinePayload, mappedRows, 
   result.matrixIncludedCount = resultEvidence.matrixIncluded.length;
   result.outsideDeductionsCount = resultEvidence.outsideDeductions.length;
   result.treatmentCounts = Object.fromEntries(Object.entries(resultEvidence.treatments).map(([key, ids]) => [key, ids.length]));
+  // Retained rows without live classifications need mapping follow-up. Do not
+  // reinstate actionable customer questions from historical aggregate evidence.
+  if (missingMatrix.size) result.actionOwnerCounts = {
+    ...(result.actionOwnerCounts || {}),
+    bizzi_tax_mapping_required: Number(result.actionOwnerCounts?.bizzi_tax_mapping_required || 0) + missingMatrix.size,
+  };
   result.postedTransactionDeductionAmount = round(result.matrix.reduce((sum, row) => sum + Object.values(row.months).reduce((monthSum, value) => monthSum + Number(value.deductibleAmount || 0), 0), 0));
   result.estimatedDeductibleAmount = round(result.postedTransactionDeductionAmount
     + Number(result.vehicleMileageDeductionAmount || 0)

@@ -1,3 +1,4 @@
+import { countTaxTransactionTabs, filterTaxTransactionTabs } from "../../services/tax/taxTransactionTabs.js";
 import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
 import ModuleDataStatus from '../../components/UI/ModuleDataStatus.jsx';
 import { CATEGORY_RESOLUTION_OPTIONS, CATEGORY_RESOLUTION_POLICIES, TEMPORARY_TAX_CATEGORIES, categoryTreatmentForAnswer } from "../../services/tax/taxCategoryResolution.js";
@@ -611,8 +612,8 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
     [businessId, workspaceRows, year]
   );
   const customerWorkflow = useMemo(
-    () => buildCustomerDeductionsWorkflow(workspaceRows, lifecycleProjection, deductions.workspaceProjection),
-    [deductions.workspaceProjection, lifecycleProjection, workspaceRows]
+    () => buildCustomerDeductionsWorkflow(workspaceRows, lifecycleProjection, deductions.workspaceProjection, focusedUpdatingIds.length ? focusedUpdatingIds : (classificationSummary.jobStatus?.exactTransactionIds || [])),
+    [deductions.workspaceProjection, lifecycleProjection, workspaceRows, focusedUpdatingIds, classificationSummary.jobStatus?.exactTransactionIds]
   );
   const projectedQuestionGroups = useMemo(
     () => deductions.workspaceProjection?.questionGroups || [],
@@ -1010,9 +1011,9 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
             <span className="text-sm font-semibold tabular-nums text-white/85">{coverage.denominator ?? "—"}</span>
             <span className="ml-2 text-[10px] uppercase tracking-[0.12em] text-white/38">Included</span>
           </div>
-          <div className="border-t border-white/[0.055] px-5 py-3 min-[390px]:border-l min-[390px]:border-t-0 min-[390px]:px-4 sm:px-6" aria-label={`${Number.isFinite(outsideDeductionsCount) ? outsideDeductionsCount : "Unknown"} excluded; outside deductions`}>
+          <div className="border-t border-white/[0.055] px-5 py-3 min-[390px]:border-l min-[390px]:border-t-0 min-[390px]:px-4 sm:px-6" aria-label={`${Number.isFinite(outsideDeductionsCount) ? outsideDeductionsCount : "Unknown"} outside deductions`}>
             <span className="text-sm font-semibold tabular-nums text-white/85">{Number.isFinite(outsideDeductionsCount) ? outsideDeductionsCount : "—"}</span>
-            <span className="ml-2 text-[10px] uppercase tracking-[0.12em] text-white/38">Excluded</span>
+            <span className="ml-2 text-[10px] uppercase tracking-[0.12em] text-white/38">Outside deductions</span>
           </div>
         </div>
         <ClassificationProgressSummary summary={classificationSummary} onViewTransactions={(transactionIds) => {
@@ -1121,7 +1122,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
                 <FilterTabButton
                   key={tab.value}
                   tab={tab}
-                  count={customerWorkflow.filterCounts?.[tab.value] ?? null}
+                  count={customerWorkflow.filterCountsComplete ? customerWorkflow.filterCounts?.[tab.value] ?? 0 : null}
                   selected={classificationTab === tab.value}
                   onClick={() => {
                     setFocusedUpdatingIds([]);
@@ -1279,7 +1280,7 @@ const CLASSIFICATION_TABS = [
   { value: "needs_answer", label: "Needs your answer" },
   { value: "follow_up", label: "Needs follow-up" },
   { value: "outside_deductions", label: "Outside deductions" },
-  { value: "excluded", label: "Excluded" },
+  { value: "excluded", label: "Explicitly excluded" },
   { value: "updating", label: "Updating" },
 ];
 
@@ -3700,7 +3701,7 @@ function hasStandardRuleTaxTreatment(row = {}) {
   return classificationBucket(row) === "auto_classified" || isStandardRuleProposal(row);
 }
 
-function buildCustomerDeductionsWorkflow(rows = [], projection = null, workspaceProjection = null) {
+function buildCustomerDeductionsWorkflow(rows = [], projection = null, workspaceProjection = null, exactUpdatingIds = []) {
   const lifecycle = projection || buildTaxDeductionsLifecycleProjection({ rows });
   const counts = lifecycle.counts || {};
   const outcome = (name) => Number(counts[name] || 0);
@@ -3712,11 +3713,8 @@ function buildCustomerDeductionsWorkflow(rows = [], projection = null, workspace
   const technicalUpdateCount = outcome(TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.TECHNICAL_UPDATE_PENDING) + outcome(TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.TAX_REVIEW_REQUIRED) + outcome(TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.AMBIGUOUS);
   const ownerCounts = Object.values(TAX_ACTION_OWNERS).reduce((acc, owner) => ({ ...acc, [owner]: 0 }), {});
   for (const entry of lifecycle.entries || []) ownerCounts[entry.actionOwner] = Number(ownerCounts[entry.actionOwner] || 0) + 1;
-  const followUpCount = ownerCounts.bookkeeping_review_required + ownerCounts.bizzi_tax_mapping_required + ownerCounts.professional_review_required + ownerCounts.terminal_system_failure;
-  const persistedTreatmentCounts = workspaceProjection?.projectionVersion === "tax-workspace-v2" ? workspaceProjection.treatmentCounts || {} : null;
-  const persistedOwnerCounts = workspaceProjection?.projectionVersion === "tax-workspace-v2" ? workspaceProjection.actionOwnerCounts || {} : null;
-  const persistedOwner = (name) => Number(persistedOwnerCounts?.[name] || 0);
-  const persistedFollowUpCount = persistedOwner("bookkeeping_review_required") + persistedOwner("bizzi_tax_mapping_required") + persistedOwner("professional_review_required") + persistedOwner("terminal_system_failure");
+  const tabCounts = countTaxTransactionTabs(rows, exactUpdatingIds);
+  const followUpCount = tabCounts.follow_up;
   return {
     lifecycle,
     reviewedCount,
@@ -3730,14 +3728,8 @@ function buildCustomerDeductionsWorkflow(rows = [], projection = null, workspace
     technicalCount: bookkeepingEvidenceCount + technicalUpdateCount,
     followUpCount,
     ownerCounts,
-    filterCounts: {
-      auto_classified: persistedTreatmentCounts ? Number(persistedTreatmentCounts.estimated || 0) : standardRuleAppliedCount + standardRuleEstimatedNoActionCount,
-      reviewed: persistedTreatmentCounts ? Number(persistedTreatmentCounts.reviewed || 0) : reviewedCount,
-      needs_answer: persistedOwnerCounts ? persistedOwner("customer_fact_required") : ownerCounts.customer_fact_required,
-      follow_up: persistedOwnerCounts ? persistedFollowUpCount : followUpCount,
-      outside_deductions: workspaceProjection?.projectionVersion === "tax-workspace-v2" ? Number(workspaceProjection.outsideDeductionsCount || 0) : outcome(TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.OUTSIDE_DEDUCTIONS),
-      updating: persistedOwnerCounts ? persistedOwner("system_processing") + persistedOwner("system_retry") : ownerCounts.system_processing + ownerCounts.system_retry,
-    },
+    filterCounts: tabCounts,
+    filterCountsComplete: !workspaceProjection || rows.length === Number(workspaceProjection.evaluatedTransactionCount),
     outsideDeductionsCount: outcome(TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.OUTSIDE_DEDUCTIONS),
   };
 }
@@ -3768,20 +3760,7 @@ function normalizeClassificationWorkspaceRow(row) {
 }
 
 function filterClassificationWorkspaceRows(rows, tab, exactUpdatingIds = []) {
-  if (tab === "all") return rows;
-  if (tab === "reviewed") return rows.filter((row) => ["user_confirmed", "bizzi_operator_confirmed", "accountant_confirmed"].includes(row.classificationBucket));
-  if (tab === "needs_answer") return rows.filter((row) => row.actionOwner === TAX_ACTION_OWNERS.CUSTOMER_FACT_REQUIRED);
-  if (tab === "follow_up") return rows.filter((row) => [
-    TAX_ACTION_OWNERS.BOOKKEEPING_REVIEW_REQUIRED,
-    TAX_ACTION_OWNERS.BIZZI_TAX_MAPPING_REQUIRED,
-    TAX_ACTION_OWNERS.PROFESSIONAL_REVIEW_REQUIRED,
-    TAX_ACTION_OWNERS.TERMINAL_SYSTEM_FAILURE,
-  ].includes(row.actionOwner));
-  if (tab === "updating") {
-    const ids = new Set(exactUpdatingIds.map(String));
-    return ids.size ? rows.filter((row) => ids.has(String(row.id || row.transactionId))) : [];
-  }
-  return rows.filter((row) => row.classificationBucket === tab);
+  return filterTaxTransactionTabs(rows, tab, exactUpdatingIds);
 }
 
 function filterAttentionWorkspaceRows(rows, tab) {

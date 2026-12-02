@@ -902,32 +902,18 @@ test("duplicate-named projected questions remain distinct and receive safe scope
   assert.match(html, /3 transactions need your input/);
 });
 
-test("All Transactions filter counts use accepted v2 partitions and hide zero updating", async () => {
+test("All Transactions badges count the same rows as filters and do not borrow stale projection totals", async () => {
   const { buildCustomerDeductionsWorkflow } = await loadTaxDashboardInternals();
-  const workflow = buildCustomerDeductionsWorkflow([], { counts: {}, entries: [], activeDecisionGroups: [] }, {
-    projectionVersion: "tax-workspace-v2",
-    treatmentCounts: { estimated: 276, reviewed: 43, needs_input: 371 },
-    actionOwnerCounts: {
-      customer_fact_required: 315,
-      bookkeeping_review_required: 0,
-      bizzi_tax_mapping_required: 63,
-      professional_review_required: 5,
-      terminal_system_failure: 0,
-      system_processing: 0,
-      system_retry: 0,
-    },
-    outsideDeductionsCount: 24,
-  });
-  assert.deepEqual(workflow.filterCounts, {
-    auto_classified: 276,
-    reviewed: 43,
-    needs_answer: 315,
-    follow_up: 68,
-    outside_deductions: 24,
-    updating: 0,
-  });
-  const dashboard = fs.readFileSync("src/pages/Tax/TaxDashboard.jsx", "utf8");
-  assert.match(dashboard, /CLASSIFICATION_TABS\.filter\(\(tab\) => tab\.value !== "updating" \|\| Number\(customerWorkflow\.filterCounts\?\.updating \|\| 0\) > 0\)/);
+  const rows = [
+    { id: 'estimated', classificationBucket: 'auto_classified', actionOwner: 'none' },
+    { id: 'reviewed', classificationBucket: 'bizzi_operator_confirmed', actionOwner: 'none' },
+    { id: 'pending', classificationBucket: 'unclassified', actionOwner: 'bizzi_tax_mapping_required' },
+  ];
+  const projection = { projectionVersion: 'tax-workspace-v2', evaluatedTransactionCount: 10, treatmentCounts: { estimated: 8, reviewed: 2 }, actionOwnerCounts: {} };
+  const workflow = buildCustomerDeductionsWorkflow(rows, { counts: {}, entries: [], activeDecisionGroups: [] }, projection);
+  assert.deepEqual(workflow.filterCounts, { all: 3, auto_classified: 1, reviewed: 1, needs_answer: 0, follow_up: 1, outside_deductions: 0, excluded: 0, updating: 0 });
+  assert.equal(workflow.filterCountsComplete, false, 'do not show partial counts as full badges');
+  assert.equal(buildCustomerDeductionsWorkflow(rows, workflow.lifecycle, { ...projection, evaluatedTransactionCount: 3 }).filterCountsComplete, true);
 });
 
 test("Tax matrix launch labels retain accessible details and grouped decision navigation", () => {

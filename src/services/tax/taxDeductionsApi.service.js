@@ -229,6 +229,10 @@ export function safeTaxTransactionSummary(source = {}, classification = null) {
       source: classification?.source || null,
       lastChangedAt: null,
     },
+    // Carry only allowlisted attribution, so persisted elections can be joined
+    // before the public row is classified again by the customer UI.
+    vehicleId: classification?.metadata?.vehicle_id || null,
+    decisionAuthority: classification?.metadata?.decision_authority || null,
     updatedAt: classification?.updated_at || null,
   };
 }

@@ -1,3 +1,5 @@
+import {mapDeductionTransactionRow} from '../src/components/Tax/Deductions/deductionsWorkspaceViewModel.js';
+import {taxClassificationBucketForDeductions} from '../src/services/tax/taxDeductionsLifecycleProjection.js';
 /* global process */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -632,4 +634,24 @@ test("prefetch is capped at 2000 rows and a valid empty manifest produces a comp
  assert.equal(last.rows.length,101);assert.equal(last.pagination.hasMore,false);
  const empty=await listProjectionEvaluatedTransactions({supabase:db,businessId:BUSINESS_ID,taxYear:2026,evaluatedIdentities:[],prefetch:true});
  assert.deepEqual(empty.rows,[]);assert.equal(empty.pagination.hasMore,false);
+});
+
+
+test("saved vehicle attribution survives public response and normalization without exposing classification metadata",async()=>{
+ const store=baseStore();
+ store.transaction_categorizations.find(r=>r.transaction_id==='txn-1').meta={qbo_account_type:'Expense'};
+ store.qbo_posted_transactions=[{business_id:BUSINESS_ID,transaction_id:'txn-1',status:'posted',qbo_txn_id:'qbo-1',qbo_txn_type:'Expense'}];
+ const c=store.transaction_tax_classifications.find(r=>r.transaction_id==='txn-1');
+ Object.assign(c,{tax_category:'vehicle_expense',tax_treatment:'vehicle_standard_mileage_no_separate_gas',deductibility_status:'nondeductible',deductible_percent:0,deductible_amount:0,metadata:{vehicle_id:'vehicle-a',decision_authority:'vehicle_method',private_note:'must not leak'}});
+ store.tax_vehicles=[{id:'vehicle-a',business_id:BUSINESS_ID,status:'active',display_name:'Work truck'}];
+ store.tax_vehicle_method_elections=[{id:'election-a',business_id:BUSINESS_ID,vehicle_id:'vehicle-a',tax_year:2026,status:'active',method:'standard_mileage',elected_by:'customer',elected_at:'2026-01-01',effective_start:'2026-01-01',effective_end:'2026-12-31'}];
+ const load=async()=>{const result=await listProjectionEvaluatedTransactions({supabase:makeSupabase(store),businessId:BUSINESS_ID,taxYear:2026,evaluatedIdentities:['txn-1','txn-2']});return result.rows.find(r=>r.transactionId==='txn-1');};
+ const row=await load();assert.equal(row.vehicleId,'vehicle-a');assert.equal(row.decisionAuthority,'vehicle_method');assert.equal(row.vehicleElectionEvidence.id,'election-a');
+ assert.equal(taxClassificationBucketForDeductions(mapDeductionTransactionRow(row)),'user_confirmed');
+ assert.doesNotMatch(JSON.stringify(row),/must not leak|private_note/);assert.equal(row.deductibleAmount,0);
+ for(const patch of [{business_id:OTHER_BUSINESS_ID},{tax_year:2025},{effective_start:'2026-02-01'},{superseded_by:'new-election'}]){
+  const original={...store.tax_vehicle_method_elections[0]};Object.assign(store.tax_vehicle_method_elections[0],patch);
+  assert.equal(taxClassificationBucketForDeductions(mapDeductionTransactionRow(await load())),'needs_review');
+  store.tax_vehicle_method_elections[0]=original;
+ }
 });

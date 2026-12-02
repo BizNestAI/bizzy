@@ -375,6 +375,8 @@ test("sparse overlay isolates actionable, outside, and extra membership without 
   const actionable = await reconcileFixture(productionSparseOverlayFixture({ missingId: "question-0" }));
   assert.deepEqual([actionable.evaluatedTransactionCount, actionable.matrixIncludedCount, actionable.outsideDeductionsCount], [714, 690, 24]);
   assert.equal(actionable.questionMembershipSum, 309);
+  assert.equal(actionable.actionOwnerCounts.bizzi_tax_mapping_required, 1);
+  assert.equal(Object.values(actionable.actionOwnerCounts).reduce((sum,count)=>sum+count,0),actionable.matrixIncludedCount);
   assert.equal(Object.values(actionable.identityEvidence.questionGroups).flat().includes("question-0"), false);
   assert.equal(actionable.questionGroups.some((group) => group.state === "temporarily_unavailable"), false);
   assert.doesNotThrow(() => projection.validatePayload(actionable));
