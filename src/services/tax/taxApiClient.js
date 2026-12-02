@@ -379,10 +379,10 @@ export async function getTaxDeductionTransactions({ businessId, year, asOfDate, 
   });
 }
 
-export async function getTaxWorkspaceTransactions({ businessId, year, limit, offset, refresh = false, signal } = {}) {
+export async function getTaxWorkspaceTransactions({ businessId, year, limit, offset, prefetch = false, refresh = false, signal } = {}) {
   requireBusinessId(businessId);
   const projectionVersion = "tax-workspace-v2";
-  const payload = await cachedGet(`/api/tax/workspace/transactions?${query({ businessId, year, projectionVersion, limit: clampTaxDetailLimit(limit), offset })}`, { signal, bypassCache: refresh });
+  const payload = await cachedGet(`/api/tax/workspace/transactions?${query({ businessId, year, projectionVersion, limit: clampTaxDetailLimit(limit), offset, prefetch: prefetch || undefined })}`, { signal, bypassCache: refresh });
   const page = normalizeTaxRowPage(unwrap(payload), {
     source: "tax_workspace_projection_transactions",
     requestId: taxRequestId(payload),

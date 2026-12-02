@@ -204,7 +204,7 @@ test("initial workspace projection resolves without detail hydration while refre
   assert.match(source, /if \(request === seq\.current && currentScopeRef\.current === scopeKey\)/);
   assert.match(source, /if \(refreshInFlight\.current\) return refreshInFlight\.current/);
   assert.match(source, /reason\?\.code !== "request_aborted"/);
-  assert.match(source, /setOverview\(compatibleOverview\)/);
+  assert.match(source, /setOverview\(overviewFromWorkspace\(projection\)\)/);
   assert.doesNotMatch(source.slice(source.indexOf("const load = useCallback"), source.indexOf("const loadSecondaryDetails")), /fetchAllDeductionTransactions/);
 });
 
@@ -214,7 +214,7 @@ test("cold-route context hydration starts the v2 read and every current terminal
   const initialEffect = source.slice(source.indexOf("useEffect(() => {", source.indexOf("const retryQuestions")));
 
   assert.match(source, /const requestEnabled = enabled && Boolean\(businessId\)/);
-  assert.match(source, /scopeKey = `\$\{businessId \|\| ""\}:\$\{year \|\| ""\}:\$\{asOfDate \|\| ""\}:\$\{enabled \? "enabled" : "disabled"\}`/);
+  assert.match(source, /scopeKey = `\$\{sessionIdentity\}:\$\{businessId \|\| ""\}:\$\{year \|\| ""\}:\$\{asOfDate \|\| ""\}:\$\{enabled \? "enabled" : "disabled"\}`/);
   assert.match(initialEffect, /load\(\{ signal: controller\.signal, refresh: hasSavedOverview \}\)/);
   assert.match(initialEffect, /\[asOfDate, businessId, load, year\]/);
   assert.match(loadBlock, /if \(!enabled \|\| !businessId\) return null/);
@@ -258,20 +258,20 @@ test("optional transaction populations never gate first valid overview paint", (
 
 test("headline transaction count comes from the validated overview and never from an unhydrated matrix", () => {
   const source = fs.readFileSync(new URL("../src/pages/Tax/TaxDashboard.jsx", import.meta.url), "utf8");
-  assert.match(source, /authoritativeMatrixIncludedCount = Number\(overviewProjection\?\.matrixIncludedCount\)/);
-  assert.match(source, /Based on \{authoritativeMatrixIncludedCount\} expense transaction/);
+  assert.match(source, /overviewProjection\?\.matrixIncludedCount/);
+  assert.match(source, /coverage\.denominator/);
   assert.doesNotMatch(source, /Based on \{populationCounts\.matrixIncludedCount\}/);
 });
 
-test("Questions for You renders bounded projection cards and hydrates rows lazily", () => {
+test("Questions for You renders bounded projection cards independently of background row hydration", () => {
   const dashboard = fs.readFileSync(new URL("../src/pages/Tax/TaxDashboard.jsx", import.meta.url), "utf8");
   const hook = fs.readFileSync(new URL("../src/hooks/tax/useTaxDeductions.js", import.meta.url), "utf8");
   assert.match(hook, /getTaxWorkspace/);
-  assert.match(hook, /const retryQuestions[\s\S]*fetchAllWorkspaceTransactions/);
+  assert.match(hook, /const retryQuestions[\s\S]*loadTaxWorkspaceTransactions/);
   assert.match(hook, /useEffect\(\(\) => \{[\s\S]*load\(\{ signal: controller\.signal, refresh: hasSavedOverview \}\)/);
   assert.match(dashboard, /questionsPanelState === "loading"[\s\S]*QuestionsPanelLoading/);
   assert.match(dashboard, /Loading \$\{count\} questions…/);
-  assert.match(dashboard, /Nothing needs your input right now\./);
+  assert.match(dashboard, /No grouped questions are ready\./);
   assert.match(dashboard, /We couldn’t load your questions\./);
   assert.match(dashboard, /ProjectedQuestionGroups/);
   assert.match(dashboard, /Optional row\/detail[\s\S]*must never replace or erase them/);
@@ -282,10 +282,10 @@ test("Questions for You renders bounded projection cards and hydrates rows lazil
 
 test("question retry is scoped, single-flight, stale-safe, and read-only", () => {
   const hook = fs.readFileSync(new URL("../src/hooks/tax/useTaxDeductions.js", import.meta.url), "utf8");
-  assert.match(hook, /if \(questionsRetryInFlight\.current\) return questionsRetryInFlight\.current/);
+  assert.match(hook, /if \(questionsRetryInFlight\.current\?\.scopeKey === scopeKey\) return questionsRetryInFlight\.current\.promise/);
   assert.match(hook, /if \(request !== seq\.current\) return null/);
   const retryBlock = hook.slice(hook.indexOf("const retryQuestions"), hook.indexOf("useEffect(() =>", hook.indexOf("const retryQuestions")));
-  assert.match(retryBlock, /fetchAllWorkspaceTransactions/);
+  assert.match(retryBlock, /loadTaxWorkspaceTransactions/);
   assert.doesNotMatch(retryBlock, /runTaxClassification|prepareTaxClassifications|confirmGroupedTaxDeductionDecision|saveTaxDeductionDecisionRule/);
 });
 

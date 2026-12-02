@@ -832,10 +832,6 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
     if (!scope) return;
     void loadPersistedMatrixCell({ ...scope, refresh: true });
   };
-  useEffect(() => {
-    if (workspaceView !== "all_transactions" || deductions.allTransactions || deductions.isDemo) return;
-    void deductions.retryQuestions();
-  }, [deductions, workspaceView]);
   const openVehicleWorkflow = (decision) => {
     const decisionRows = decisionActionRows(decision?.group);
     const target = decisionRows.find((row) => {
@@ -1116,7 +1112,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
           )}
         </div>
       ) : (matrixIsUnavailable || (questionsError && !deductions.allTransactions)) ? (
-        <DeductionsTransactionDetailsError error={questionsError} onRetry={() => deductions.retryTransactionDetails()} />
+        <DeductionsTransactionDetailsError error={questionsError} onRetry={() => deductions.retryQuestions()} />
       ) : (
         <div className="mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/18">
           <div className="flex flex-col gap-3 border-b border-white/[0.08] px-3 py-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1135,7 +1131,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
               ))}
             </div>
             <div className="text-xs text-white/40">
-              {filteredWorkspaceRows.length} of {workspaceRows.length} transaction rows shown
+              {filteredWorkspaceRows.length} of {deductions.allTransactions?.pagination?.total ?? workspaceRows.length} transaction rows shown
             </div>
           </div>
           {classificationTab === "follow_up" && customerWorkflow.followUpCount > 0 ? (
@@ -1143,6 +1139,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
               <span className="font-semibold">Needs follow-up · {customerWorkflow.followUpCount}</span>. These items are separated by who can resolve the next step; missing Tax mappings are not labeled as bookkeeping problems.
             </div>
           ) : null}
+          {questionsError && deductions.allTransactions ? <div role="alert" className="px-3 py-3 text-sm text-amber-100">Some transactions could not be loaded. <button type="button" className="underline" disabled={deductions.allTransactionsLoading} onClick={() => deductions.retryQuestions()}>Retry loading transactions</button></div> : deductions.allTransactionsLoading && deductions.allTransactions ? <p role="status" className="px-3 py-2 text-sm text-white/60">Loading remaining transactions…</p> : null}
           <ClassificationWorkspaceTable rows={filteredWorkspaceRows} loading={!deductions.allTransactions} updating={classificationTab === "updating"} updatingItemByTransaction={updatingItemByTransaction} />
         </div>
       )}

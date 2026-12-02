@@ -1,12 +1,11 @@
+import { loadTaxWorkspaceTransactions } from "../../services/tax/taxWorkspaceTransactionLoader.js";
 import { moduleSessionIdentity } from '../../services/modules/moduleSessionCache.js';
 import { resolveModuleDataState, unsafeModuleError } from '../../services/modules/moduleDataState.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shouldUseDemoData } from "../../services/demo/demoClient.js";
 import { buildMockTaxFixture } from "../../services/demo/mockTaxFixture.js";
 import {
-  TAX_WORKSPACE_DETAIL_TIMEOUT_MS,
   resolveScopedDeductionsRequestStatus,
-  withBoundedWorkspaceRead,
 } from "../../components/Tax/Deductions/deductionsRequestState.js";
 import {
   confirmGroupedTaxDeductionDecision,
@@ -66,6 +65,8 @@ export function useTaxDeductions({
   const workspaceProjectionId = workspaceSnapshot.projectionId;
   const [transactions, setTransactions] = useState(null);
   const [allTransactions, setAllTransactions] = useState(null);
+  const [allTransactionsLoading, setAllTransactionsLoading] = useState(false);
+  const preloadedTransactionsScope = useRef(null);
   const [postedTransactions, setPostedTransactions] = useState(null);
   const [classificationCoverage, setClassificationCoverage] = useState(null);
   const [classificationJobStatus, setClassificationJobStatus] = useState(null);
@@ -121,6 +122,7 @@ export function useTaxDeductions({
     setWorkspaceSnapshot(emptyWorkspace);
     setTransactions(null);
     setAllTransactions(null);
+    setAllTransactionsLoading(false);
     setPostedTransactions(null);
     setClassificationCoverage(null);
     setClassificationJobStatus(null);
@@ -196,7 +198,7 @@ export function useTaxDeductions({
       setRequestStatus({ scopeKey, overview: "loading", matrix: "loading", classification: "loading" });
     }
     setError(null);
-    setResourceErrors({});
+    setResourceErrors(current => ({ allTransactions: current?.allTransactions || null }));
     try {
       const overviewPromise = settle(getTaxWorkspace({ businessId, year, refresh, signal }));
       const overviewResult = await overviewPromise;
@@ -282,36 +284,50 @@ export function useTaxDeductions({
   }, [businessId, year, asOfDate, filterKey, paginationKey, enabled, isDemo]);
 
   const retryQuestions = useCallback(({ signal } = {}) => {
-    if (questionsRetryInFlight.current) return questionsRetryInFlight.current;
+    if (questionsRetryInFlight.current?.scopeKey === scopeKey) return questionsRetryInFlight.current.promise;
     if (isDemo || !enabled || !businessId) return Promise.resolve(null);
     const request = seq.current;
-    setRequestStatus((current) => ({ ...current, scopeKey, matrix: "loading" }));
-    setResourceErrors((current) => ({ ...(current || {}), allTransactions: null }));
-    const operation = withBoundedWorkspaceRead(
-      (workspaceSignal) => fetchAllWorkspaceTransactions({
-        businessId,
-        year,
-        refresh: true,
-        signal: workspaceSignal,
-      }),
-      { signal, timeoutMs: TAX_WORKSPACE_DETAIL_TIMEOUT_MS, timeoutCode: "tax_deductions_questions_timeout" }
-    ).then((value) => {
-      if (request !== seq.current) return null;
-      setAllTransactions(withTaxSnapshot(value, request));
-      setRequestStatus((current) => ({ ...current, scopeKey, matrix: "success" }));
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+    const pending = { scopeKey, controller, promise: null };
+    const isCurrent = () => currentScopeRef.current === scopeKey && !controller.signal.aborted;
+    setAllTransactionsLoading(true);
+    setResourceErrors(current => ({ ...current, allTransactions: null }));
+    pending.promise = loadTaxWorkspaceTransactions({
+      readPage: getTaxWorkspaceTransactions, businessId, year, refresh: true, signal: controller.signal,
+      onProgress: value => {
+        if (isCurrent() && request === seq.current) setAllTransactions(withTaxSnapshot(value, request));
+      },
+    }).then(value => {
+      if (!isCurrent()) return null;
+      if (request !== seq.current) throw Object.assign(new Error('The Tax workspace changed while transactions were loading. Retry loading transactions.'), { code: 'tax_workspace_details_changed' });
       return value;
-    }).catch((questionsError) => {
-      if (request === seq.current && questionsError?.code !== "request_aborted") {
-        setResourceErrors((current) => ({ ...(current || {}), allTransactions: questionsError }));
-        setRequestStatus((current) => ({ ...current, scopeKey, matrix: "error" }));
+    }).catch(detailsError => {
+      if (isCurrent() && detailsError?.code !== 'request_aborted') {
+        setResourceErrors(current => ({ ...current, allTransactions: detailsError }));
       }
       return null;
     }).finally(() => {
-      if (questionsRetryInFlight.current === operation) questionsRetryInFlight.current = null;
+      signal?.removeEventListener('abort', abort);
+      if (questionsRetryInFlight.current === pending) {
+        questionsRetryInFlight.current = null;
+        if (currentScopeRef.current === scopeKey) setAllTransactionsLoading(false);
+      }
     });
-    questionsRetryInFlight.current = operation;
-    return operation;
+    questionsRetryInFlight.current = pending;
+    return pending.promise;
   }, [businessId, enabled, isDemo, scopeKey, year]);
+
+  useEffect(() => () => {
+    if (preloadedTransactionsScope.current === scopeKey) preloadedTransactionsScope.current = null;
+    const pending = questionsRetryInFlight.current;
+    if (pending?.scopeKey === scopeKey) {
+      pending.controller.abort();
+      questionsRetryInFlight.current = null;
+    }
+  }, [scopeKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -326,6 +342,14 @@ export function useTaxDeductions({
     });
     return () => controller.abort();
   }, [asOfDate, businessId, load, year]);
+
+  // Preload after the summary is available, once per tenant/year/session. A
+  // failure waits for an explicit retry instead of restarting on every render.
+  useEffect(() => {
+    if (!workspaceProjectionId || !requestEnabled || isDemo || preloadedTransactionsScope.current === scopeKey) return;
+    preloadedTransactionsScope.current = scopeKey;
+    void retryQuestions();
+  }, [workspaceProjectionId, requestEnabled, isDemo, scopeKey, retryQuestions]);
 
   useEffect(() => {
     if (isDemo || !enabled || !businessId || !shouldPollClassification) return undefined;
@@ -434,6 +458,7 @@ export function useTaxDeductions({
     workspaceSourceFingerprint: scopeMatches ? workspaceSnapshot.sourceFingerprint : null,
     transactions: scopeMatches ? transactions : null,
     allTransactions: scopeMatches ? allTransactions : null,
+    allTransactionsLoading: scopeMatches && allTransactionsLoading,
     postedTransactions: scopeMatches ? postedTransactions : null,
     classificationCoverage: scopeMatches ? classificationCoverage : null,
     classificationJobStatus: scopeMatches ? classificationJobStatus : null,
@@ -820,31 +845,6 @@ function mapJobStatusToLifecycle(status, fallback = null) {
   if (status === "completed_with_review") return "classification_review_required";
   if (status === "failed") return "classification_failed";
   return fallback;
-}
-
-async function fetchAllWorkspaceTransactions({ businessId, year, refresh = false, signal }) {
-  const limit = 200;
-  const rows = [];
-  let latestPage = null;
-  for (let offset = 0; ; offset += limit) {
-    const page = await withBoundedReadRetry(
-      () => getTaxWorkspaceTransactions({ businessId, year, limit, offset, refresh, signal }),
-      { signal }
-    );
-    const pageRows = Array.isArray(page?.rows) ? page.rows : [];
-    rows.push(...pageRows);
-    latestPage = page;
-    if (!page?.pagination?.hasMore || !pageRows.length) break;
-  }
-  const uniqueCount = new Set(rows.map(stableTaxRowId).filter(Boolean)).size;
-  if (uniqueCount !== Number(latestPage?.population?.evaluatedUniqueCount)) {
-    throw Object.assign(new Error("The Tax workspace transaction population is incomplete."), { code: "tax_workspace_transaction_population_mismatch", retryable: true });
-  }
-  return {
-    ...(latestPage || {}),
-    rows,
-    pagination: { ...(latestPage?.pagination || {}), limit, offset: 0, returned: rows.length, total: uniqueCount, hasMore: false },
-  };
 }
 
 export async function withBoundedReadRetry(operation, { signal, delayMs = 150 } = {}) {

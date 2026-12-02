@@ -8,6 +8,7 @@ const hook = read("src/hooks/tax/useTaxDeductions.js");
 const dashboard = read("src/pages/Tax/TaxDashboard.jsx");
 const workspaceRoute = read("src/api/tax/taxWorkspace.routes.js");
 const projectionService = read("src/services/tax/taxWorkspaceProjection.service.js");
+const loader = read("src/services/tax/taxWorkspaceTransactionLoader.js");
 const detailService = read("src/services/tax/taxDeductionsApi.service.js");
 
 test("Stage B requests v2 explicitly while server default remains v1", () => {
@@ -25,12 +26,12 @@ test("persisted v2 projection remains the matrix and question authority after de
   assert.doesNotMatch(dashboard, /deductions\.allTransactions\s*\? <AttentionReviewGroups/);
 });
 
-test("All Transactions is projection-scoped and fails closed unless all unique evaluated identities arrive", () => {
+test("All Transactions pages are projection-scoped and incomplete populations cannot be marked complete", () => {
   assert.match(client, /\/api\/tax\/workspace\/transactions\?/);
   assert.match(client, /projectionVersion, limit: clampTaxDetailLimit\(limit\), offset/);
-  assert.match(hook, /fetchAllWorkspaceTransactions/);
-  assert.match(hook, /new Set\(rows\.map\(stableTaxRowId\)\.filter\(Boolean\)\)\.size/);
-  assert.match(hook, /tax_workspace_transaction_population_mismatch/);
+  assert.match(hook, /loadTaxWorkspaceTransactions/);
+  assert.match(loader, /ids\.has\(String\(id\)\)/);
+  assert.match(loader, /tax_workspace_transaction_population_mismatch/);
   assert.match(workspaceRoute, /identityEvidence\?\.evaluated/);
   assert.match(detailService, /sourceById\.size !== uniqueIdentities\.size/);
   assert.match(detailService, /classificationStatus: classification\?\.classification_status \|\| "unclassified"/);
@@ -43,7 +44,7 @@ test("Stage B does not initially hydrate legacy rows and optional failures canno
   assert.doesNotMatch(initialLoad, /getTaxDeductionTransactions|getTaxWorkspaceTransactions|loadSecondaryDetails/);
   assert.match(dashboard, /questionsRequestStatus = deductions\.workspaceProjection \? "success"/);
   assert.match(dashboard, /questionsPanelState = resolveQuestionsPanelState/);
-  assert.match(dashboard, /workspaceView !== "all_transactions"/);
+  assert.match(hook, /preloadedTransactionsScope/);
 });
 
 test("Stage B reconciliation copy and accepted projection counts are explicit", () => {
@@ -71,9 +72,9 @@ test("workspace detail normalization preserves reconciliation metadata without e
 });
 
 test("bounded requests and sequence guards protect hard refresh, SPA return, and rapid tab switching", () => {
-  assert.match(hook, /withBoundedWorkspaceRead/);
+  assert.match(loader, /withBoundedWorkspaceRead/);
   assert.match(hook, /if \(request !== seq\.current\) return null/);
-  assert.match(hook, /if \(questionsRetryInFlight\.current\) return questionsRetryInFlight\.current/);
+  assert.match(hook, /if \(questionsRetryInFlight\.current\?\.scopeKey === scopeKey\) return questionsRetryInFlight\.current\.promise/);
   assert.match(hook, /return \(\) => controller\.abort\(\)/);
   assert.match(hook, /setWorkspaceSnapshot\(emptyWorkspace\)/);
   assert.match(hook, /workspaceSnapshotRef\.current = emptyWorkspace/);

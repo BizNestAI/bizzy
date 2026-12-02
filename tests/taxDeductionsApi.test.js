@@ -12,6 +12,7 @@ import {
   getDeductionTransactionDetail,
   getDeductionsOverview,
   listDeductionTransactions,
+  listProjectionEvaluatedTransactions,
   normalizeDeductionPagination,
   validateDeductionTransactionFilters,
 } from "../src/services/tax/taxDeductionsApi.service.js";
@@ -582,14 +583,15 @@ class Query {
     return this;
   }
   range(start, end) {
-    this.rows = this.rows.slice(start, end + 1);
+    this.rangeBounds = [start, end];
     return this;
   }
   maybeSingle() {
     return Promise.resolve({ data: this.rows[0] || null, error: null });
   }
   then(resolve) {
-    return Promise.resolve({ data: this.rows, error: null }).then(resolve);
+    const rows = this.rangeBounds ? this.rows.slice(this.rangeBounds[0], this.rangeBounds[1] + 1) : this.rows;
+    return Promise.resolve({ data: rows, error: null }).then(resolve);
   }
 }
 
@@ -605,3 +607,29 @@ function makeRes() {
     send(body) { this.body = body; return this; },
   };
 }
+
+
+test("914 evaluated transactions preload in one bounded page with tenant isolation and unchanged amounts", async () => {
+  const store=largeStore(914);const db=makeSupabase(store);
+  const ids=store.bank_transactions.filter(r=>r.business_id===BUSINESS_ID).map(r=>r.id);
+  const input={supabase:db,businessId:BUSINESS_ID,taxYear:2026,evaluatedIdentities:ids,pagination:{limit:200,offset:0}};
+  const ordinary=await listProjectionEvaluatedTransactions(input);
+  assert.equal(ordinary.rows.length,200);assert.equal(ordinary.pagination.hasMore,true);
+  const prefetched=await listProjectionEvaluatedTransactions({...input,prefetch:true});
+  assert.equal(prefetched.rows.length,914);assert.equal(prefetched.pagination.hasMore,false);
+  assert.equal(new Set(prefetched.rows.map(r=>r.transactionId)).size,914);
+  assert.deepEqual(prefetched.rows.slice(0,200),ordinary.rows);
+  assert.ok(prefetched.rows.every(r=>ids.includes(r.transactionId)));
+  assert.equal(prefetched.rows.reduce((sum,r)=>sum+Number(r.signedAmount),0),store.bank_transactions.filter(r=>r.business_id===BUSINESS_ID).reduce((sum,r)=>sum+Number(r.signed_amount),0));
+  await assert.rejects(listProjectionEvaluatedTransactions({...input,evaluatedIdentities:[...ids,'other-tenant-id'],prefetch:true}));
+});
+
+test("prefetch is capped at 2000 rows and a valid empty manifest produces a completed empty page", async () => {
+ const store=largeStore(2101);const db=makeSupabase(store);const ids=store.bank_transactions.filter(r=>r.business_id===BUSINESS_ID).map(r=>r.id);
+ const first=await listProjectionEvaluatedTransactions({supabase:db,businessId:BUSINESS_ID,taxYear:2026,evaluatedIdentities:ids,prefetch:true});
+ assert.equal(first.rows.length,2000);assert.equal(first.pagination.hasMore,true);assert.equal(first.pagination.total,2101);
+ const last=await listProjectionEvaluatedTransactions({supabase:db,businessId:BUSINESS_ID,taxYear:2026,evaluatedIdentities:ids,prefetch:true,pagination:{limit:200,offset:2000}});
+ assert.equal(last.rows.length,101);assert.equal(last.pagination.hasMore,false);
+ const empty=await listProjectionEvaluatedTransactions({supabase:db,businessId:BUSINESS_ID,taxYear:2026,evaluatedIdentities:[],prefetch:true});
+ assert.deepEqual(empty.rows,[]);assert.equal(empty.pagination.hasMore,false);
+});

@@ -127,19 +127,23 @@ async function listProjectionEvaluatedTransactionsWithoutElectionEvidence({
   businessId,
   taxYear,
   evaluatedIdentities,
+  prefetch = false,
   pagination = {},
 } = {}) {
   const context = requireContext({ supabase, businessId, taxYear });
-  const limit = normalizeLimit(pagination.limit);
+  const requestedLimit = normalizeLimit(pagination.limit);
+  // Bounded background prefetch avoids repeating full-year source reads for
+  // every 200 rows. Other detail endpoints retain their existing page limits.
+  const limit = prefetch === true ? 2000 : requestedLimit;
   const offset = normalizeOffset(pagination.offset);
   const identities = Array.isArray(evaluatedIdentities) ? evaluatedIdentities.map(String) : [];
   const uniqueIdentities = new Set(identities);
-  if (!identities.length || uniqueIdentities.size !== identities.length) {
+  if (!Array.isArray(evaluatedIdentities) || uniqueIdentities.size !== identities.length) {
     throw dataUnavailableError("The Tax workspace transaction population is unavailable.", { reason: "evaluated_manifest_invalid" });
   }
 
-  const sourceRows = (await listTaxPostingSourceRows(context))
-    .filter((row) => row.taxScopeDisposition && uniqueIdentities.has(String(row.transactionId)));
+  const sourceRows = identities.length ? (await listTaxPostingSourceRows(context))
+    .filter((row) => row.taxScopeDisposition && uniqueIdentities.has(String(row.transactionId))) : [];
   const sourceById = new Map(sourceRows.map((row) => [String(row.transactionId), row]));
   if (sourceById.size !== uniqueIdentities.size || [...uniqueIdentities].some((id) => !sourceById.has(id))) {
     throw dataUnavailableError("The Tax workspace transaction population is unavailable.", { reason: "evaluated_population_mismatch" });
@@ -149,15 +153,18 @@ async function listProjectionEvaluatedTransactionsWithoutElectionEvidence({
   const pageSources = orderedSources.slice(offset, offset + limit);
   const pageIds = pageSources.map((row) => String(row.transactionId));
   const classificationById = new Map();
-  for (const idChunk of chunkValues(pageIds, 100)) {
-    const { data, error } = await supabase
+  const chunks = chunkValues(pageIds, 100);
+  for (let start = 0; start < chunks.length; start += 4) {
+    const results = await Promise.all(chunks.slice(start, start + 4).map(idChunk => supabase
       .from("transaction_tax_classifications")
       .select("*")
       .eq("business_id", businessId)
       .eq("tax_year", context.taxYear)
-      .in("transaction_id", idChunk);
-    if (error) throw error;
-    for (const row of data || []) classificationById.set(String(row.transaction_id), row);
+      .in("transaction_id", idChunk)));
+    for (const { data, error } of results) {
+      if (error) throw error;
+      for (const row of data || []) classificationById.set(String(row.transaction_id), row);
+    }
   }
 
   const rows = pageSources.map((sourceRow) => projectionEvaluatedTransactionRow(

@@ -164,9 +164,10 @@ router.get("/workspace/transactions", async (req, res) => {
       businessId,
       taxYear,
       evaluatedIdentities: record.projection_data?.identityEvidence?.evaluated,
+      prefetch: req.query.prefetch === "true",
       pagination: normalizeDeductionPagination(req.query || {}),
     });
-    return sendTaxSuccess(res, data);
+    return sendTaxSuccess(res, { ...data, population: { ...data.population, projectionId: record.id } });
   } catch (error) {
     return sendTaxError(res, workspaceReadError(error), "tax_workspace_transactions_failed");
   }
