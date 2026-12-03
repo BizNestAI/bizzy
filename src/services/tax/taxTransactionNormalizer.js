@@ -1,13 +1,16 @@
 // /src/services/tax/taxTransactionNormalizer.js
 import { hasPostedCategorization, hasPostedQboRecord, normalizeStatus } from "./taxTransactionEligibility.js";
 import { buildQboGlAccountEvidence } from "./taxQboGlNormalizer.js";
+import { resolvePostedLineAllocation } from "./taxPostedLineAllocation.js";
 
 export function normalizePostedTransactionForTax({ bankTransaction, categorization, qboPostedTransaction, qboAccount } = {}) {
   const bank = bankTransaction || {};
   const cat = categorization || {};
   const qbo = qboPostedTransaction || {};
   const amount = finiteNumber(bank.amount);
-  const signedAmount = bank.signed_amount == null ? amount : finiteNumber(bank.signed_amount);
+  const originalSignedAmount = bank.signed_amount == null ? amount : finiteNumber(bank.signed_amount);
+  const allocation = resolvePostedLineAllocation({ receipt: qbo, bankSignedAmount: originalSignedAmount, legacyAccount: qboAccount });
+  const signedAmount = allocation && !allocation.error ? allocation.signedAmount : originalSignedAmount;
   const qboTxnId = cat.qbo_txn_id || qbo.qbo_txn_id || null;
   const qboTxnType = cat.qbo_txn_type || qbo.qbo_txn_type || null;
   const qboIdMismatch = Boolean(cat.qbo_txn_id && qbo.qbo_txn_id && String(cat.qbo_txn_id) !== String(qbo.qbo_txn_id));
@@ -15,8 +18,15 @@ export function normalizePostedTransactionForTax({ bankTransaction, categorizati
   const qboStatus = normalizeStatus(qbo.status);
   const catStatus = normalizeStatus(cat.status);
   const receiptBackedBizziPost = hasReceiptBackedBizziPost({ categorization: cat, qboPostedTransaction: qbo });
-  const gl = buildQboGlAccountEvidence({ categorization: cat, qboPostedTransaction: qbo, qboAccount });
+  const destination = allocation?.account;
+  const gl = buildQboGlAccountEvidence({ categorization: allocation ? {
+    final_qbo_account_id: destination?.accountId,
+    final_qbo_account_name: destination?.accountName,
+    qbo_account_type: destination?.accountType,
+    qbo_account_subtype: destination?.accountSubtype,
+  } : cat, qboPostedTransaction: allocation ? {} : qbo, qboAccount: allocation ? {} : qboAccount });
   const sourceWarnings = [];
+  if (allocation?.error) sourceWarnings.push(allocation.error);
 
   if (qboIdMismatch || qboTypeMismatch) sourceWarnings.push("qbo_id_mismatch");
   if (!gl.qboAccountId && !gl.qboAccountName) sourceWarnings.push("missing_qbo_account");
@@ -90,6 +100,7 @@ export function normalizePostedTransactionForTax({ bankTransaction, categorizati
     },
     sourceWarnings,
     metadata: {
+      ...(allocation ? { qbo_line_allocation: allocation } : {}),
       qbo_account_type: gl.qboAccountType,
       qbo_account_subtype: gl.qboAccountSubtype,
       normalized_qbo_account_name: gl.normalizedQboAccountName,

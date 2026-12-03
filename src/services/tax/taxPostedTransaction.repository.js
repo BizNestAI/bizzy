@@ -7,6 +7,7 @@ import { TAX_CLASSIFICATION_ENGINE_VERSION } from "./taxEngineVersions.js";
 import { hasCompletedClassificationEvaluation, hasMeaningfulClassificationOutcome, isUnresolvedFallbackClassification } from "./taxClassification.repository.js";
 import { getTaxEligibilityReason } from "./taxTransactionEligibility.js";
 import { normalizePostedTransactionForTax } from "./taxTransactionNormalizer.js";
+import { postedExpenseLines } from "./taxPostedLineAllocation.js";
 import { deriveTaxReconciliationScope } from "./taxReconciliationBridge.js";
 import { applyActiveBookkeepingScope, getBookkeepingStartDate, isTransactionInActiveBookkeepingScope } from "../bookkeeping/bookkeepingScope.js";
 
@@ -76,6 +77,7 @@ export function listTaxClassificationFreshnessIndex({ supabase, businessId, taxY
 
 const BANK_SCAN_SELECT = BANK_SELECT.split(",").filter((key) => !["raw", "location", "counterparties"].includes(key)).join(",");
 const QBO_SCAN_SELECT = QBO_SELECT.split(",").filter((key) => !["payload", "response"].includes(key)).concat([
+  "response_lines:response->Line", "response_purchase_lines:response->Purchase->Line",
   "payload_account_ref:payload->AccountRef", "payload_purchase_account_ref:payload->Purchase->AccountRef",
   "response_account_ref:response->AccountRef", "response_purchase_account_ref:response->Purchase->AccountRef",
 ]).join(",");
@@ -461,6 +463,7 @@ async function scanTaxListPopulation({ supabase, businessId, bankRows, indexOnly
     assertRowsBelongToBusiness(qbo.data || [], businessId, "qbo_posted_transactions");
     cats.push(...(cat.data || []).map((row) => ({ ...row, meta: row.meta || { taxonomy_type: row.taxonomy_type } }))); receipts.push(...(qbo.data || []).map(receiptAccountRefs));
   }
+  await attachCurrentExpenseSnapshots({ supabase, businessId, receipts });
   const catMap = latestByTransaction(cats), qboMap = latestByTransaction(receipts);
   const accounts = await fetchQboAccountMap({ supabase, businessId, catRows: cats, qboRows: receipts, indexOnly });
   return bankRows.map((bank) => buildTaxRow({ bankTransaction: bank, categorization: catMap.get(String(bank.id)), qboPostedTransaction: qboMap.get(String(bank.id)), qboAccount: accounts.get(String(bank.id)), businessId }));
@@ -469,7 +472,8 @@ async function scanTaxListPopulation({ supabase, businessId, bankRows, indexOnly
 function receiptAccountRefs(row) {
   return { ...row,
     payload: row.payload || { AccountRef: row.payload_account_ref, Purchase: { AccountRef: row.payload_purchase_account_ref } },
-    response: row.response || { AccountRef: row.response_account_ref, Purchase: { AccountRef: row.response_purchase_account_ref } },
+    response: row.response || (row.response_purchase_lines ? { Purchase: { AccountRef: row.response_purchase_account_ref, Line: row.response_purchase_lines } }
+      : { AccountRef: row.response_account_ref, Line: row.response_lines }),
   };
 }
 
@@ -498,6 +502,7 @@ async function fetchRelatedRowsUncached({ supabase, businessId, transactionIds }
     catRows.push(...result.catRows);
     qboRows.push(...result.qboRows);
   });
+  await attachCurrentExpenseSnapshots({ supabase, businessId, receipts: qboRows });
   const accountMap = await fetchQboAccountMap({ supabase, businessId, catRows, qboRows });
   return {
     catMap: latestByTransaction(catRows),
@@ -543,16 +548,16 @@ async function fetchRelatedChunk({ supabase, businessId, chunk }) {
   return { catRows, qboRows };
 }
 
-async function fetchQboAccountMap({ supabase, businessId, catRows = [], qboRows = [], indexOnly = false }) {
-  const accountIds = [...new Set(catRows
-    .map((row) => row.final_qbo_account_id || row.suggested_qbo_account_id)
-    .filter(Boolean)
-    .map(String))];
+async function fetchQboAccountMap({ supabase, businessId, catRows = [], qboRows = [] }) {
+  const accountIds = [...new Set([
+    ...catRows.map(row => row.final_qbo_account_id || row.suggested_qbo_account_id),
+    ...qboRows.flatMap(row => (postedExpenseLines(row) || []).map(line => line.AccountBasedExpenseLineDetail?.AccountRef?.value)),
+  ].filter(Boolean).map(String))];
   if (!accountIds.length) return new Map();
   const rows = [];
   for (const chunk of chunks(accountIds, CHUNK_SIZE)) {
-    const { data, error } = await taxSourceRead(supabase, `accounts:${businessId}:${indexOnly}:${JSON.stringify([...chunk].sort())}`, () => boundedTaxQuery(supabase
-      .from("qbo_accounts_cache").select(indexOnly ? "business_id,qbo_env,realm_id,qbo_account_id,name" : QBO_ACCOUNT_CACHE_SELECT).eq("business_id", businessId).in("qbo_account_id", chunk)));
+    const { data, error } = await taxSourceRead(supabase, `accounts:${businessId}:${JSON.stringify([...chunk].sort())}`, () => boundedTaxQuery(supabase
+      .from("qbo_accounts_cache").select(QBO_ACCOUNT_CACHE_SELECT).eq("business_id", businessId).in("qbo_account_id", chunk)));
     if (error) {
       // A missing optional cache is compatible with older isolated test
       // fixtures. A missing *column* is not: treating it as an empty cache
@@ -564,6 +569,12 @@ async function fetchQboAccountMap({ supabase, businessId, catRows = [], qboRows 
     rows.push(...(data || []));
   }
   assertRowsBelongToBusiness(rows, businessId, "qbo_accounts_cache");
+  for (const receipt of qboRows) {
+    receipt.taxAccounts = Object.fromEntries(rows.filter(account =>
+      String(account.realm_id || '') === String(receipt.realm_id || '') &&
+      String(account.qbo_env || '') === String(receipt.qbo_env || '')
+    ).map(account => [String(account.qbo_account_id), account]));
+  }
   const accountKey = (row) => JSON.stringify([row.business_id, row.qbo_env || null, row.realm_id || null, String(row.qbo_account_id)]);
   const byIdentity = new Map(rows.map((row) => [accountKey(row), row]));
   const qboByTxn = latestByTransaction(qboRows);
@@ -659,7 +670,32 @@ export function computeTaxTransactionFingerprint(row = {}) {
     bookkeepingCategory: row.bookkeepingCategory || row.bookkeeping_category || null,
     taxonomyType: row.taxonomyType || row.taxonomy_type || null,
     merchantEntityId: row.merchantEntityId || row.merchant_entity_id || null,
+    ...(row.metadata?.qbo_line_allocation ? { qboLineAllocation: row.metadata.qbo_line_allocation } : {}),
   });
+}
+
+async function attachCurrentExpenseSnapshots({ supabase, businessId, receipts }) {
+  const purchases = receipts.filter(row => row.qbo_txn_type === 'Purchase' && row.qbo_txn_id && row.realm_id && row.qbo_env);
+  const snapshots = [];
+  for (const ids of chunks([...new Set(purchases.map(row => String(row.qbo_txn_id)))], CHUNK_SIZE)) {
+    const { data, error } = await taxSourceRead(supabase, `qbo-expense-snapshots:${businessId}:${JSON.stringify(ids.sort())}`, () => boundedTaxQuery(
+      supabase.from('qbo_expense_transactions').select('business_id,realm_id,qbo_env,qbo_entity_type,qbo_entity_id,status,source_updated_at,source_snapshot_at,source_snapshot')
+        .eq('business_id', businessId).eq('qbo_entity_type', 'Purchase').in('qbo_entity_id', ids)));
+    if (error) { if (error.code === '42P01') continue; throw error; }
+    assertRowsBelongToBusiness(data || [], businessId, 'qbo_expense_transactions');
+    snapshots.push(...(data || []));
+  }
+  for (const receipt of purchases) {
+    const matches = snapshots.filter(row => String(row.qbo_entity_id) === String(receipt.qbo_txn_id) && row.realm_id === receipt.realm_id && row.qbo_env === receipt.qbo_env)
+      .sort((a, b) => Date.parse(b.source_snapshot_at) - Date.parse(a.source_snapshot_at));
+    const snapshot = matches[0];
+    // An earlier provider snapshot must never replace a newer posting response.
+    const observedAt = Date.parse(snapshot?.source_snapshot_at);
+    if (!snapshot || !Number.isFinite(observedAt) || observedAt < (receipt.posted_at ? Date.parse(receipt.posted_at) : 0)) continue;
+    receipt.taxSourceSnapshot = snapshot.source_snapshot;
+    const entity = snapshot.source_snapshot?.purchase || snapshot.source_snapshot?.Purchase || snapshot.source_snapshot;
+    receipt.taxSourceStatus = entity?.Id && String(entity.Id) !== String(receipt.qbo_txn_id) ? 'conflicting_qbo_source_identity' : snapshot.status;
+  }
 }
 
 function latestByTransaction(rows = []) {

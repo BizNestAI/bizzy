@@ -11,7 +11,7 @@ import { buildGroupedDecisionManifest, compareGroupedDecisionManifests, fingerpr
 import { conflictError, forbiddenBusinessError, notFoundError, validationError } from "./taxErrors.js";
 import { buildTaxQuestionIdentity } from "./taxQuestionSemanticIdentity.js";
 import { calculateVehicleExpenseEstimate, vehicleTreatmentForAnswer } from "./taxVehicleQuestionContract.js";
-import { listTaxQuestionBankRowsByIds } from "./taxPostedTransaction.repository.js";
+import { listTaxQuestionBankRowsByIds, listTaxPostingSourceRowsByIds, computeTaxTransactionFingerprint } from "./taxPostedTransaction.repository.js";
 import { listVehicleDeductionWorkflows } from "./taxVehicleDeduction.service.js";
 import { getLatestTaxWorkspaceProjection, reconcileTaxWorkspaceProjection } from "./taxWorkspaceProjection.service.js";
 import { taxDiagnosticFingerprint, taxDiagnosticIdentity, taxMembershipDiagnostics } from "./taxPreviewDiagnostics.js";
@@ -41,6 +41,8 @@ export async function createGroupedDecisionPreview({ supabase, businessId, taxYe
   diagnostics.resolvedGroupId = taxDiagnosticIdentity(groupId);
   const manifest = buildGroupedDecisionManifest({ businessId, taxYear, rows });
   const actionable = rows.filter(isActionable);
+  diagnostics.stage = "current_qbo_allocations";
+  const allocatedSources = await currentAllocatedQuestionSources({ supabase, businessId, taxYear, rows: actionable });
   // A live overlay is not a newly published concurrency identity. Require the
   // published question too, so changed membership recovers through a rebuild
   // rather than silently authorizing a different population under the old ID.
@@ -79,7 +81,7 @@ export async function createGroupedDecisionPreview({ supabase, businessId, taxYe
   const classificationById = new Map(actionable.map((row) => [String(row.transaction_id), row]));
   const summaries = new Map(sourceRows.map((source) => {
     const id = String(source.id);
-    return [id, questionTransactionSummary(source, classificationById.get(id))];
+    return [id, questionTransactionSummary(source, classificationById.get(id), allocatedSources.get(id))];
   }));
   diagnostics.stage = "preview_construction";
   const result = customerPreview(record, rows, summaries, workspaceProjection, diagnostics);
@@ -120,6 +122,7 @@ export async function confirmGroupedDecisionPreview({ supabase, businessId, taxY
   }
   if (Date.parse(preview.expires_at) <= now.getTime()) throw conflictError("preview_expired", "This preview expired. Refresh before trying again.");
   const rows = await decisionGroupRows({ supabase, businessId, taxYear, groupId: preview.group_id });
+  await currentAllocatedQuestionSources({ supabase, businessId, taxYear, rows: rows.filter(isActionable) });
   const currentManifest = buildGroupedDecisionManifest({ businessId, taxYear, rows });
   const difference = compareGroupedDecisionManifests(preview.semantic_manifest, currentManifest);
   if (difference) throw conflictError(difference.code, "These transactions changed while you were reviewing them.", {
@@ -326,8 +329,23 @@ async function requireCurrentWorkspaceProjection({ supabase, businessId, taxYear
   return projection;
 }
 
-function questionTransactionSummary(source, classification) {
-  const sourceCents = Math.round(Number(source.signed_amount ?? source.amount ?? 0) * 100);
+async function currentAllocatedQuestionSources({ supabase, businessId, taxYear, rows }) {
+  const allocated = rows.filter(row => row.metadata?.qbo_line_allocation || row.metadata?.taxonomy_type === 'split_transaction'
+    || /uncategorized/i.test(row.source_qbo_account_name || ''));
+  if (!allocated.length) return new Map();
+  const sources = await listTaxPostingSourceRowsByIds({ supabase, businessId, taxYear, transactionIds: allocated.map(row => row.transaction_id) });
+  const byId = new Map(sources.map(row => [String(row.transactionId), row]));
+  for (const row of allocated) {
+    const source = byId.get(String(row.transaction_id));
+    if (!source || source.metadata?.qbo_line_allocation?.error || computeTaxTransactionFingerprint(source) !== row.metadata.transaction_source_fingerprint) {
+      throw conflictError('scope_account_changed', 'The posted QuickBooks allocations changed. Refresh Tax deductions before answering this question.', { action: 'refresh_tax_deductions' });
+    }
+  }
+  return byId;
+}
+
+function questionTransactionSummary(source, classification, allocatedSource = null) {
+  const sourceCents = Math.round(Number(allocatedSource?.signedAmount ?? source.signed_amount ?? source.amount ?? 0) * 100);
   const classificationCents = Math.round(Number(classification?.book_amount || 0) * 100);
   if (sourceCents !== classificationCents) {
     throw conflictError("grouped_decision_preview_amount_mismatch", "These transaction details no longer match this question.");
@@ -343,6 +361,7 @@ function questionTransactionSummary(source, classification) {
     qboAccountId: accountId(classification),
     qboAccountName: classification.source_qbo_account_name || classification.metadata?.source_qbo_account_name || "Account unavailable",
     taxCategory: classification.tax_category,
+    ...(allocatedSource ? { postedAllocation: allocatedSource.metadata.qbo_line_allocation } : {}),
     taxTreatment: classification.tax_treatment?.type || classification.tax_treatment,
     deductibilityStatus: classification.deductibility_status,
     deductiblePercent: Number(classification.deductible_percent || 0),

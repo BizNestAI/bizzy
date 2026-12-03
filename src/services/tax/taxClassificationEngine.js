@@ -316,6 +316,7 @@ function buildClassification({
     requiresReview: classificationStatus === TAX_CLASSIFICATION_STATUSES.NEEDS_REVIEW || Boolean(requiresReview),
     warnings,
     metadata: {
+      qbo_line_allocation: transaction.metadata?.qbo_line_allocation || null,
       classification_engine_version: TAX_CLASSIFICATION_ENGINE_VERSION,
       rule_version: rule?.version || null,
       rule_support_level: rule?.support_level || null,
