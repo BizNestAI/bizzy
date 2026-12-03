@@ -248,11 +248,7 @@ export default function BizzyChatBar({
             data-bizzy-chatbar-shell
             data-bizzy-chatbar-measured
           >
-            {chatReadOnly ? (
-              <div className="mb-2 rounded-full border border-emerald-200/18 bg-emerald-300/[0.08] px-4 py-2 text-xs font-semibold text-emerald-50/82">
-                Chat is unavailable in read-only Admin View.
-              </div>
-            ) : chatGateNotice ? (
+            {!chatReadOnly && chatGateNotice ? (
               <ChatGateNotice notice={chatGateNotice} onDismiss={dismissChatGateNotice} className="mb-2" />
             ) : null}
             <BizzyChatComposer

@@ -112,7 +112,7 @@ export default function BizzyChatComposer({
               handleSubmit(event);
             }
           }}
-          placeholder={unavailable ? "Chat is unavailable in read-only Admin View." : placeholder}
+          placeholder={placeholder}
           disabled={disabled}
           readOnly={readOnly}
           aria-disabled={unavailable ? "true" : undefined}
