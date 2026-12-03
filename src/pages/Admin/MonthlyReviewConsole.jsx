@@ -2686,8 +2686,6 @@ export default function MonthlyReviewConsole() {
             </div>
           </aside>
 
-          {selectedBusinessId ? <TaxClassificationReviewWorkspace businessId={selectedBusinessId} taxYear={Number(month.slice(0, 4))} /> : null}
-
           <main className="rounded-2xl border border-white/10 bg-white/[0.035] p-5 shadow-[0_18px_50px_rgba(0,0,0,0.26)]">
             {loadingDetail ? (
               <div className="flex min-h-[460px] items-center justify-center text-white/60">
@@ -2906,31 +2904,43 @@ export default function MonthlyReviewConsole() {
                   accountTypes={qboAccountTypes}
                 />
 
-                <ReconciliationTracePanel ledger={sourceLedger} loading={loadingLedger} />
+                <CollapsedReviewSection key={`tax-${selectedBusinessId}-${month}`} title="Tax Classification Review">
+                  <TaxClassificationReviewWorkspace businessId={selectedBusinessId} taxYear={Number(month.slice(0, 4))} />
+                </CollapsedReviewSection>
 
-                <OperatorResponsesPanel
-                  data={detail?.operator_responses}
-                  accounts={sourceLedger?.chart_accounts || []}
-                  busyAction={busyAction}
-                  busyActions={busyOperatorResponseActions}
-                  rowErrors={operatorResponseActionErrors}
-                  onApprove={approveOperatorResponse}
-                  onCreateAccount={createMonthlyReviewQboAccount}
-                  onAccountCreated={injectSourceLedgerAccount}
-                  accountTypes={qboAccountTypes}
-                />
+                <CollapsedReviewSection key={`reconciliation-${selectedBusinessId}-${month}`} title="Plaid to QBO Reconciliation">
+                  <ReconciliationTracePanel ledger={sourceLedger} loading={loadingLedger} />
+                </CollapsedReviewSection>
 
-                <CanonicalCoaReviewPanel
-                  data={detail?.canonical_chart_of_accounts}
-                  accounts={sourceLedger?.chart_accounts || []}
-                  busyAction={busyAction}
-                  onResolve={resolveCanonicalCoaDecision}
-                />
-                <CanonicalVendorReviewPanel
-                  data={detail?.canonical_vendors}
-                  busyAction={busyAction}
-                  onResolve={resolveCanonicalVendorDecision}
-                />
+                <CollapsedReviewSection key={`OperatorResponsesPanel-${selectedBusinessId}-${month}`} title="Operator Responses">
+                  <OperatorResponsesPanel
+                    data={detail?.operator_responses}
+                    accounts={sourceLedger?.chart_accounts || []}
+                    busyAction={busyAction}
+                    busyActions={busyOperatorResponseActions}
+                    rowErrors={operatorResponseActionErrors}
+                    onApprove={approveOperatorResponse}
+                    onCreateAccount={createMonthlyReviewQboAccount}
+                    onAccountCreated={injectSourceLedgerAccount}
+                    accountTypes={qboAccountTypes}
+                  />
+                </CollapsedReviewSection>
+
+                <CollapsedReviewSection key={`CanonicalCoaReviewPanel-${selectedBusinessId}-${month}`} title="Chart of Accounts">
+                  <CanonicalCoaReviewPanel
+                    data={detail?.canonical_chart_of_accounts}
+                    accounts={sourceLedger?.chart_accounts || []}
+                    busyAction={busyAction}
+                    onResolve={resolveCanonicalCoaDecision}
+                  />
+                </CollapsedReviewSection>
+                <CollapsedReviewSection key={`CanonicalVendorReviewPanel-${selectedBusinessId}-${month}`} title="Vendors">
+                  <CanonicalVendorReviewPanel
+                    data={detail?.canonical_vendors}
+                    busyAction={busyAction}
+                    onResolve={resolveCanonicalVendorDecision}
+                  />
+                </CollapsedReviewSection>
                 <TransactionHistoryDrawer
                   state={historyDrawer}
                   onClose={() => setHistoryDrawer({ open: false, transaction: null, rows: [], loading: false })}
@@ -2980,6 +2990,19 @@ export default function MonthlyReviewConsole() {
         </div>
       </div>
     </div>
+  );
+}
+
+// Keep panels mounted while collapsed so reopening preserves in-progress selections.
+function CollapsedReviewSection({ title, children }) {
+  return (
+    <details className="group/review rounded-2xl border border-white/10 bg-white/[0.025]">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-4 py-4 text-sm font-semibold text-white/85 transition hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/50 [&::-webkit-details-marker]:hidden">
+        <span>{title}</span>
+        <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-200/70 transition-transform group-open/review:rotate-180" />
+      </summary>
+      <div className="border-t border-white/10 p-3">{children}</div>
+    </details>
   );
 }
 

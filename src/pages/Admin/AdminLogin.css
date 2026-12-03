@@ -1,0 +1,7 @@
+.admin-login { position: relative; overflow: hidden; }
+.admin-login-glow { pointer-events: none; position: absolute; inset: 0; background: radial-gradient(ellipse at 15% 40%, rgba(61, 165, 119, .1), transparent 55%), radial-gradient(ellipse at 90% 10%, rgba(77, 140, 114, .06), transparent 45%); }
+.admin-login-intro, .admin-login-card { animation: admin-login-enter .45s ease-out both; }
+.admin-login-card { animation-delay: .08s; }
+.admin-login input:-webkit-autofill { -webkit-text-fill-color: #fff; box-shadow: 0 0 0 1000px #0b110e inset; caret-color: #fff; }
+@keyframes admin-login-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .admin-login-intro, .admin-login-card { animation: none; } }

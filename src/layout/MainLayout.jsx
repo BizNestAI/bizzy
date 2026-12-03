@@ -12,7 +12,6 @@ import ToastPortal from '../insights/ToastPortal';
 import { InsightsUnreadProvider } from '../insights/InsightsUnreadContext';
 import { useAdminView } from '../context/AdminViewContext.jsx';
 import AdminViewReadOnlyGuard from '../components/AdminView/AdminViewReadOnlyGuard.jsx';
-import { endAndReturnToMonthlyReview } from '../services/adminViewReturn.js';
 
 const RIGHT_RAIL_W = 320;  // keep in sync with DashboardLayout / InsightsRail width
 const GRID_GAP     = 6;    // the grid gap between center & right rail columns
@@ -24,52 +23,17 @@ function AdminViewBanner() {
   const adminView = useAdminView();
   if (!adminView.active) return null;
 
-  const returnToMonthlyReview = async () => {
-    await endAndReturnToMonthlyReview({
-      returnUrl: adminView.returnUrl,
-      endAdminView: adminView.endAdminView,
-    });
-  };
-
-  const exitAdminView = async () => {
-    await endAndReturnToMonthlyReview({
-      returnUrl: adminView.returnUrl,
-      endAdminView: adminView.endAdminView,
-    });
-  };
-
   return (
-    <div className="fixed inset-x-0 top-0 z-[50000] border-b border-emerald-200/20 bg-[#07110d]/96 px-4 py-2 text-white shadow-[0_10px_28px_rgba(0,0,0,0.42)] backdrop-blur">
-      <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-200">
-            {adminView.bookkeepingAccess ? "Admin View · Bookkeeping Access" : "Admin View · Read Only"}
-          </div>
-          <div className="truncate text-sm font-semibold text-white/88">
-            Viewing: {adminView.businessName || "Selected business"}
-          </div>
-          {adminView.bookkeepingAccess ? (
-            <div className="truncate text-[11px] text-emerald-100/75">
-              Bookkeeping actions are enabled. Chat, billing, integrations, memberships, and security settings remain unavailable.
-            </div>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={returnToMonthlyReview}
-            className="rounded-full border border-emerald-200/22 bg-emerald-300/10 px-3 py-1.5 text-xs font-semibold text-emerald-50 hover:bg-emerald-300/16"
-          >
-            Return to Monthly Review
-          </button>
-          <button
-            type="button"
-            onClick={exitAdminView}
-            className="rounded-full border border-white/12 bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-white/70 hover:bg-white/[0.09]"
-          >
-            Exit Admin View
-          </button>
-        </div>
+    <div className="fixed inset-x-0 top-0 z-[50000] flex h-9 items-center border-b border-white/[0.07] bg-[#0b100e]/95 px-4 backdrop-blur-sm">
+      <div className="mx-auto flex w-full max-w-[1400px] min-w-0 items-center gap-3 text-xs">
+        <span className="shrink-0 font-medium text-emerald-200/65">Admin View</span>
+        <span aria-hidden="true" className="h-3 w-px shrink-0 bg-white/15" />
+        <span className="truncate text-white/60" title={adminView.businessName || "Selected business"}>
+          {adminView.businessName || "Selected business"}
+        </span>
+        <span className="ml-auto shrink-0 text-[11px] text-white/35">
+          {adminView.bookkeepingAccess ? "Bookkeeping access" : "Read only"}
+        </span>
       </div>
     </div>
   );
@@ -261,7 +225,7 @@ const MainLayoutCore = ({ children }) => {
 
   return (
     <InsightsUnreadProvider userId={user?.id} businessId={businessId}>
-        <div className={`bizzy-app-shell min-h-screen h-screen ${textColor} font-sans relative`} style={{ paddingLeft: "var(--nav-w, 0px)", paddingTop: adminView.active ? 44 : 0 }}>
+        <div className={`bizzy-app-shell min-h-screen h-screen ${textColor} font-sans relative`} style={{ paddingLeft: "var(--nav-w, 0px)", paddingTop: adminView.active ? 36 : 0 }}>
         {/* Single global background layer */}
         <div
           aria-hidden
