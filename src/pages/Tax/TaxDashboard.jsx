@@ -620,6 +620,12 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
     () => buildCustomerDeductionsWorkflow(workspaceRows, lifecycleProjection, deductions.workspaceProjection, focusedUpdatingIds.length ? focusedUpdatingIds : (classificationSummary.jobStatus?.exactTransactionIds || [])),
     [deductions.workspaceProjection, lifecycleProjection, workspaceRows, focusedUpdatingIds, classificationSummary.jobStatus?.exactTransactionIds]
   );
+  const vehicleDetailsCount = lifecycleProjection.entries.filter(entry => entry.decisionType === "vehicle_method" && entry.outcome === TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.CUSTOMER_INPUT_REQUIRED).length;
+  const openVehicleDetails = () => {
+    setWorkspaceView("overview");
+    setMileageOpen(true);
+    requestAnimationFrame(() => document.getElementById("deductions-mileage-panel")?.scrollIntoView?.({ block: "start", behavior: "smooth" }));
+  };
   const projectedQuestionGroups = useMemo(
     () => deductions.workspaceProjection?.questionGroups || [],
     [deductions.workspaceProjection?.questionGroups]
@@ -1107,9 +1113,13 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
               Manage deduction defaults
             </button>
           </div>
-          {Number(deductions.workspaceProjection?.resolutionWorkflows?.transactionCount || 0) > 0 ? <button type="button" onClick={()=>{setWorkspaceView("all_transactions");setClassificationTab("all");}} className="m-3 text-xs text-amber-100 underline">{deductions.workspaceProjection.resolutionWorkflows.transactionCount} other transactions need review · Open All transactions</button> : null}
+          <div className="flex flex-wrap gap-3 px-3 py-2 text-xs text-white/55">
+            {vehicleDetailsCount > 0 ? <button type="button" onClick={openVehicleDetails} className="underline underline-offset-4">{vehicleDetailsCount} transactions need vehicle details · Open vehicle workflow</button> : null}
+            {Number(customerWorkflow.filterCounts?.needs_answer || 0) > vehicleDetailsCount ? <button type="button" onClick={()=>{setWorkspaceView("all_transactions");setClassificationTab("needs_answer");}} className="underline underline-offset-4">{customerWorkflow.filterCounts.needs_answer - vehicleDetailsCount} transactions need other details</button> : null}
+            {Number(customerWorkflow.filterCounts?.follow_up || 0) > 0 ? <button type="button" onClick={()=>{setWorkspaceView("all_transactions");setClassificationTab("follow_up");}} className="underline underline-offset-4">{customerWorkflow.filterCounts.follow_up} transactions need bookkeeping follow-up</button> : null}
+          </div>
           {questionsPanelState === "ready_empty" ? (
-            <div className="px-3 py-8 text-center text-sm text-white/58">No grouped questions are ready. Check All transactions for other review items.</div>
+            <div className="px-3 py-8 text-center text-sm text-white/58">No tax-category questions remain. Vehicle details and bookkeeping follow-up are handled separately.</div>
           ) : (
             <ProjectedQuestionGroups
               groups={projectedQuestionGroups}
@@ -1147,6 +1157,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
             </p>
           ) : null}
           {questionsError && deductions.allTransactions ? <div role="alert" className="px-3 py-3 text-sm text-amber-100">Some transactions could not be loaded. <button type="button" className="underline" disabled={deductions.allTransactionsLoading} onClick={() => deductions.retryQuestions()}>Retry loading transactions</button></div> : deductions.allTransactionsLoading && deductions.allTransactions ? <p role="status" className="px-3 py-2 text-sm text-white/60">Loading remaining transactions…</p> : null}
+          {classificationTab === "needs_answer" && filteredWorkspaceRows.some(isVehicleExpenseRow) ? <button type="button" className="mx-3 mb-3 text-xs text-emerald-100 underline" onClick={openVehicleDetails}>Open vehicle details and mileage</button> : null}
           <ClassificationWorkspaceTable rows={filteredWorkspaceRows} loading={!deductions.allTransactions} updating={classificationTab === "updating"} updatingItemByTransaction={updatingItemByTransaction}
             exactUpdatingIds={focusedUpdatingIds.length ? focusedUpdatingIds : (classificationSummary.jobStatus?.exactTransactionIds || [])}
             onConfirmTreatment={canAdminConfirm && ["follow_up", "auto_classified"].includes(classificationTab) ? (row) => setAdminConfirmation({ transactionId: row.id, businessId, year }) : null} />
@@ -1288,8 +1299,8 @@ const CLASSIFICATION_TABS = [
   { value: "all", label: "All", note: "All evaluated transactions. Each transaction counts in one tab; the tab totals add up to All." },
   { value: "auto_classified", label: "Estimated", note: "Tax treatments assigned automatically by Bizzi, including supported rule-based estimates. These transactions do not currently need an answer or follow-up." },
   { value: "reviewed", label: "Reviewed", note: "Tax treatments confirmed by you, a Bizzi bookkeeper, or an accountant through question answers or other review flows. Includes confirmed expenses with a $0 deduction." },
-  { value: "needs_answer", label: "Needs your answer", note: "Transactions needing your tax category, business-use details, or vehicle information. Includes those covered by Questions for you and additional transactions needing details outside the question cards." },
-  { value: "follow_up", label: "Needs follow-up", note: "Transactions needing a tax mapping, bookkeeping evidence, professional review, or resolution of a processing issue. These are separate from transactions waiting for your answer." },
+  { value: "needs_answer", label: "Needs your answer", note: "Answer tax questions in Questions for you. For Gas/Fuel, open Vehicle Expense in Deductions overview to assign a vehicle and confirm its treatment; mileage and method settings are in Mileage deduction." },
+  { value: "follow_up", label: "Needs follow-up", note: "These need bookkeeping, source-data, or professional follow-up. A tax-category selection alone cannot resolve them. If QuickBooks already shows a corrected account, its updated source must sync before Tax can recalculate." },
   { value: "outside_deductions", label: "Outside deductions", note: "Transactions outside the expense deduction calculation, such as income and transfers." },
   { value: "excluded", label: "Explicitly excluded", note: "Transactions explicitly excluded from the deduction calculation. Expenses confirmed as nondeductible remain in Reviewed." },
   { value: "updating", label: "Updating", note: "Transactions whose tax treatment is currently being processed or retried." },

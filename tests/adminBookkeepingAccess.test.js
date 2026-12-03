@@ -168,3 +168,17 @@ test("capability checks do not trust scalar or unknown client-like values", () =
   assert.equal(hasAdminBookkeepingWriteCapability({ capabilities: ["admin"] }), false);
   assert.equal(hasAdminBookkeepingWriteCapability({ capabilities: [ADMIN_BOOKKEEPING_WRITE_CAPABILITY] }), true);
 });
+
+
+test("Tax workspace refresh permits only Bookkeeping Access while other Tax writes remain blocked", () => {
+  for (const capabilities of [[], ["fabricated"], [ADMIN_BOOKKEEPING_WRITE_CAPABILITY]]) {
+    const req = request("POST", "/api/tax/workspace/refresh", capabilities);
+    let continued = false;
+    const res = response();
+    rejectAdminViewWrites()(req, res, () => { continued = true; });
+    assert.equal(continued, capabilities.includes(ADMIN_BOOKKEEPING_WRITE_CAPABILITY));
+    if (!continued) assert.equal(res.statusCode, 403);
+  }
+  assert.equal(matchAdminBookkeepingWrite(request("POST", "/api/tax/workspace/refresh-all")), null);
+  assert.equal(matchAdminBookkeepingWrite(request("POST", "/api/tax/classify")), null);
+});

@@ -1,6 +1,7 @@
 export const ADMIN_BOOKKEEPING_WRITE_CAPABILITY = "admin_bookkeeping_write";
 
 const WRITE_RULES = Object.freeze([
+  ["POST", /^\/api\/tax\/workspace\/refresh$/, "refresh_tax_workspace"],
   ["POST", /^\/api\/tax\/vehicle-commands\/preview$/, "preview_vehicle_method"],
   ["POST", /^\/api\/tax\/vehicle-commands\/apply$/, "apply_vehicle_method"],
   ["POST", /^\/api\/tax\/classifications\/([^/]+)\/admin-confirm$/, "confirm_tax_treatment"],

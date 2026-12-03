@@ -1,3 +1,5 @@
+import { refreshUnresolvedTaxPurchaseEvidence } from "../../services/tax/taxPurchaseEvidenceRefresh.service.js";
+import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
 import { Router } from "express";
 import { supabase as defaultSupabase } from "../../services/supabaseAdmin.js";
 import { businessHasPaidEntitlement } from "../../services/billing/entitledBusinesses.js";
@@ -33,6 +35,7 @@ router.post("/workspace/refresh", async (req, res) => {
     assertNoConflictingBusinessIdentity(req, businessId);
     const access = await assertTaxBusinessAccess({ req, businessId, supabase: db });
     if (String(access.businessId) !== String(businessId)) throw safeError("tax_workspace_scope_conflict", 403, "Tax workspace scope does not match the authenticated business.");
+    if (req.tenantContext?.mode === "admin_view" && !hasAdminBookkeepingWriteCapability(req.tenantContext)) throw safeError("admin_view_read_only", 403, "Bookkeeping Access is required to refresh this Tax workspace.");
     if (!(await businessHasPaidEntitlement(businessId, { db }))) throw safeError("paid_entitlement_required", 403, "A paid subscription is required to refresh this Tax workspace.");
     const taxYear = optionalTaxYear(req.body?.year ?? req.body?.taxYear, new Date().getFullYear());
     const previousProjectionId = String(req.body?.previousProjectionId || "").trim();
@@ -43,6 +46,7 @@ router.post("/workspace/refresh", async (req, res) => {
       const request = await enqueueTaxWorkspaceProjection({ supabase: db, businessId, taxYear, reason: "grouped_preview_stale" });
       return sendTaxSuccess(res, { status: "updating", workspaceRequestId: request.id, workspaceStatus: "queued" });
     }
+    await refreshUnresolvedTaxPurchaseEvidence({ supabase: db, businessId, taxYear });
     const sourceRevision = await computeTaxClassificationSourceFingerprint({ supabase: db, businessId, taxYear });
     const queued = await synchronizeTaxDataChange({
       supabase: db,

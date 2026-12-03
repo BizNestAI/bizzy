@@ -1,3 +1,4 @@
+import { isVehicleFuelAccount } from "./taxVehicleAuthority.js";
 import { boundedIdChunks, boundedTaxQuery } from "./boundedPostgrestIds.js";
 import { taxSourceRead } from "./taxSourceReadScope.js";
 // /src/services/tax/taxPostedTransaction.repository.js
@@ -598,10 +599,15 @@ async function fetchQboAccountMap({ supabase, businessId, catRows = [], qboRows 
 }
 
 
-function isMachineClassificationStaleForSource(classification, transaction) {
-  if (!hasCompletedClassificationEvaluation(classification)) return true;
+export function isMachineClassificationStaleForSource(classification, transaction) {
   const status = String(classification?.classification_status || "").toLowerCase();
-  if (["user_confirmed", "cpa_confirmed"].includes(status)) return false;
+  if (["user_confirmed", "cpa_confirmed", "bizzi_operator_confirmed", "accountant_reviewed", "excluded"].includes(status) || classification.user_override || classification.cpa_override) return false;
+  if (!hasCompletedClassificationEvaluation(classification)) return true;
+  // Repair earlier machine fallback rows through normal classification persistence,
+  // even when the posted transaction fingerprint itself has not changed.
+  if (isVehicleFuelAccount(transaction?.qboAccountName || transaction?.source_qbo_account_name)
+      && classification.tax_category !== "vehicle_expense"
+      && !classification.metadata?.vehicle_scope_released) return true;
   const metadata = classification?.metadata || {};
   if (metadata.tax_classification_stale === true) return true;
   if (metadata.neutralized_at || metadata.superseded_at) return false;

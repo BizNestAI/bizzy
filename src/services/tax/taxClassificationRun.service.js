@@ -192,6 +192,7 @@ export function computeTaxClassificationSnapshotFingerprint({ businessId, taxYea
     businessId,
     taxYear,
     rulesVersion: getTaxClassificationRulesVersion(),
+    recoveryContract: "fuel-account-recovery-v1",
     count: unclassifiedCount || ids.length,
     identities: versions.length ? versions : ids,
   });

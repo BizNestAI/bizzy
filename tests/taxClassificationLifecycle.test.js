@@ -996,8 +996,9 @@ for (const scenario of [
   const project = () => buildTaxDeductionsLifecycleProjection({ businessId: BUSINESS_ID, taxYear: 2026,
     rows: supabase.store.transaction_tax_classifications.map(row => mapDeductionTransactionRow({ ...row, taxScopeDisposition: "expense_cogs_in_matrix" })) });
   const before = project();
-  assert.equal(before.activeDecisionGroups.find(group => group.qboAccountId === "old-account")?.actionableTransactionCount, 1);
-  if (scenario.decision) assert.equal(before.activeDecisionGroups.find(group => group.qboAccountId === "destination-account")?.actionableTransactionCount, 1);
+  assert.equal(before.activeDecisionGroups.some(group => group.qboAccountId === "old-account"), false);
+  assert.equal(before.entries.find(entry => entry.id === "txn-001").row.taxCategory, "vehicle_expense");
+  if (scenario.decision && scenario.account !== "Gas") assert.equal(before.activeDecisionGroups.find(group => group.qboAccountId === "destination-account")?.actionableTransactionCount, 1);
   Object.assign(supabase.store.transaction_categorizations[0], { final_qbo_account_id: "destination-account", final_qbo_account_name: scenario.account });
   const result = await synchronizeTaxDataChange({ supabase, businessId: BUSINESS_ID, taxYear: 2026,
     changeType: TAX_CHANGE_TYPES.QBO_TRANSACTION_UPDATED, entityId: "txn-001",
@@ -1006,7 +1007,7 @@ for (const scenario of [
   await processPendingTaxClassificationRuns({ supabase, workerId: "question-regroup-worker", runBatchSize: 1, transactionBatchSize: 50 });
   const after = project();
   assert.equal(after.activeDecisionGroups.some(group => group.qboAccountId === "old-account"), false);
-  if (scenario.decision) {
+  if (scenario.decision && scenario.account !== "Gas") {
     assert.equal(after.activeDecisionGroups.length, 1);
     const destination = after.activeDecisionGroups[0];
     assert.equal(destination.qboAccountId, "destination-account");
