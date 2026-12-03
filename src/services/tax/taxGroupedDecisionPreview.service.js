@@ -177,19 +177,15 @@ function questionIdentity({ businessId, taxYear, row }) {
 }
 
 function classificationQuestionRow(row) {
-  return {
-    transactionId: row.transaction_id, taxScopeDisposition: "expense_cogs_in_matrix",
-    qboAccountId: accountId(row), qboAccountName: row.source_qbo_account_name || row.metadata?.source_qbo_account_name,
-    taxCategory: row.tax_category, taxTreatment: row.tax_treatment?.type || row.tax_treatment,
-    deductiblePercent: row.deductible_percent, deductibilityStatus: row.deductibility_status,
-    metadata: row.metadata, ruleVersion: ruleVersion(row), ruleCode: row.rule_code,
-  };
+  // Question cards are grouped from this same adapter in the workspace builder.
+  // A second raw-row adapter gave business_use_allocation a different identity
+  // from its displayed fully_deductible treatment, making Phone Bill unfindable.
+  // Only grouping uses the adapter: manifests and save checks retain raw rows.
+  return mapDeductionTransactionRow({ ...row, taxScopeDisposition: "expense_cogs_in_matrix" });
 }
 
 function taxDecisionTypeForClassification(row) {
-  return taxDecisionTypeForRow({ taxScopeDisposition: "expense_cogs_in_matrix", taxCategory: row.tax_category,
-    qboAccountName: row.source_qbo_account_name || row.metadata?.source_qbo_account_name,
-    metadata: row.metadata, ruleCode: row.rule_code, taxTreatment: row.tax_treatment?.type || row.tax_treatment });
+  return taxDecisionTypeForRow(classificationQuestionRow(row));
 }
 
 function treatmentForAnswer(row, input) {

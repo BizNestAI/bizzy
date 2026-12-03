@@ -30,7 +30,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
     const el = elements(document.body, n => n.getAttribute('aria-label') === label)[0]; assert.ok(el, label);
     if (el.getAttribute('role') === 'combobox') {
       await act(async () => el.click());
-      const optionLabel = CATEGORY_RESOLUTION_OPTIONS.find(option => option.value === value)?.label || value;
+      const optionLabel = CATEGORY_RESOLUTION_OPTIONS.find(option => option.value === value)?.label || ({ not_sure: 'I’m not sure' }[value]) || value;
       const option = elements(document.body, n => n.getAttribute('role') === 'option' && n.textContent === optionLabel)[0];
       assert.ok(option, value); await act(async () => option.click());
     } else await act(async () => handler(el).onChange({ target: { value } }));
@@ -62,6 +62,13 @@ test('category question renders exact groups, requires confirmation, and keeps u
     assert.equal(apply[0].command.taxCategory, 'supplies');
     assert.equal(apply[0].command.businessPurposeConfirmed, true);
     await renderModal(groups[1]);
+    const rentSelect = elements(document.body, n => n.getAttribute('aria-label') === 'What was rented')[0];
+    assert.equal(rentSelect.getAttribute('role'), 'combobox');
+    await act(async () => rentSelect.click());
+    const rentMenu = elements(document.body, n => n.getAttribute('role') === 'listbox')[0];
+    assert.ok(rentMenu.getAttribute('class').includes('bg-[#080b0f]'));
+    assert.equal(rentMenu.style.zIndex, '30000');
+    await act(async () => handler(rentSelect).onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} }));
     await change('What was rented', 'not_sure');
     assert.match(document.body.textContent, /Keep this expense in Needs Input/);
     assert.equal(save().hasAttribute('disabled'), true);

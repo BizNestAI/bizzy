@@ -3097,7 +3097,10 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               menuZIndex={30000}
             />
             {(action.kind === "rent_treatment" || ["rent_lease","equipment_rental"].includes(resolutionTaxCategory)) ? <>
-              <label className="block text-xs">What was rented?<select aria-label="What was rented" value={rentUse} onChange={event=>{setRentUse(event.target.value);if(event.target.value === "business_premises")setResolutionTaxCategory("rent_lease");if(event.target.value === "equipment_rental")setResolutionTaxCategory("equipment_rental");}} className="dark-dropdown mt-1 w-full rounded-lg bg-[#151a18] p-2"><option value="">Choose what was rented</option><option value="business_premises">Business premises</option><option value="equipment_rental">Business equipment rental</option><option value="vehicle">Vehicle</option><option value="home_office">Home office</option><option value="prepaid">Prepaid rent or an asset</option><option value="not_sure">I’m not sure</option></select></label>
+              <TaxProfileSelectField label="What was rented?" ariaLabel="What was rented" value={rentUse}
+                onChange={value => {setRentUse(value);if(value === "business_premises")setResolutionTaxCategory("rent_lease");if(value === "equipment_rental")setResolutionTaxCategory("equipment_rental");}}
+                options={[{value:"",label:"Choose what was rented"},{value:"business_premises",label:"Business premises"},{value:"equipment_rental",label:"Business equipment rental"},{value:"vehicle",label:"Vehicle"},{value:"home_office",label:"Home office"},{value:"prepaid",label:"Prepaid rent or an asset"},{value:"not_sure",label:"I’m not sure"}]}
+                menuZIndex={30000} />
               <label className="flex gap-2 text-xs"><input type="checkbox" checked={currentYearConfirmed} onChange={event=>setCurrentYearConfirmed(event.target.checked)} />This payment covers use during {taxYear}.</label>
               {rentUse && !["business_premises","equipment_rental"].includes(rentUse) ? <p role="status" className="text-xs text-amber-100">Keep this expense in Needs Input. Review vehicle treatment, home-office eligibility or payment timing in All transactions before confirming.</p> : null}
             </> : null}
@@ -3133,12 +3136,9 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               <DecisionOption checked={vehicleScope === "multiple"} onChange={() => setVehicleScope("multiple")}>Multiple vehicles</DecisionOption>
               {vehicleScope === "multiple" ? <p className="text-xs text-amber-100/80">Use the Vehicle Expense matrix to select transactions, then choose Change treatment and Assign selected expenses to a vehicle. Unassigned expenses remain Needs Input.</p> : null}
               {vehicleWorkflows.length > 1 ? (
-                <label className="block text-xs text-white/60">Vehicle
-                  <select data-deduction-modal-select value={vehicleId} onChange={(event) => setVehicleId(event.target.value)} style={{ colorScheme: "dark" }} className="dark-dropdown mt-1 block w-full rounded-xl border border-white/12 bg-black/30 px-3 py-2 text-sm text-white [color-scheme:dark]">
-                    <option className="bg-[#0f1312] text-white" value="">Select a vehicle</option>
-                    {vehicleWorkflows.map((vehicle) => <option className="bg-[#0f1312] text-white" key={vehicle.id} value={vehicle.id}>{vehicle.displayName}</option>)}
-                  </select>
-                </label>
+                <TaxProfileSelectField label="Vehicle" ariaLabel="Vehicle" value={vehicleId} onChange={setVehicleId}
+                  options={[{value:"",label:"Select a vehicle"}, ...vehicleWorkflows.map(vehicle => ({value:vehicle.id,label:vehicle.displayName}))]}
+                  menuZIndex={30000} />
               ) : <p className="text-xs text-white/50">A Primary vehicle will be created or reused when you confirm one vehicle. Naming it is optional.</p>}
               {vehicleWorkflows.length > 1 ? <label className="flex items-start gap-2 rounded-xl border border-white/10 bg-black/20 p-3 text-xs">
                 <input type="checkbox" checked={vehicleEligibility.allTransactionsAttributed} onChange={(event) => setVehicleEligibility((value) => ({ ...value, allTransactionsAttributed: event.target.checked }))} />
@@ -5288,19 +5288,12 @@ function VehicleMethodControls({
                 aria-label="Business miles"
               />
             </label>
-            <label className="min-w-[170px] text-[10px] font-semibold uppercase tracking-[0.12em] text-white/42">
-              Basis
-              <select
-                value={standardMileageBasis}
-                onChange={(event) => onStandardMileageBasisChange?.(event.target.value)}
-                className="dark-dropdown mt-1 h-9 w-full rounded-[11px] border border-white/10 bg-[#0f1312] px-3 text-sm font-semibold text-white outline-none [color-scheme:dark] focus:ring-2 focus:ring-emerald-300/22"
-                style={{ colorScheme: "dark" }}
-                data-deduction-modal-select
-              >
-                <option className="bg-[#0f1312] text-white" value="records">Based on mileage records</option>
-                <option className="bg-[#0f1312] text-white" value="estimate">Estimate</option>
-              </select>
-            </label>
+            <div className="min-w-[170px]">
+              <TaxProfileSelectField label="Basis" ariaLabel="Mileage basis" value={standardMileageBasis}
+                onChange={value => onStandardMileageBasisChange?.(value)}
+                options={[{value:"records",label:"Based on mileage records"},{value:"estimate",label:"Estimate"}]}
+                menuZIndex={30000} />
+            </div>
             <div className="rounded-[11px] border border-sky-300/12 bg-sky-300/[0.06] px-3 py-2 text-xs text-sky-50">
               {standardMileageMiles ? `${mileagePreview.label} ${standardMileageBasis === "estimate" ? "estimated mileage deduction" : "mileage deduction"}` : "Add business miles"}
             </div>

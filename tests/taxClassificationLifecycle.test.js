@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { mapDeductionTransactionRow } from "../src/components/Tax/Deductions/deductionsWorkspaceViewModel.js";
+import { buildTaxDeductionsLifecycleProjection } from "../src/services/tax/taxDeductionsLifecycleProjection.js";
 
 import {
   buildTaxClassificationJobStatus,
@@ -973,6 +975,48 @@ test("posted GL account change durably queues classification and defers one immu
   assert.equal(supabase.store.tax_workspace_projection_requests.length, workspaceRequestsBefore);
   await processPendingTaxClassificationRuns({ supabase, workerId: "post-change-worker", runBatchSize: 1, transactionBatchSize: 50 });
   assert.equal(supabase.store.tax_workspace_projection_requests.length, workspaceRequestsBefore + 1);
+});
+
+for (const scenario of [
+  { account: "Gas", category: "vehicle_expense", decision: "vehicle_method", percent: 0 },
+  { account: "Meals", category: "business_meals", decision: "business_use_confirmation", percent: 50 },
+  { account: "Phone Bill", category: "utilities", decision: "business_use_percent", percent: 0 },
+  { account: "Rent", category: "rent_lease", decision: "rent_treatment", percent: 0 },
+  { account: "Clothing", category: "unclassified", decision: "category_confirmation", percent: 0 },
+  { account: "Supplies", category: "supplies", decision: null, percent: 100 },
+]) test(`GL reclassification refreshes old and destination questions through the worker: Auto:Gas → ${scenario.account}`, async () => {
+  const destinationRule = rule({ id: "destination-rule", rule_code: `destination_${scenario.account.replaceAll(' ', '_')}`,
+    bookkeeping_category: scenario.account, tax_category: scenario.category,
+    requires_review: scenario.decision !== null, default_deductible_percent: scenario.percent,
+    deductibility_status: scenario.percent === 100 ? "fully_deductible" : scenario.percent === 50 ? "partially_deductible" : "needs_review" });
+  const supabase = makeSupabase(baseStore({ transactionCount: 2, taxDeductionRules: [destinationRule] }));
+  Object.assign(supabase.store.transaction_categorizations[0], { final_qbo_account_id: "old-account", final_qbo_account_name: "Auto:Gas" });
+  Object.assign(supabase.store.transaction_categorizations[1], { final_qbo_account_id: "destination-account", final_qbo_account_name: scenario.account });
+  await processPendingRunFromEvent({ supabase, changeType: TAX_CHANGE_TYPES.QBO_TRANSACTION_POSTED, transactionId: "txn-001" });
+  const project = () => buildTaxDeductionsLifecycleProjection({ businessId: BUSINESS_ID, taxYear: 2026,
+    rows: supabase.store.transaction_tax_classifications.map(row => mapDeductionTransactionRow({ ...row, taxScopeDisposition: "expense_cogs_in_matrix" })) });
+  const before = project();
+  assert.equal(before.activeDecisionGroups.find(group => group.qboAccountId === "old-account")?.actionableTransactionCount, 1);
+  if (scenario.decision) assert.equal(before.activeDecisionGroups.find(group => group.qboAccountId === "destination-account")?.actionableTransactionCount, 1);
+  Object.assign(supabase.store.transaction_categorizations[0], { final_qbo_account_id: "destination-account", final_qbo_account_name: scenario.account });
+  const result = await synchronizeTaxDataChange({ supabase, businessId: BUSINESS_ID, taxYear: 2026,
+    changeType: TAX_CHANGE_TYPES.QBO_TRANSACTION_UPDATED, entityId: "txn-001",
+    metadata: { changedFields: ["final_qbo_account_id", "final_qbo_account_name"] } });
+  assert.equal(result.workspaceStatus, "deferred_until_classification");
+  await processPendingTaxClassificationRuns({ supabase, workerId: "question-regroup-worker", runBatchSize: 1, transactionBatchSize: 50 });
+  const after = project();
+  assert.equal(after.activeDecisionGroups.some(group => group.qboAccountId === "old-account"), false);
+  if (scenario.decision) {
+    assert.equal(after.activeDecisionGroups.length, 1);
+    const destination = after.activeDecisionGroups[0];
+    assert.equal(destination.qboAccountId, "destination-account");
+    assert.equal(destination.decisionType, scenario.decision);
+    assert.equal(destination.actionableTransactionCount, 2);
+    assert.deepEqual([...destination.stableTransactionIds.actionable].sort(), ["txn-001", "txn-002"]);
+  } else assert.equal(after.activeDecisionGroups.length, 0);
+  assert.equal(after.canonicalCount, 2);
+  assert.equal(new Set(supabase.store.transaction_tax_classifications.map(row => row.transaction_id)).size, 2);
+  assert.ok(supabase.store.tax_workspace_projection_requests.length > 0);
 });
 
 test("reviewed transaction fact change is preserved as renewed review, not silently overwritten", async () => {

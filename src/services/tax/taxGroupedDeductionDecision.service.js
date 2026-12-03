@@ -1,4 +1,5 @@
 import { categoryResolutionFacts } from "./taxCategoryResolution.js";
+import { mapDeductionTransactionRow } from "../../components/Tax/Deductions/deductionsWorkspaceViewModel.js";
 import { VEHICLE_WORKFLOW_AUTHORITY } from "./taxVehicleAuthority.js";
 // Atomic application of one customer deduction decision to one explicit GL
 // account/category population. This deliberately does not invoke the generic
@@ -256,14 +257,10 @@ function isEligibleScopedDecisionRow(row = {}, scope = {}, businessId, taxYear) 
 }
 
 function questionSemanticFingerprint(row = {}, decisionType, businessId, taxYear) {
-  return buildTaxQuestionIdentity({ businessId, taxYear, decisionType, row: {
-    qboAccountId: row.source_qbo_account_id || row.metadata?.source_qbo_account_id,
-    taxCategory: row.tax_category,
-    taxTreatment: row.tax_treatment?.type || row.tax_treatment,
-    deductiblePercent: row.deductible_percent,
-    deductibilityStatus: row.deductibility_status,
-    metadata: row.metadata,
-  } }).semanticFingerprint;
+  // Match the workspace and preview identity; raw manifests still protect saves.
+  return buildTaxQuestionIdentity({ businessId, taxYear, decisionType,
+    row: mapDeductionTransactionRow({ ...row, taxScopeDisposition: "expense_cogs_in_matrix" }),
+  }).semanticFingerprint;
 }
 
 function sourceAccountName(row = {}) {

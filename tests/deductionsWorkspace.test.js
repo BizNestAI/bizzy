@@ -946,17 +946,11 @@ test("Tax matrix keeps the YTD totals column visible during horizontal scrolling
   assert.match(matrix, /bg-\[#111614\]/);
 });
 
-test("deduction modal native selects explicitly request a dark popup palette", () => {
+test("deduction question controls use the shared dark dropdown instead of native popup menus", () => {
   const dashboard = fs.readFileSync("src/pages/Tax/TaxDashboard.jsx", "utf8");
-  const deductionSelects = [...dashboard.matchAll(/<select[\s\S]*?<\/select>/g)].map((match) => match[0]);
-
-  assert.ok(deductionSelects.length > 0);
-  for (const select of deductionSelects) {
-    assert.match(select, /data-deduction-modal-select/);
-    assert.match(select, /dark-dropdown/);
-    assert.match(select, /\[color-scheme:dark\]/);
-    assert.match(select, /style=\{\{ colorScheme: "dark" \}\}/);
-    assert.match(select, /option className="bg-\[#0f1312\] text-white"/);
+  assert.doesNotMatch(dashboard, /<select\b/);
+  for (const label of ["Tax category", "What was rented?", "Vehicle", "Basis"]) {
+    assert.ok(dashboard.includes(`<TaxProfileSelectField label="${label}"`) || dashboard.includes(`label="${label}"`));
   }
 });
 
