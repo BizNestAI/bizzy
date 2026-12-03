@@ -1,3 +1,4 @@
+import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
 import { emitTaxDataChanged, TAX_CHANGE_TYPES } from "../../services/tax/taxChangeEvents.js";
 import { previewVehicleCommand, applyVehicleCommand } from "../../services/tax/taxVehicleCommands.service.js";
 import { Router } from "express";
@@ -22,14 +23,14 @@ router.post("/vehicle-mileage/apply", handle(async ({ supabase, businessId, taxY
   saveVehicleMileage({ supabase, businessId, taxYear, actor, input: req.body || {} }), { mutation: true }));
 
 router.post("/vehicle-commands/preview", handle(async ({ supabase, businessId, taxYear, actor, req }) =>
-  previewVehicleCommand({ supabase, businessId, taxYear, actor, input: req.body || {} }), { mutation: true }));
+  previewVehicleCommand({ supabase, businessId, taxYear, actor, input: req.body || {} }), { mutation: true, adminMethod: true }));
 router.post("/vehicle-commands/apply", handle(async ({ supabase, businessId, taxYear, actor, req }) => {
   const result = await applyVehicleCommand({ supabase, businessId, taxYear, actor, input: { previewId: req.body?.previewId, idempotencyKey: req.get("Idempotency-Key") } });
   emitTaxDataChanged({ businessId, taxYear, changeType: TAX_CHANGE_TYPES.CLASSIFICATION_OVERRIDDEN, entityId: result.previewId, userId: actor.userId, metadata: { vehicleCommand: true, correlationId: result.previewId } });
   return result;
-}, { mutation: true }));
+}, { mutation: true, adminMethod: true }));
 
-function handle(operation, { mutation = false } = {}) {
+function handle(operation, { mutation = false, adminMethod = false } = {}) {
   return async (req, res) => {
     setTaxNoStore(res);
     try {
@@ -37,7 +38,8 @@ function handle(operation, { mutation = false } = {}) {
       const businessId = validateBusinessIdInput(req);
       await assertTaxBusinessAccess({ req, businessId, supabase });
       const tenantMode = String(req.tenantContext?.mode || "customer");
-      if (mutation && (String(req.headers?.["x-data-mode"] || "live").toLowerCase() === "demo" || tenantMode === "admin_view")) {
+      const staffMethod = adminMethod && tenantMode === "admin_view" && hasAdminBookkeepingWriteCapability(req.tenantContext) && req.tenantContext.staffUserId;
+      if (mutation && (String(req.headers?.["x-data-mode"] || "live").toLowerCase() === "demo" || (tenantMode === "admin_view" && !staffMethod))) {
         const error = Object.assign(new Error("Tax changes are unavailable in this session."), { status: 403, code: "tax_mutation_forbidden" });
         throw error;
       }
@@ -47,6 +49,7 @@ function handle(operation, { mutation = false } = {}) {
         source: "user",
         tenantMode,
       };
+      if (staffMethod) Object.assign(actor, { userId: req.tenantContext.staffUserId, source: "bizzi_operator", businessId, capabilities: req.tenantContext.capabilities });
       return sendTaxSuccess(res, await operation({ req, supabase, businessId, taxYear, actor }));
     } catch (error) {
       return sendTaxError(res, error, "tax_vehicle_deduction_failed");

@@ -1,6 +1,6 @@
 import { categoryResolutionFacts, categoryResolutionTitle } from "./taxCategoryResolution.js";
 import { isUncategorizedExpenseAccount } from "./taxQboGlNormalizer.js";
-import { vehicleMethodNeedsConfirmation } from "./taxVehicleAuthority.js";
+import { vehicleMethodNeedsConfirmation, isVehicleFuelAccount } from "./taxVehicleAuthority.js";
 // Tax Deductions UI projection
 //
 // This module deliberately works from stable posted-transaction identities.
@@ -118,6 +118,9 @@ export function taxDecisionTypeForRow(row = {}) {
   const account = String(firstValue(row.qboAccountName, row.bookAccount, row.raw?.qboAccountName, row.raw?.source_qbo_account_name) || "").toLowerCase();
   const ruleCode = String(firstValue(row.matchedRuleCode, row.ruleCode, row.raw?.matched_rule_code, row.raw?.rule_code, row.raw?.classification?.rule_code) || "").toLowerCase();
   const treatment = String(firstValue(row.taxTreatment, row.raw?.tax_treatment?.type, row.raw?.classification?.tax_treatment?.type) || "").toLowerCase();
+
+  // Fuel uses the vehicle workflow even when a historical classification is unresolved.
+  if (isVehicleFuelAccount(account)) return "vehicle_method";
 
   // Generic Rent needs a dedicated commercial-premises/home-office authority.
   // Account or merchant text alone must never create an allocation question.
@@ -256,7 +259,7 @@ export function buildTaxDeductionsLifecycleProjection({ rows = [], businessId = 
     counts,
     idsByOutcome,
     decisionGroups,
-    activeDecisionGroups: decisionGroups.filter((group) => group.pendingCount > 0),
+    activeDecisionGroups: decisionGroups.filter((group) => group.pendingCount > 0 && !isVehicleFuelAccount(group.qboAccountName)),
     completedDecisionGroups: decisionGroups.filter((group) => group.pendingCount === 0 && group.reviewedCount > 0),
     sourceRowCount: Array.isArray(rows) ? rows.length : 0,
     canonicalCount: entries.length,

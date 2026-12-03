@@ -143,7 +143,7 @@ export async function classifyNormalizedTransaction({
     transaction,
     profile,
     source,
-    taxCategory: rule.tax_category || "other",
+    taxCategory: vehicleAttributionNeeded ? "vehicle_expense" : rule.tax_category || "other",
     deductibilityStatus: vehicleAttributionNeeded ? DEDUCTIBILITY_STATUSES.NEEDS_REVIEW : rule.deductibility_status,
     deductiblePercent: vehicleAttributionNeeded ? 0 : adjusted.deductiblePercent,
     taxTreatment: vehicleAttributionNeeded ? { type: "vehicle_expense" } : rule.treatment || { type: "ordinary_expense" },

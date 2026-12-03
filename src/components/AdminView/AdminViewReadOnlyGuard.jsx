@@ -40,7 +40,7 @@ export default function AdminViewReadOnlyGuard() {
     const disabled = new WeakMap();
     const apply = () => {
       document.querySelectorAll(".bizzy-app-shell main button, .bizzy-app-shell main input[type='button'], .bizzy-app-shell main input[type='submit']").forEach((element) => {
-        if (!isAdminViewMutationControl(element) || (allowTaxQuestions && element.closest?.("[data-admin-bookkeeping-tax-question]"))) return;
+        if (!isAdminViewMutationControl(element) || (allowTaxQuestions && element.closest?.("[data-admin-bookkeeping-tax-question], [data-admin-bookkeeping-tax-vehicle]"))) return;
         if (!disabled.has(element)) {
           disabled.set(element, {
             disabled: element.disabled,
@@ -57,7 +57,7 @@ export default function AdminViewReadOnlyGuard() {
     const block = (event) => {
       const target = event.target?.closest?.("button,input[type='button'],input[type='submit']");
       if (!target || !target.matches?.(".bizzy-app-shell main *")) return;
-      if (!isAdminViewMutationControl(target) || (allowTaxQuestions && target.closest?.("[data-admin-bookkeeping-tax-question]"))) return;
+      if (!isAdminViewMutationControl(target) || (allowTaxQuestions && target.closest?.("[data-admin-bookkeeping-tax-question], [data-admin-bookkeeping-tax-vehicle]"))) return;
       event.preventDefault();
       event.stopPropagation();
     };

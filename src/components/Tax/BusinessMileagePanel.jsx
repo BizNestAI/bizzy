@@ -9,13 +9,13 @@ const monthName = date => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-U
 const periodLabel = rate => `${monthName(rate.effectiveStart)}–${monthName(rate.effectiveEnd)} ${rate.effectiveStart.slice(0,4)}`;
 const fieldClass = 'mt-1 w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-300/50';
 
-export default function BusinessMileagePanel({ workflows, gasContext, projectionKey = '', taxYear, expanded = false, readOnly, onPreview, onSave, onMethodPreview, onMethodApply }) {
+export default function BusinessMileagePanel({ workflows, gasContext, projectionKey = '', taxYear, expanded = false, readOnly, methodReadOnly = readOnly, onPreview, onSave, onMethodPreview, onMethodApply }) {
   const vehicles = workflows?.vehicles || [];
   return <div className="mt-4 space-y-3">
     {vehicles.filter(v => v.election?.method === 'standard_mileage').map(vehicle => <MileageVehicle
       key={`${vehicle.id}:${vehicle.election.id}:${JSON.stringify(vehicle.mileage?.periods || [])}`}
-      {...{ vehicle, vehicles, gasContext, projectionKey, taxYear: taxYear || workflows?.taxYear || gasContext?.taxYear || Number(vehicle.election.effectiveStart?.slice(0,4) || vehicle.availableRates?.[0]?.effectiveStart?.slice(0,4)), expanded, readOnly, onPreview, onSave, onMethodPreview, onMethodApply }} />)}
-    {vehicles.filter(v => v.election?.method === 'actual_expenses').map(vehicle => <VehicleTreatmentEditor key={vehicle.id} vehicles={vehicles} vehicleId={vehicle.id} defaultAction="amend" triggerLabel="Change vehicle method" compact methodOnly taxYear={taxYear || workflows?.taxYear || gasContext?.taxYear || Number(vehicle.election.effectiveStart?.slice(0,4))} readOnly={readOnly} onPreview={onMethodPreview} onApply={onMethodApply} />)}
+      {...{ vehicle, vehicles, gasContext, projectionKey, taxYear: taxYear || workflows?.taxYear || gasContext?.taxYear || Number(vehicle.election.effectiveStart?.slice(0,4) || vehicle.availableRates?.[0]?.effectiveStart?.slice(0,4)), expanded, readOnly, methodReadOnly, onPreview, onSave, onMethodPreview, onMethodApply }} />)}
+    {vehicles.filter(v => v.election?.method === 'actual_expenses').map(vehicle => <VehicleTreatmentEditor key={vehicle.id} vehicles={vehicles} vehicleId={vehicle.id} defaultAction="amend" triggerLabel="Change vehicle method" compact methodOnly taxYear={taxYear || workflows?.taxYear || gasContext?.taxYear || Number(vehicle.election.effectiveStart?.slice(0,4))} readOnly={methodReadOnly} onPreview={onMethodPreview} onApply={onMethodApply} />)}
   </div>;
 }
 
@@ -30,7 +30,7 @@ function GasContext({ context, vehicleId }) {
   </section>;
 }
 
-export function MileageVehicle({ vehicle, vehicles = [], gasContext, projectionKey, taxYear, expanded = false, readOnly, onPreview, onSave, onMethodPreview, onMethodApply }) {
+export function MileageVehicle({ vehicle, vehicles = [], gasContext, projectionKey, taxYear, expanded = false, readOnly, methodReadOnly = readOnly, onPreview, onSave, onMethodPreview, onMethodApply }) {
   const rates = vehicle.availableRates || [];
   const savedPeriods = vehicle.mileage?.periods || [];
   const savedMiles = members => members.length ? members.reduce((sum,p)=>sum+Math.round(Number(p.businessMiles)*100),0)/100 : "";
@@ -175,7 +175,7 @@ export function MileageVehicle({ vehicle, vehicles = [], gasContext, projectionK
       {rateMismatch ? <p role="alert" className="mt-2 text-xs text-amber-100">Mileage rates changed. Refresh to use the current rates before saving.</p> : null}
       <div className="mt-4 flex justify-end"><button type="button" disabled={!local || !supported || !previewMatches || rateMismatch || Boolean(error) || saving || Boolean(pendingSwitch)} onClick={save} className="rounded-full bg-emerald-300 px-4 py-2 text-xs font-semibold text-black disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-white">{saving?'Saving…':'Save mileage'}</button></div>
     </> : null}
-    <VehicleTreatmentEditor vehicles={vehicles} vehicleId={vehicle.id} defaultAction="amend" triggerLabel="Change vehicle method" compact methodOnly taxYear={taxYear} readOnly={readOnly || saving} onPreview={onMethodPreview} onApply={onMethodApply} />
+    <VehicleTreatmentEditor vehicles={vehicles} vehicleId={vehicle.id} defaultAction="amend" triggerLabel="Change vehicle method" compact methodOnly taxYear={taxYear} readOnly={methodReadOnly || saving} onPreview={onMethodPreview} onApply={onMethodApply} />
     {!locked ? <details className="mt-3 text-xs text-white/50"><summary className="cursor-pointer rounded focus-visible:ring-2">Year-end options</summary><p className="mt-2">Finalizing confirms your annual mileage amount. Later changes require an explicit correction.</p><label className="mt-2 flex gap-2"><input type="checkbox" disabled={saving} checked={finalize} onChange={e=>setFinalize(e.target.checked)} />Finalize year-end mileage</label></details> : null}
     {error ? <p role="alert" className="mt-2 text-xs text-rose-200">{error}</p> : null}
     {savedMessage ? <p role="status" className="mt-2 text-xs text-emerald-100">{savedMessage}</p> : null}

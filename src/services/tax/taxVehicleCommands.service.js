@@ -1,8 +1,10 @@
+import { hasAdminBookkeepingWriteCapability } from "../adminBookkeepingAccess.js";
 import { conflictError, dataUnavailableError, forbiddenBusinessError, validationError } from "./taxErrors.js";
 import { isValidUuid } from "./taxDomain.js";
 import { vehicleTreatmentProvenanceLabel } from "./taxVehicleAuthority.js";
 
-function customer(actor) {
+function customer(actor, businessId) {
+  if (actor.userId && actor.source === "bizzi_operator" && actor.tenantMode === "admin_view" && actor.businessId === businessId && hasAdminBookkeepingWriteCapability(actor)) return;
   if (!actor.userId || actor.source !== "user" || actor.tenantMode === "admin_view") throw forbiddenBusinessError("Customer authorization is required.");
 }
 function uuid(value, field) {
@@ -32,9 +34,10 @@ export function normalizeVehicleCommand(input = {}) {
   };
 }
 export async function previewVehicleCommand({ supabase, businessId, taxYear, actor, input }) {
-  customer(actor);
+  customer(actor, businessId);
   const choices = normalizeVehicleCommand(input);
-  const { data, error } = await supabase.rpc("preview_tax_vehicle_command", { b: businessId, y: Number(taxYear), u: actor.userId, i: choices });
+  if (actor.tenantMode === "admin_view" && choices.action !== "amend") throw forbiddenBusinessError("Bookkeeping Access permits vehicle method amendments only.");
+  const { data, error } = await supabase.rpc(actor.tenantMode === "admin_view" ? "preview_admin_tax_vehicle_method" : "preview_tax_vehicle_command", { b: businessId, y: Number(taxYear), u: actor.userId, i: choices });
   if (error) throw vehicleCommandError(error);
   const plan = data.plan;
   return { previewId: data.previewId, expiresInSeconds: data.expiresInSeconds, affectedCount: plan.affectedCount,
@@ -46,11 +49,11 @@ export async function previewVehicleCommand({ supabase, businessId, taxYear, act
   };
 }
 export async function applyVehicleCommand({ supabase, businessId, taxYear, actor, input }) {
-  customer(actor);
+  customer(actor, businessId);
   const previewId = uuid(input.previewId, "Preview");
   const key = String(input.idempotencyKey || "");
   if (key.length < 16 || key.length > 200) throw validationError("vehicle_command_key_invalid", "A valid retry key is required.");
-  const { data, error } = await supabase.rpc("apply_tax_vehicle_command", { b: businessId, y: Number(taxYear), u: actor.userId, p_id: previewId, k: key });
+  const { data, error } = await supabase.rpc(actor.tenantMode === "admin_view" ? "apply_admin_tax_vehicle_method" : "apply_tax_vehicle_command", { b: businessId, y: Number(taxYear), u: actor.userId, p_id: previewId, k: key });
   if (error) throw vehicleCommandError(error);
   return data;
 }

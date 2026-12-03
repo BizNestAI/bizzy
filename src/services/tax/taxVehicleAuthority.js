@@ -2,6 +2,12 @@ import { TAX_GL_ALIAS_RULES } from "./taxGlAliasRules.js";
 import { normalizeQboGlAccountKey } from "./taxQboGlNormalizer.js";
 const vehicleAccountKeys = new Set(TAX_GL_ALIAS_RULES.filter((rule) => rule.tax_category === "vehicle_expense").flatMap((rule) => rule.aliasKeys));
 
+const fuelAccountKeys = new Set(TAX_GL_ALIAS_RULES.filter(rule => rule.code === "vehicle_fuel_review_gl_v3" || rule.rule_code === "vehicle_fuel_review_gl_v3").flatMap(rule => rule.aliasKeys));
+export function isVehicleFuelAccount(name) {
+  const key = normalizeQboGlAccountKey(name);
+  return fuelAccountKeys.has(key) || /^(auto|automobile|vehicle|motor vehicle|truck|fleet) (gas|fuel|gasoline|petrol|diesel)$/.test(key);
+}
+
 // Protection against bulk automation and finality are independent properties.
 export const VEHICLE_WORKFLOW_AUTHORITY = Symbol("server-validated-vehicle-workflow");
 export function vehicleRowMetadata(row = {}) { return row.metadata || row.raw?.metadata || row.raw?.classification?.metadata || { vehicle_id: row.vehicleId || row.raw?.vehicleId, decision_authority: row.decisionAuthority || row.raw?.decisionAuthority }; }
@@ -15,7 +21,7 @@ export function isVehicleExpenseRow(row = {}) {
   const category = String(row.tax_category || row.taxCategory || row.raw?.tax_category || "").toLowerCase();
   if (metadata.vehicle_scope_released === true && !/vehicle|^auto$/.test(category)) return false;
   const treatment = vehicleTaxTreatmentType(row);
-  return /vehicle|^auto$/.test(category) || String(treatment).startsWith("vehicle_") || vehicleAccountKeys.has(normalizeQboGlAccountKey(row.source_qbo_account_name || row.qboAccountName || row.bookkeeping_category || row.bookkeepingCategory || row.raw?.source_qbo_account_name || ""));
+  return /vehicle|^auto$/.test(category) || String(treatment).startsWith("vehicle_") || isVehicleFuelAccount(row.source_qbo_account_name || row.qboAccountName || row.bookkeeping_category || row.bookkeepingCategory || row.raw?.source_qbo_account_name) || vehicleAccountKeys.has(normalizeQboGlAccountKey(row.source_qbo_account_name || row.qboAccountName || row.bookkeeping_category || row.bookkeepingCategory || row.raw?.source_qbo_account_name || ""));
 }
 export function taxDecisionAuthority(row = {}) {
   const status = row.classification_status || row.classificationStatus || row.status;

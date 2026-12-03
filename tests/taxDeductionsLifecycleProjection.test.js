@@ -116,10 +116,10 @@ test("3. generic Rent remains discoverable without changing identities", () => {
   assert.equal(legacy.unresolvedDifference, 1);
 });
 
-test("4. six annual decisions remain distinct from 430 affected transactions", () => {
+test("4. five question groups and the vehicle workflow cover 430 affected transactions", () => {
   const result = projection();
   assert.equal(result.counts[TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.CUSTOMER_INPUT_REQUIRED], 430);
-  assert.equal(result.activeDecisionGroups.length, 6);
+  assert.equal(result.activeDecisionGroups.length, 5);
   assert.equal(result.entries.filter((entry) => /rent/i.test(entry.row.qboAccountName || "")).every((entry) => entry.decisionId != null), true);
 });
 
@@ -146,20 +146,19 @@ test("canonical GL reclassification moves question membership by account identit
   } : item);
 
   assert.deepEqual(summary([...gas, ...lyftA, ...lyftB]), [
-    { accountId: "gas-account", count: 61 },
     { accountId: "lyft-account-a", count: 8 },
     { accountId: "lyft-account-b", count: 6 },
   ]);
   const onlySix = toGas([...gas, ...lyftA, ...lyftB], new Set(lyftB.map((item) => item.id)));
   assert.deepEqual(summary(onlySix), [
-    { accountId: "gas-account", count: 67 }, { accountId: "lyft-account-a", count: 8 },
+    { accountId: "lyft-account-a", count: 8 },
   ]);
   const allButQuikTrip = toGas(onlySix, new Set(lyftA.slice(1).map((item) => item.id)));
   assert.deepEqual(summary(allButQuikTrip), [
-    { accountId: "gas-account", count: 74 }, { accountId: "lyft-account-a", count: 1 },
+    { accountId: "lyft-account-a", count: 1 },
   ]);
   const allGas = toGas(allButQuikTrip, new Set([lyftA[0].id]));
-  assert.deepEqual(summary(allGas), [{ accountId: "gas-account", count: 75 }]);
+  assert.deepEqual(summary(allGas), []);
   assert.equal(project(allGas).canonicalCount, 75);
 });
 
@@ -324,7 +323,7 @@ test("21. semantic differences, GL accounts, and genuine subjects remain separat
   assert.equal(result.activeDecisionGroups.length, 4);
 });
 
-test("22. diagnosed 15 rule-version groups become 8 questions while conserving 315 unique memberships", () => {
+test("22. rule-version groups become seven questions plus the vehicle workflow without losing transactions", () => {
   const definitions = [
     ["Meals", "business_meals", "ordinary_expense", 50, 90, 81],
     ["Gas", "vehicle_expense", "vehicle_expense", 0, 56, 5],
@@ -343,9 +342,10 @@ test("22. diagnosed 15 rule-version groups become 8 questions while conserving 3
   input.push(...rows(2, "Utilities-single", { status: "needs_review", requiresReview: true, qboAccountId: "Utilities", qboAccountName: "Utilities", taxCategory: "utilities", taxTreatment: "utilities_review", deductiblePercent: 0, deductibilityStatus: "needs_review", ruleVersion: "bizzi-gl-2026-v4" }));
   const result = projection(input);
   const memberships = result.activeDecisionGroups.flatMap((group) => group.stableTransactionIds.actionable);
-  assert.equal(result.activeDecisionGroups.length, 8);
-  assert.equal(memberships.length, 315);
-  assert.equal(new Set(memberships).size, 315);
+  assert.equal(result.activeDecisionGroups.length, 7);
+  assert.equal(result.canonicalCount, 315);
+  assert.equal(memberships.length, 254);
+  assert.equal(new Set(memberships).size, 254);
 });
 
 test('uncategorized expense GLs require bookkeeping follow-up and never create customer tax questions', () => {

@@ -70,3 +70,24 @@ test("mounted vehicle editor previews server totals and reuses the exact confirm
     assert.match(container.textContent, /Treatment saved with audit history/);
   } finally { await act(async () => root.unmount()); await vite.close(); }
 });
+
+test('Bookkeeping Access can open the method dialog while mileage inputs remain read-only', async () => {
+  const container = installDom();
+  const React = await import('react');
+  const { act } = React;
+  const { createRoot } = await import('react-dom/client');
+  const { createServer } = await import('vite');
+  const { default: react } = await import('@vitejs/plugin-react');
+  const vite = await createServer({ configFile: false, plugins: [react()], optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  const { default: Panel } = await vite.ssrLoadModule('/src/components/Tax/BusinessMileagePanel.jsx');
+  const root = createRoot(container);
+  const vehicle = { id: 'vehicle', displayName: 'Primary vehicle', election: { id: 'election', method: 'actual_expenses', effectiveStart: '2026-01-01' } };
+  try {
+    await act(async () => root.render(React.createElement(Panel, { workflows: { vehicles: [vehicle] }, taxYear: 2026, readOnly: true, methodReadOnly: false })));
+    assert.equal(button(container, 'Change vehicle method').hasAttribute('disabled'), false);
+    await act(async () => button(container, 'Change vehicle method').click());
+    assert.ok(elements(document.body, n => n.getAttribute('role') === 'dialog').length);
+    await act(async () => root.render(React.createElement(Panel, { workflows: { vehicles: [vehicle] }, taxYear: 2026, readOnly: true, methodReadOnly: true })));
+    assert.equal(button(container, 'Change vehicle method').hasAttribute('disabled'), true);
+  } finally { await act(async () => root.unmount()); await vite.close(); }
+});

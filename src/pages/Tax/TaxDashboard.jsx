@@ -1043,6 +1043,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
       />
       <div id="deductions-mileage-panel" hidden={hasStandardMileage && !mileageOpen}>
       <BusinessMileagePanel expanded
+        methodReadOnly={readOnly && !canAdminConfirm}
         taxYear={year}
         workflows={deductions.workspaceProjection?.vehicleDeductions}
         gasContext={deductions.workspaceProjection?.gasContext}

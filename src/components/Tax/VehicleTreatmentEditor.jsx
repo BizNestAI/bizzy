@@ -63,7 +63,7 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
     }
     finally { setBusy(false); }
   };
-  return <section className={compact ? "my-3 text-xs text-white/70" : "my-3 rounded-xl border border-emerald-300/20 bg-emerald-300/[0.035] p-3 text-xs text-white/70"}>
+  return <section data-admin-bookkeeping-tax-vehicle={methodOnly || undefined} className={compact ? "my-3 text-xs text-white/70" : "my-3 rounded-xl border border-emerald-300/20 bg-emerald-300/[0.035] p-3 text-xs text-white/70"}>
     <button type="button" disabled={readOnly || busy || unknown} onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup={methodOnly ? "dialog" : undefined} className={`rounded disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/60 ${methodOnly ? "font-normal text-white/52 hover:text-white/80" : "font-semibold text-emerald-100"}`}>{triggerLabel}</button>
     {saved ? <p role="status" className="mt-2 text-emerald-100">{methodOnly ? "Vehicle method updated." : "Treatment saved with audit history."}</p> : null}
     {open && !methodOnly ? <>
