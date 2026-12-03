@@ -347,3 +347,29 @@ test("22. diagnosed 15 rule-version groups become 8 questions while conserving 3
   assert.equal(memberships.length, 315);
   assert.equal(new Set(memberships).size, 315);
 });
+
+test('uncategorized expense GLs require bookkeeping follow-up and never create customer tax questions', () => {
+  for (const name of ['Uncategorized Expense', 'Uncategorized Expenses', 'Uncategorised Expense', 'Expenses:Uncategorized Expense']) {
+    const pending = row('pacific', { qboAccountName: name, qboAccountId: '4', taxCategory: 'unclassified', status: 'needs_review', requiresReview: true,
+      runItem: { lifecycleState: 'blocked_customer_fact' } });
+    const projected = buildTaxDeductionsLifecycleProjection({ rows: [pending], businessId: BUSINESS, taxYear: YEAR });
+    assert.equal(projected.activeDecisionGroups.length, 0);
+    assert.equal(projected.entries[0].outcome, TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.BOOKKEEPING_EVIDENCE_REQUIRED);
+    assert.equal(projected.entries[0].actionOwner, 'bookkeeping_review_required');
+    assert.equal(projected.canonicalCount, 1);
+    assert.equal(projected.counted, 1);
+  }
+});
+
+test('current Clothing account restores its category question without changing amounts or prior decisions', () => {
+  const current = row('pacific', { qboAccountName: 'Clothing', qboAccountId: 'clothing', taxCategory: 'unclassified', status: 'needs_review', requiresReview: true, signedAmount: -112.30, amount: 112.30,
+    raw: { transactionId: 'pacific', source_qbo_account_name: 'Uncategorized Expense' } });
+  const projected = buildTaxDeductionsLifecycleProjection({ rows: [current], businessId: BUSINESS, taxYear: YEAR });
+  assert.equal(projected.activeDecisionGroups.length, 1);
+  assert.equal(projected.activeDecisionGroups[0].qboAccountName, 'Clothing');
+  assert.equal(projected.entries[0].outcome, TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.CUSTOMER_INPUT_REQUIRED);
+  assert.equal(projected.entries[0].actionOwner, 'customer_fact_required');
+  const reviewed = buildTaxDeductionsLifecycleProjection({ rows: [row('old-reviewed', {qboAccountName:'Uncategorized Expense',status:'user_confirmed',taxCategory:'uniforms_work_clothing'})], businessId:BUSINESS,taxYear:YEAR });
+  assert.equal(reviewed.entries[0].outcome,TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.REVIEWED);
+  assert.equal(reviewed.activeDecisionGroups.length,0);
+});

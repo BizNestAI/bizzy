@@ -1,4 +1,5 @@
 import { categoryResolutionFacts, categoryResolutionTitle } from "./taxCategoryResolution.js";
+import { isUncategorizedExpenseAccount } from "./taxQboGlNormalizer.js";
 import { vehicleMethodNeedsConfirmation } from "./taxVehicleAuthority.js";
 // Tax Deductions UI projection
 //
@@ -112,6 +113,7 @@ export function hasStableTaxRuleEvidence(row = {}) {
 export function taxDecisionTypeForRow(row = {}) {
   row = taxRow(row);
   if (isOutsideDeductionsScope(row) || taxScopeForDeductionsRow(row) !== "expense_cogs_in_matrix") return null;
+  if (hasUncategorizedExpenseAccount(row)) return null;
   const category = String(firstValue(row.taxCategory, row.tax_category) || "").toLowerCase();
   const account = String(firstValue(row.qboAccountName, row.bookAccount, row.raw?.qboAccountName, row.raw?.source_qbo_account_name) || "").toLowerCase();
   const ruleCode = String(firstValue(row.matchedRuleCode, row.ruleCode, row.raw?.matched_rule_code, row.raw?.rule_code, row.raw?.classification?.rule_code) || "").toLowerCase();
@@ -142,6 +144,7 @@ export function requiresCustomerTaxDecision(row = {}) {
 
 export function isSupportedStandardRuleEstimate(row = {}) {
   row = taxRow(row);
+  if (hasUncategorizedExpenseAccount(row)) return false;
   if (taxClassificationBucketForDeductions(row) !== "needs_review") return false;
   if (taxScopeForDeductionsRow(row) !== "expense_cogs_in_matrix") return false;
   if (!hasStableTaxRuleEvidence(row) || requiresCustomerTaxDecision(row)) return false;
@@ -163,6 +166,7 @@ export function taxDeductionsLifecycleOutcomeForRow(row = {}) {
   if (bucket === "failed") return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.TECHNICAL_UPDATE_PENDING;
   if (bucket === "needs_tax_review") return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.TAX_REVIEW_REQUIRED;
   if (["user_confirmed", "accountant_confirmed", "bizzi_operator_confirmed"].includes(bucket)) return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.REVIEWED;
+  if (hasUncategorizedExpenseAccount(row)) return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.BOOKKEEPING_EVIDENCE_REQUIRED;
   if (bucket === "auto_classified") return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.STANDARD_RULE_APPLIED;
   if (isSupportedStandardRuleEstimate(row)) return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.STANDARD_RULE_ESTIMATED_NO_ACTION;
   if (requiresCustomerTaxDecision(row)) return TAX_DEDUCTIONS_LIFECYCLE_OUTCOMES.CUSTOMER_INPUT_REQUIRED;
@@ -177,6 +181,10 @@ export function taxActionOwnerForRow(row = {}) {
   if (["queued", "processing"].includes(runState)) return TAX_ACTION_OWNERS.SYSTEM_PROCESSING;
   if (["retry_scheduled", "failed_retryable"].includes(runState) && (row.runItem?.nextRetryAt || row.runItem?.next_retry_at)) return TAX_ACTION_OWNERS.SYSTEM_RETRY;
   if (runState === "failed_terminal") return TAX_ACTION_OWNERS.TERMINAL_SYSTEM_FAILURE;
+  if (hasUncategorizedExpenseAccount(row) && !isOutsideDeductionsScope(row)
+    && !["excluded", "user_confirmed", "bizzi_operator_confirmed", "accountant_confirmed"].includes(taxClassificationBucketForDeductions(row))) {
+    return TAX_ACTION_OWNERS.BOOKKEEPING_REVIEW_REQUIRED;
+  }
   if (runState === "blocked_customer_fact") return TAX_ACTION_OWNERS.CUSTOMER_FACT_REQUIRED;
   if (runState === "blocked_bookkeeping") return TAX_ACTION_OWNERS.BOOKKEEPING_REVIEW_REQUIRED;
   if (runState === "blocked_tax_mapping") return TAX_ACTION_OWNERS.BIZZI_TAX_MAPPING_REQUIRED;
@@ -268,6 +276,12 @@ export function buildTaxDeductionsLifecycleProjection({ rows = [], businessId = 
 
 function taxRow(row) {
   return row != null && typeof row === "object" && !Array.isArray(row) ? row : {};
+}
+
+function hasUncategorizedExpenseAccount(row) {
+  return isUncategorizedExpenseAccount(firstValue(row.qboAccountName, row.bookAccount, row.source_qbo_account_name,
+    row.raw?.qboAccountName, row.raw?.source_qbo_account_name, row.raw?.classification?.source_qbo_account_name,
+    row.metadata?.source_qbo_account_name));
 }
 
 // The former dashboard combined coverage counters with source-snapshot

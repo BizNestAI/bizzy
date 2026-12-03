@@ -6171,23 +6171,14 @@ function DashboardSkeleton({ slow = false }) {
           </div>
         </div>
         <div className="relative mt-5 min-h-[360px] overflow-hidden rounded-[18px] border border-white/[0.08] bg-black/[0.18] px-4 py-8">
-          <div aria-hidden="true" className="absolute inset-x-8 top-12 space-y-14">
-            {Array.from({ length: 4 }).map((_, index) => (
-              <SkeletonLine key={index} className="h-px w-full bg-white/[0.08]" />
-            ))}
-          </div>
-          <div aria-hidden="true" className="absolute inset-x-12 bottom-20 h-28 rounded-[50%] border-t-2 border-emerald-300/40" />
           <div className="absolute inset-0 flex items-center justify-center px-4 text-center">
-            <div className="max-w-md">
-              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-300">
-                <div className="flex gap-[6px]" aria-hidden="true">
-                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-300 animate-dot-bounce motion-reduce:animate-none" style={{ animationDelay: "0ms" }} />
-                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-300 animate-dot-bounce motion-reduce:animate-none" style={{ animationDelay: "120ms" }} />
-                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-300 animate-dot-bounce motion-reduce:animate-none" style={{ animationDelay: "240ms" }} />
-                </div>
+            <div className="max-w-sm">
+              <div aria-hidden="true" className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-300/[0.07] ring-1 ring-inset ring-emerald-300/10">
+                <Loader2 className="h-6 w-6 text-emerald-200 motion-safe:animate-spin motion-reduce:hidden" />
+                <span className="hidden h-2.5 w-2.5 rounded-full bg-emerald-200 motion-reduce:block" />
               </div>
-              <p className="mt-3 text-sm font-semibold text-white">Loading your tax overview…</p>
-              <p className="mt-1 text-sm leading-6 text-white/56">
+              <p className="mt-4 text-sm font-semibold text-white">Loading your tax overview…</p>
+              <p className="mt-1.5 text-xs leading-relaxed text-white/52">
                 {slow
                   ? "This is taking longer than expected. You can stay here or return shortly."
                   : "Fetching your profile, transactions, deductions, and estimate."}

@@ -103,7 +103,8 @@ test('old Uncategorized question cannot confirm whole loan payments before recla
   for(const row of store.transaction_tax_classifications) Object.assign(row,{source_qbo_account_id:'4',source_qbo_account_name:'Uncategorized Expense',tax_category:'unclassified',tax_treatment:{type:'unclassified'},
     book_amount:row.transaction_id==='txn-0'?-112.30:-517.55,metadata:{transaction_source_fingerprint:'old-placeholder',taxonomy_type:'split_transaction'}});
   const payload=publish(db);
-  await assert.rejects(createGroupedDecisionPreview({supabase:db,businessId:bid,taxYear:2026,groupId:payload.questionGroups[0].id,projectionId:'projection',sourceFingerprint:'source',actor:{userId:'customer',source:'user'}}),e=>e.code==='scope_account_changed');
+  assert.equal(payload.questionGroups.length,0);
+  await assert.rejects(createGroupedDecisionPreview({supabase:db,businessId:bid,taxYear:2026,groupId:'legacy-uncategorized-question',projectionId:'projection',sourceFingerprint:'source',actor:{userId:'customer',source:'user'}}),e=>e.code==='grouped_decision_group_not_found');
   assert.equal(rpcCalls.length,0);assert.equal(store.tax_grouped_deduction_decision_previews.length,0);
 });
 

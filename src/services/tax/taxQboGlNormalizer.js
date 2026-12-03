@@ -9,6 +9,11 @@ export function normalizeQboGlAccountKey(value) {
     .trim();
 }
 
+export function isUncategorizedExpenseAccount(value) {
+  const leaf = String(value || "").split(":").at(-1);
+  return /^(uncategorized|uncategorised)( expenses?)?$/.test(normalizeQboGlAccountKey(leaf));
+}
+
 export function buildQboGlAccountEvidence({
   categorization = {},
   qboPostedTransaction = {},
