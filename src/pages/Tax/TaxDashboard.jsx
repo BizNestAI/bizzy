@@ -2889,9 +2889,11 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
   const simpleCategoryQuestion = action.kind === "category_confirmation";
   let categoryAnswerValid = true;
   if (categoryQuestion) { try { categoryTreatmentForAnswer({ taxCategory: resolutionTaxCategory, businessPurposeConfirmed, rentUse, currentYearConfirmed }, action.kind); } catch { categoryAnswerValid = false; } }
-  const requiresPercent = action.kind === "business_use_percent" || (action.kind === "utility_allocation" && !dedicatedPremises);
+  const percentageQuestion = ["business_use_percent", "utility_allocation"].includes(action.kind);
+  const requiresPercent = percentageQuestion && !dedicatedPremises;
   const hasPercentInput = dedicatedPremises || String(businessUsePercent).trim() !== "";
   const percentValue = dedicatedPremises ? 100 : Number(businessUsePercent);
+  const percentValid = hasPercentInput && Number.isFinite(percentValue) && percentValue >= 0 && percentValue <= 100;
   const vehicleDecisionUnresolved = action.kind === "vehicle_method" && vehicleMethod === "not_sure";
   const vehicleMixedPercentValid = /^\d{1,2}(?:\.\d{1,2})?$/.test(String(businessUsePercent)) && percentValue > 0 && percentValue < 100;
   const standardMileageEligible = vehicleEligibility.ownedOrLeased && vehicleEligibility.firstYearAvailable && vehicleEligibility.fleetUnderFive && vehicleEligibility.noDisallowedDepreciation;
@@ -2926,6 +2928,8 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
       : vehicleMethod === "not_sure" || vehiclePreviewPercent == null
         ? "Not estimated yet"
         : `${formatDeductiblePercent(vehiclePreviewPercent)} · ${formatCurrencyLocal(vehicleExpenseEstimate?.deductibleAmount || 0)}`
+    : percentageQuestion
+      ? percentValid ? `${formatDeductiblePercent(percentValue)} · ${formatCurrencyLocal(Math.round(actionGrossTotal * percentValue) / 100)}` : "Not estimated yet"
     : actionEstimatedTotal > 0
       ? `${formatDeductiblePercent(group.deductiblePercent)} estimated · ${formatCurrencyLocal(actionEstimatedTotal)}`
       : action.kind === "business_use_percent" || action.kind === "utility_allocation"
@@ -2936,7 +2940,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
     previewState,
     serverPreview,
     previewRows: rows,
-    answer: action.kind === "vehicle_method" && vehicleMethod ? "vehicle_method" : businessUseAnswer,
+    answer: percentageQuestion ? (hasPercentInput ? "business_use_percent" : "") : action.kind === "vehicle_method" && vehicleMethod ? "vehicle_method" : businessUseAnswer,
     personalExceptionIds: exceptionIds,
     selectedRowCount: selectedRows.length,
     readOnly,
@@ -2947,7 +2951,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
     vehicleDecisionUnresolved,
     vehicleDecisionValid,
     requiresPercent,
-    percentValid: hasPercentInput && Number.isFinite(percentValue) && percentValue >= 0 && percentValue <= 100,
+    percentValid,
     changingReviewedEstimate,
     confirmRetroactiveChange,
   });
@@ -2967,10 +2971,10 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
           idempotencyKey,
           previewId: serverPreview.previewId,
           taxCategory: categoryQuestion ? resolutionTaxCategory : undefined, businessPurposeConfirmed: categoryQuestion ? businessPurposeConfirmed : undefined, rentUse: categoryQuestion ? rentUse : undefined, currentYearConfirmed: categoryQuestion ? currentYearConfirmed : undefined,
-          answer: categoryQuestion ? "category_confirmation" : action.kind === "vehicle_method" ? "vehicle_method" : requiresPercent ? "business_use_percent" : businessUseAnswer,
+          answer: categoryQuestion ? "category_confirmation" : action.kind === "vehicle_method" ? "vehicle_method" : percentageQuestion ? "business_use_percent" : businessUseAnswer,
           vehicleMethod: action.kind === "vehicle_method" ? vehicleMethod : null,
           actualExpenseUse: action.kind === "vehicle_method" && vehicleMethod === "actual_expense" ? actualExpenseUse : null,
-          businessUsePercent: action.kind === "vehicle_method" && actualExpenseUse === "mixed_use" ? businessUsePercent : requiresPercent ? percentValue : null,
+          businessUsePercent: action.kind === "vehicle_method" && actualExpenseUse === "mixed_use" ? businessUsePercent : percentageQuestion ? percentValue : null,
           personalExceptionIds: businessUseAnswer === "some_personal" ? exceptionIds : [],
           vehicleId: action.kind === "vehicle_method" ? vehicleId : null,
           vehicleScope: action.kind === "vehicle_method" ? vehicleScope : null,
