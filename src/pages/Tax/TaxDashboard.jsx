@@ -1,3 +1,4 @@
+import { GL_CATEGORY_DEFAULT_OPTIONS } from "../../services/tax/taxCategoryResolution.js";
 import { countTaxTransactionTabs, filterTaxTransactionTabs, taxTransactionStatusPresentation } from "../../services/tax/taxTransactionTabs.js";
 import AdminTaxTreatmentConfirmation from "../../components/Tax/AdminTaxTreatmentConfirmation.jsx";
 import { canConfirmSimpleTaxTreatment } from "../../services/tax/taxSimpleTreatmentConfirmation.js";
@@ -1362,7 +1363,7 @@ function DeductionDecisionRulesPanel({ rules = [], setupOptions = [], vehicles =
       <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-left focus:outline-none focus:ring-2 focus:ring-emerald-300/35">
         <div>
           <div className="text-sm font-semibold text-emerald-50">Rules & business-use defaults</div>
-          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-white/50">Saved rules apply to matching GL accounts for this business and tax year. Individual transaction answers do not always create a reusable rule. Standard tax rules also apply automatically.</p>
+          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-white/50">Saved rules apply to matching GL accounts for this business and tax year. Ordinary GL-account category answers save an editable default for future matching expenses. Standard tax rules also apply automatically.</p>
         </div>
         <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-emerald-100/60 transition group-open:rotate-180" aria-hidden="true" />
       </summary>
@@ -1428,28 +1429,30 @@ function DeductionDecisionRulesPanel({ rules = [], setupOptions = [], vehicles =
 }
 
 function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
+  const [category, setCategory] = useState("");
   const [percent, setPercent] = useState("");
   const [vehicleMethod, setVehicleMethod] = useState("actual_expense");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    setCategory(rule?.taxCategory || "");
     setPercent(rule?.deductiblePercent == null ? "" : String(rule.deductiblePercent));
     setVehicleMethod(String(rule?.taxTreatment || "").includes("standard_mileage") ? "standard_mileage" : "actual_expense");
     setSaving(false);
     setError("");
-  }, [rule?.deductiblePercent, rule?.id, rule?.taxTreatment]);
+  }, [rule?.deductiblePercent, rule?.id, rule?.taxTreatment, rule?.taxCategory]);
 
   if (!rule) return null;
   if (typeof document === "undefined") return null;
   const isVehicle = isVehicleDeductionRule(rule);
   const numericPercent = Number(percent);
   const percentValid = Number.isFinite(numericPercent) && numericPercent >= 0 && numericPercent <= 100;
-  const canSave = !readOnly && (vehicleMethod === "standard_mileage" || percentValid);
+  const canSave = !readOnly && (rule.categoryDefault ? GL_CATEGORY_DEFAULT_OPTIONS.some(option => option.value === category) : (vehicleMethod === "standard_mileage" || percentValid));
   const save = async () => {
     if (!canSave) return;
     const normalizedPercent = vehicleMethod === "standard_mileage" ? 0 : numericPercent;
-    const changes = {
+    const changes = rule.categoryDefault ? categoryTreatmentForAnswer({ taxCategory: category, businessPurposeConfirmed: true }, "category_confirmation") : {
       taxCategory: rule.taxCategory,
       deductibilityStatus: deductionStatusForPercent(normalizedPercent),
       deductiblePercent: normalizedPercent,
@@ -1462,7 +1465,7 @@ function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
     setSaving(true);
     setError("");
     try {
-      await onSave?.({ ruleId: rule.id, changes, decisionType: isVehicle ? "vehicle_method" : "business_use_percent" });
+      await onSave?.({ ruleId: rule.id, changes, decisionType: rule.categoryDefault ? "category_confirmation" : isVehicle ? "vehicle_method" : "business_use_percent" });
     } catch (err) {
       setError(err?.message || "Could not update this deduction rule.");
     } finally {
@@ -1492,7 +1495,8 @@ function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
             <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-sm text-white/72"><input type="radio" name="vehicle-deduction-method" checked={vehicleMethod === "actual_expense"} onChange={() => setVehicleMethod("actual_expense")} /><span><span className="font-semibold text-white/86">Actual expenses</span><span className="mt-0.5 block text-xs text-white/46">Use the business-use percentage below.</span></span></label>
           </fieldset>
         ) : null}
-        {vehicleMethod !== "standard_mileage" ? (
+        {rule.categoryDefault ? <div className="mt-4"><TaxProfileSelectField label="Tax category" ariaLabel="Default tax category" value={category} onChange={setCategory} options={GL_CATEGORY_DEFAULT_OPTIONS} menuZIndex={300000} /><p className="mt-2 text-xs text-white/55">Applies automatically to future matching expenses in this tax year. Existing reviewed decisions stay unchanged.</p></div> : null}
+        {!rule.categoryDefault && vehicleMethod !== "standard_mileage" ? (
           <label className="mt-4 block text-sm font-semibold text-white/82">Business-use percentage<input type="number" min="0" max="100" step="0.01" value={percent} onChange={(event) => setPercent(event.target.value)} className="mt-2 block w-full rounded-xl border border-white/12 bg-black/20 px-3 py-2 text-sm text-white outline-none focus:border-emerald-300/45" /></label>
         ) : null}
         {error ? <div className="mt-3 rounded-xl border border-rose-300/20 bg-rose-400/[0.08] px-3 py-2 text-xs text-rose-100">{error}</div> : null}
@@ -3112,6 +3116,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               {rentUse && !["business_premises","equipment_rental"].includes(rentUse) ? <p role="status" className="text-xs text-amber-100">Keep this expense in Needs Input. Review vehicle treatment, home-office eligibility or payment timing in All transactions before confirming.</p> : null}
             </> : null}
             <label className="flex gap-2 text-xs"><input type="checkbox" checked={businessPurposeConfirmed} onChange={event=>{setBusinessPurposeConfirmed(event.target.checked);setBusinessUseAnswer(event.target.checked ? "all_business" : "");}} />{CATEGORY_RESOLUTION_POLICIES[resolutionTaxCategory]?.confirmation || "I confirm this category applies to these expenses."}</label>
+            {action.kind === "category_confirmation" && GL_CATEGORY_DEFAULT_OPTIONS.some(option => option.value === resolutionTaxCategory) ? <p className="text-xs text-white/50">Saves an editable default for future expenses in this GL account for {taxYear}.</p> : null}
             {simpleCategoryQuestion ? <div className="rounded-xl bg-white/[0.04] px-3 py-3 text-sm" aria-live="polite">
               <p className="text-white/60">Estimated deductible amount</p>
               <p className="mt-1 font-semibold">{selectedCategoryEstimate ? `${formatCurrencyLocal(selectedCategoryEstimate.amount)} (${selectedCategoryEstimate.percent}%)` : "Choose a category to see the amount."}</p>

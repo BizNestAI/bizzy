@@ -22,6 +22,7 @@ for (const mode of ['customer', 'admin']) test(`${mode} category questions recat
   const migration=readFileSync('supabase/migrations/20261105120000_tax_category_resolution.sql','utf8');db.check(db.sql(migration));db.check(db.sql(migration));
   const catalogMigration=readFileSync('supabase/migrations/20261202090000_tax_trades_category_catalog.sql','utf8');db.check(db.sql(catalogMigration));db.check(db.sql(catalogMigration));
   const authorityMigration=readFileSync('supabase/migrations/20261202100000_admin_tax_question_authority.sql','utf8');db.check(db.sql(authorityMigration));db.check(db.sql(authorityMigration));
+  const defaultsMigration=readFileSync('supabase/migrations/20261205120000_gl_tax_category_defaults.sql','utf8');db.check(db.sql(defaultsMigration));db.check(db.sql(defaultsMigration));
   db.check(db.sql(`update public.transaction_tax_classifications set tax_category='unclassified',source_qbo_account_id='unknown',source_qbo_account_name='Entertainment',tax_treatment='{"type":"unclassified"}',deductibility_status='needs_review',deductible_percent=0,metadata='{}' where transaction_id in(select id from public.bank_transactions order by id limit 4);`));
   db.check(db.sql(`update public.transaction_tax_classifications set tax_category='business_meals',source_qbo_account_id='meals',source_qbo_account_name='Meals',tax_treatment='{"type":"business_meals","substantiation_required":true}',deductibility_status='partially_deductible',deductible_percent=50,metadata='{}' where transaction_id in(select id from public.bank_transactions order by id offset 4 limit 2);`));
   const query=(sql)=>{const r=db.sql(sql,'service_role');if(r.status)return {error:{code:(r.stderr.match(/ERROR:\s+([A-Z0-9]+)/)||[])[1],message:r.stderr}};return {data:r.stdout.trim()?JSON.parse(r.stdout.trim()):null,error:null};};
@@ -59,7 +60,7 @@ for (const mode of ['customer', 'admin']) test(`${mode} category questions recat
   db.check(db.sql(`update public.tax_grouped_deduction_decision_previews set scope=jsonb_set(scope,'{workspace_source_fingerprint}','"stale"') where id=${lit(previewId)};`));
   await assert.rejects(submit(),e=>e.code==='stale_preview');
   db.check(db.sql(`update public.tax_grouped_deduction_decision_previews set scope=jsonb_set(scope,'{workspace_source_fingerprint}',to_jsonb(repeat('a',64))) where id=${lit(previewId)};`));
-  const result=await submit();assert.equal(result.appliedCount,4);assert.equal(result.rule,null);assert.equal(query('select count(*) from public.tax_deduction_rules;').data,before,'no future account-wide rule created');
+  const result=await submit();assert.equal(result.appliedCount,4);assert.equal(result.rule.taxCategory,'job_materials');assert.equal(result.rule.categoryDefault,true);assert.equal(query('select count(*) from public.tax_deduction_rules;').data,before+1,'one durable account default');
   const replay=await submit();assert.equal(replay.appliedCount,4);await assert.rejects(submit({input:{...answer,taxCategory:'bank_fees'}}),e=>e.code==='idempotency_payload_conflict');assert.equal(query('select count(*) from public.tax_classification_overrides;').data,4);
   const after=query(`select jsonb_agg(c) from public.transaction_tax_classifications c where source_qbo_account_id='unknown';`).data;
   assert.ok(after.every(r=>r.classification_status===(mode==='customer'?'user_confirmed':'bizzi_operator_confirmed')));
@@ -81,16 +82,16 @@ for (const mode of ['customer', 'admin']) test(`${mode} category questions recat
   await confirmGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,actor,input:{previewId:mealsPreview.previewId,idempotencyKey:'meals-admin-test-command-0001',answer:'all_business'}});
   assert.ok(query("select jsonb_agg(c) from public.transaction_tax_classifications c where source_qbo_account_id='meals';").data.every(r=>r.deductible_percent===50&&r.classification_status===(mode==='customer'?'user_confirmed':'bizzi_operator_confirmed')));
   const afterMeals=await buildAndPersistTaxWorkspaceAfterDecision({supabase,businessId:B,taxYear:2026});
-  const gasGroup=afterMeals.payload.questionGroups.find(g=>g.decisionType==='vehicle_method');assert.ok(gasGroup);
-  const protectedBefore=query("select jsonb_agg(c order by transaction_id) from public.transaction_tax_classifications c where user_override=true and source_qbo_account_id='gas';").data;
-  const gasPreview=await createGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,groupId:gasGroup.id,projectionId:afterMeals.projectionId,sourceFingerprint:afterMeals.payload.sourceFingerprint,actor});
-  assert.equal(gasPreview.actionableCount,64);
-  await confirmGroupedDecisionPreview({supabase,businessId:B,taxYear:2026,actor,input:{previewId:gasPreview.previewId,idempotencyKey:'gas-admin-test-command-00001',answer:'vehicle_method',vehicleScope:'one',vehicleMethod:'actual_expense',actualExpenseUse:'mixed_use',businessUsePercent:60}});
-  const gasRows=query(`select jsonb_agg(c) from public.transaction_tax_classifications c where transaction_id in (${gasPreview.transactions.map(t=>lit(t.transactionId)).join(',')});`).data;
-  assert.equal(gasRows.length,64);assert.ok(gasRows.every(r=>r.deductible_percent===60&&r.classification_status===(mode==='customer'?'user_confirmed':'bizzi_operator_confirmed')));
-  const election=query("select to_jsonb(e) from public.tax_vehicle_method_elections e where status='active';").data;
-  assert.equal(election.authority,mode==='customer'?'customer':'bizzi_operator');assert.equal(election.elected_by,actor.userId);
-  assert.deepEqual(query(`select jsonb_agg(c order by transaction_id) from public.transaction_tax_classifications c where transaction_id in (${protectedBefore.map(r=>lit(r.transaction_id)).join(',')});`).data,protectedBefore);
+  assert.equal(afterMeals.payload.questionGroups.some(g=>g.decisionType==='vehicle_method'),false,'Gas retains the dedicated vehicle workflow');
+  assert.equal(query("select count(*) from public.transaction_tax_classifications where source_qbo_account_id='gas' and user_override=true;").data,6);
+  // Replaying migration/history recovery must not duplicate or replace the saved default.
+  db.check(db.sql(defaultsMigration));
+  assert.equal(query("select count(*) from public.tax_deduction_rules where version='tax-gl-category-default-v1';").data,1);
+  db.check(db.sql("delete from public.tax_deduction_rules where version='tax-gl-category-default-v1';"));
+  db.check(db.sql(defaultsMigration));
+  assert.equal(query("select count(*) from public.tax_deduction_rules where version='tax-gl-category-default-v1' and source_reference like 'gl_category_default:completed_operation:%';").data,1,'recover a default from the genuine completed answer');
+  db.check(db.sql(defaultsMigration));
+  assert.equal(query("select count(*) from public.tax_deduction_rules where version='tax-gl-category-default-v1';").data,1,'history recovery is idempotent');
   assert.notEqual(db.sql(`update public.transaction_tax_classifications set tax_category='unresolved' where transaction_id=${lit(ids[0])};`).status,0);
   assert.notEqual(db.sql(`select public.apply_grouped_tax_category_decision_from_preview(null,null,null,null,null,null,null,null,null,null,null,null,null,null);`,'authenticated').status,0);
  }finally{db.cleanup();}

@@ -1,4 +1,4 @@
-import { assertFinalTaxCategory } from "./taxCategoryResolution.js";
+import { assertFinalTaxCategory, GL_CATEGORY_DEFAULT_OPTIONS, categoryTreatmentForAnswer } from "./taxCategoryResolution.js";
 import { isVehicleExpenseRow } from "./taxVehicleAuthority.js";
 // Explicit, company-scoped deduction decisions. These are intentionally kept
 // separate from inferred classification statuses: a card is only shown when a
@@ -8,6 +8,19 @@ import { conflictError, validationError, notFoundError } from "./taxErrors.js";
 import { getTaxClassification } from "./taxClassification.repository.js";
 import { getPostedTransactionForTax } from "./taxPostedTransaction.repository.js";
 import { normalizeQboGlAccountKey } from "./taxQboGlNormalizer.js";
+
+export const GL_CATEGORY_DEFAULT_VERSION = "tax-gl-category-default-v1";
+
+
+export function buildGlCategoryDefault({ businessId, taxYear, accountName, qboAccountId, input, actor, current } = {}) {
+  if (!qboAccountId || !GL_CATEGORY_DEFAULT_OPTIONS.some(({ value }) => value === input?.taxCategory)) return null;
+  const changes = categoryTreatmentForAnswer({ ...input, businessPurposeConfirmed: true }, "category_confirmation");
+  const rule = buildTaxDeductionDecisionRule({ businessId, taxYear, accountName, input: changes, actor, current });
+  return { ...rule, version: GL_CATEGORY_DEFAULT_VERSION,
+    rule_code: `gl_category_default_${String(qboAccountId)}`,
+    match_conditions: { qbo_account_ids: [String(qboAccountId)] },
+    source_reference: `gl_category_default:${actor?.userId || "customer"}` };
+}
 
 export const TAX_DEDUCTION_DECISION_RULE_VERSION = "tax-deduction-decision-v1";
 
@@ -72,7 +85,11 @@ export async function updateTaxDeductionDecisionRule({ supabase, businessId, tax
   if (!current) throw notFoundError("deduction_decision_rule_not_found", "This deduction rule is no longer available for this company.", { ruleId });
   if (isVehicleExpenseRow(current)) throw conflictError("vehicle_change_requires_preview", "Use Change treatment for the vehicle/year to preview and recalculate this change.");
   const accountName = String(current.bookkeeping_category || current.match_conditions?.qbo_account_name_keys?.[0] || "").trim();
-  const rule = buildTaxDeductionDecisionRule({ businessId, taxYear: year, accountName, classification: current, input, actor, current });
+  const rule = current.version === GL_CATEGORY_DEFAULT_VERSION
+    ? buildGlCategoryDefault({ businessId, taxYear: year, accountName,
+      qboAccountId: current.match_conditions?.qbo_account_ids?.[0], input, actor, current })
+    : buildTaxDeductionDecisionRule({ businessId, taxYear: year, accountName, classification: current, input, actor, current });
+  if (!rule) throw validationError("invalid_category_default", "Choose a supported tax category. Vehicle, rent and utilities use their dedicated workflows.");
   const saved = await updateDecisionRuleRow({ supabase, existingId: current.id, businessId, taxYear: year, rule });
   return toTaxDeductionDecisionRule(saved || { ...current, ...rule });
 }
@@ -135,6 +152,7 @@ export function toTaxDeductionDecisionRule(row = {}) {
   return {
     id: row.id || null,
     editable: isExplicitTaxDeductionDecisionRule(row),
+    categoryDefault: row.version === GL_CATEGORY_DEFAULT_VERSION,
     qboAccountId: row.qbo_account_id || row.match_conditions?.qbo_account_ids?.[0] || null,
     accountName,
     accountKey: normalizeQboGlAccountKey(accountName),
@@ -150,7 +168,7 @@ export function toTaxDeductionDecisionRule(row = {}) {
 
 function isExplicitTaxDeductionDecisionRule(row = {}) {
   if (!row || typeof row !== "object") return false;
-  if (row.version === TAX_DEDUCTION_DECISION_RULE_VERSION) return true;
+  if ([TAX_DEDUCTION_DECISION_RULE_VERSION, GL_CATEGORY_DEFAULT_VERSION].includes(row.version)) return true;
   // Preserve real decisions written by the prior explicit-override workflow,
   // but never infer a decision from a classification status alone.
   return row.scope === "business_override" && /^user-confirmed override by /i.test(String(row.source_reference || ""));

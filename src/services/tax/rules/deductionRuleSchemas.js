@@ -9,6 +9,7 @@ const STRING_ARRAY_KEYS = new Set([
   "entity_types",
   "taxonomy_types",
   "job_costing_tags",
+  "qbo_account_ids",
   "qbo_account_names",
   "qbo_account_name_keys",
   "qbo_account_type_keys",

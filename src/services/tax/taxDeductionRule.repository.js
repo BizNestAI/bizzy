@@ -154,7 +154,7 @@ function ruleMatchDetails(rule, ctx = {}) {
     spec += 20;
     reasons.push(`entity_type=${rule.entity_type}`);
   }
-  if (rule.bookkeeping_category) {
+  if (rule.bookkeeping_category && !rule.match_conditions?.qbo_account_ids?.length) {
     if (!sameTaxGlText(rule.bookkeeping_category, ctx.bookkeeping_category || ctx.qbo_account_name || ctx.normalized_qbo_account_name)) return noMatch();
     spec += 40;
     reasons.push(`bookkeeping_category=${rule.bookkeeping_category}`);
@@ -198,6 +198,10 @@ function matchConditions(conditions, ctx) {
 
 function matchCondition(key, expected, ctx) {
   const actual = ctx[key];
+  if (key === "qbo_account_ids") {
+    const matched = expected.includes(String(ctx.qbo_account_id || ""));
+    return matched ? { matched: true, specificity: 120, exactGlAlias: true, reason: "QuickBooks account ID matched" } : noMatch();
+  }
   if (key === "vendor_names") return matchAnyText(expected, [ctx.vendor, ctx.counterparty, ctx.merchant], "vendor");
   if (key === "merchant_regex") return matchRegex(expected, [ctx.merchant, ctx.vendor, ctx.counterparty], "merchant_regex");
   if (key === "description_regex") return matchRegex(expected, [ctx.description, ctx.memo], "description_regex");

@@ -6,6 +6,8 @@ import {
   TAX_DEDUCTION_DECISION_RULE_VERSION,
   __testables,
   buildTaxDeductionDecisionRule,
+  buildGlCategoryDefault,
+  updateTaxDeductionDecisionRule,
   toTaxDeductionDecisionRule,
   listTaxDeductionDecisionRules,
 } from "../src/services/tax/taxDeductionDecisionRule.service.js";
@@ -113,4 +115,36 @@ test("saved rules read failures propagate instead of reporting an empty rules li
   await assert.rejects(listTaxDeductionDecisionRules({
     supabase: { from() { return query; } }, businessId: "business-1", taxYear: 2026,
   }), /unavailable/);
+});
+
+
+test("ordinary category defaults match the stable account ID, survive renames, and isolate companies", async () => {
+  const { evaluateDeductionRules, validateDeductionRuleRow } = await import('../src/services/tax/taxDeductionRule.repository.js');
+  const { classifyNormalizedTransaction } = await import('../src/services/tax/taxClassificationEngine.js');
+  for (const [taxCategory, percent] of [['supplies',100],['entertainment',0]]) {
+    const rule=buildGlCategoryDefault({businessId:'company',taxYear:2026,accountName:'Original',qboAccountId:'17',input:{taxCategory},actor:{userId:'admin'}});
+    validateDeductionRuleRow(rule);
+    const context={qbo_account_id:'17',qbo_account_name:'Renamed',date:'2026-12-05'};
+    assert.ok(evaluateDeductionRules({rules:[rule],businessId:'company',transactionContext:context}).selected);
+    assert.equal(evaluateDeductionRules({rules:[rule],businessId:'other',transactionContext:context}).selected,null);
+    assert.equal(evaluateDeductionRules({rules:[rule],businessId:'company',transactionContext:{...context,qbo_account_id:'18',qbo_account_name:'Original'}}).selected,null);
+    const result=await classifyNormalizedTransaction({businessId:'company',taxYear:2026,rules:[rule],profile:{entity_type:'sole_proprietor'},transaction:{transactionId:'new',qboAccountId:'17',qboAccountName:'Renamed',bookkeepingCategory:'Renamed',direction:'OUTFLOW',signedAmount:-50,absoluteAmount:50,date:'2026-12-05',warnings:[]}});
+    assert.equal(result.taxCategory,taxCategory);
+    assert.equal(result.deductiblePercent,percent);
+    assert.equal(result.classificationStatus,'auto_classified');
+    assert.equal(result.requiresReview,false);
+    assert.equal(toTaxDeductionDecisionRule(rule).categoryDefault,true);
+  }
+  for (const taxCategory of ['vehicle_expense','business_meals','rent_lease','equipment_rental','utilities','unresolved']) {
+    assert.equal(buildGlCategoryDefault({businessId:'company',taxYear:2026,accountName:'GL',qboAccountId:'17',input:{taxCategory}}),null);
+  }
+});
+
+test("editing an ordinary category default preserves GL identity and uses the catalog rate", async () => {
+ const current={id:'rule',...buildGlCategoryDefault({businessId:'company',taxYear:2026,accountName:'Supplies',qboAccountId:'17',input:{taxCategory:'supplies'}})};
+ let saved;
+ const query={select(){return this;},eq(){return this;},async limit(){return {data:[current]};},update(row){saved=row;return this;},async single(){return {data:{id:'rule',...saved}};}};
+ const result=await updateTaxDeductionDecisionRule({supabase:{from(){return query;}},businessId:'company',taxYear:2026,ruleId:'rule',input:{taxCategory:'entertainment',deductiblePercent:100},actor:{userId:'admin'}});
+ assert.equal(result.deductiblePercent,0);assert.equal(result.taxCategory,'entertainment');assert.deepEqual(saved.match_conditions,{qbo_account_ids:['17']});
+ await assert.rejects(updateTaxDeductionDecisionRule({supabase:{from(){return query;}},businessId:'company',taxYear:2026,ruleId:'rule',input:{taxCategory:'vehicle_expense'}}),e=>e.code==='invalid_category_default');
 });

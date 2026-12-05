@@ -9,6 +9,7 @@ import { buildClassificationOverrideBatchItems } from "./taxClassificationOverri
 import { listTaxClassifications } from "./taxClassification.repository.js";
 import {
   buildTaxDeductionDecisionRule,
+  buildGlCategoryDefault,
   toTaxDeductionDecisionRule,
 } from "./taxDeductionDecisionRule.service.js";
 import { normalizeTaxYear } from "./taxDomain.js";
@@ -98,7 +99,9 @@ export async function applyGroupedTaxDeductionDecision({
       action: "refresh_tax_deductions",
     });
   }
-  const rule = buildTaxDeductionDecisionRule({
+  const ordinaryDefault = command.scope.decisionType === "category_confirmation"
+    ? buildGlCategoryDefault({ businessId, taxYear: year, accountName, qboAccountId: command.scope.qboAccountId, input: command.changes, actor }) : null;
+  const rule = ordinaryDefault || buildTaxDeductionDecisionRule({
     businessId,
     taxYear: year,
     accountName,

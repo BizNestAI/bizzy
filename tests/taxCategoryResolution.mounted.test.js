@@ -16,7 +16,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
   }] });
   let root;
   try {
-  const { __TaxDashboardTestInternals: { ReviewDecisionModal, ProjectedQuestionGroups, toDecisionActionGroup } } = await vite.ssrLoadModule('/src/pages/Tax/TaxDashboard.jsx');
+  const { __TaxDashboardTestInternals: { ReviewDecisionModal, ProjectedQuestionGroups, toDecisionActionGroup, DeductionDecisionRuleEditor } } = await vite.ssrLoadModule('/src/pages/Tax/TaxDashboard.jsx');
   root = createRoot(container);
   const handler = n => n[Object.keys(n).find(k => k.startsWith('__reactProps$'))];
   const groups = [
@@ -91,9 +91,24 @@ test('category question renders exact groups, requires confirmation, and keeps u
     await act(async () => handler(genericCheckbox).onChange({ target: { checked: true } }));
     assert.equal(save().hasAttribute('disabled'), false);
     await act(async () => save().click());
-    assert.doesNotMatch(document.body.textContent, /default for future/);
+    assert.match(document.body.textContent, /editable default for future/);
     assert.equal(apply.length, 2);
     assert.equal(apply[1].command.taxCategory, 'interest_expense');
     assert.equal(apply[1].command.previewId, 'preview');
+    const edits=[];
+    await act(async()=>root.render(React.createElement(DeductionDecisionRuleEditor,{
+      rule:{id:'default',categoryDefault:true,accountName:'Clothing',taxCategory:'uniforms_work_clothing',deductiblePercent:100,taxTreatment:'category_business_purchase_confirmed'},
+      readOnly:false,onClose(){},onSave:async value=>edits.push(value)
+    })));
+    assert.ok(elements(document.body,n=>n.getAttribute('aria-label')==='Default tax category')[0]);
+    assert.equal(elements(document.body,n=>n.tagName==='INPUT' && handler(n)?.type==='number').length,0,'category rate is catalog-controlled');
+    const defaultSelect=elements(document.body,n=>n.getAttribute('aria-label')==='Default tax category')[0];
+    await act(async()=>defaultSelect.click());
+    assert.equal(elements(document.body,n=>n.getAttribute('role')==='option' && /Rent|Utilities/.test(n.textContent)).length,0,'special workflows cannot become generic defaults');
+    const entertainment=elements(document.body,n=>n.getAttribute('role')==='option' && n.textContent==='Entertainment (not deductible)')[0];
+    await act(async()=>entertainment.click());
+    await act(async()=>button(document.body,'Save rule').click());
+    assert.equal(edits[0].changes.taxCategory,'entertainment');assert.equal(edits[0].changes.deductiblePercent,0);
+
   } finally { if (root) await act(async () => root.unmount()); await vite.close(); }
 });

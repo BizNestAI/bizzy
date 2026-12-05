@@ -46,6 +46,11 @@ export const CATEGORY_RESOLUTION_POLICIES = Object.freeze(Object.fromEntries([
 export const CATEGORY_RESOLUTION_OPTIONS = Object.freeze(Object.values(CATEGORY_RESOLUTION_POLICIES)
   .map(({ value, label }) => Object.freeze({ value, label })));
 
+// Ordinary GL defaults never bypass the dedicated business-use workflows.
+export const GL_CATEGORY_DEFAULT_OPTIONS = Object.freeze(CATEGORY_RESOLUTION_OPTIONS.filter(
+  ({ value }) => !["rent_lease", "equipment_rental", "utilities"].includes(value)
+));
+
 // Intentionally not offered as flat-rate category confirmations. Existing
 // dedicated workflows retain their business-use, method and eligibility checks.
 export const CONDITIONAL_TAX_CATEGORY_POLICIES = Object.freeze({
