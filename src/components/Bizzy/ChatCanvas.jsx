@@ -392,11 +392,11 @@ export default function ChatCanvas({
       <button
         type="button"
         onClick={handleBackToDashboard}
-        className="hidden md:inline-flex items-center gap-2 rounded-md border border-transparent bg-transparent text-white/80 hover:bg-white/6 transition-colors px-2.5 py-1.5"
+        className="hidden md:inline-flex items-center gap-2 rounded-md border border-transparent bg-transparent text-white/75 hover:text-white hover:bg-white/6 transition-colors px-2.5 py-1 text-sm"
         style={{
           position: "fixed",
-          top: `${effectiveTop + 12}px`,
-          left: `${navWidth}px`,
+          top: "16px",
+          left: "calc(var(--nav-w, 0px) - 20px)",
           zIndex: 9800,
           pointerEvents: "auto",
           backdropFilter: "none",
@@ -405,7 +405,7 @@ export default function ChatCanvas({
         aria-label="Back to dashboard"
       >
         <ArrowLeft size={16} />
-        <span className="text-sm font-medium">Dashboard</span>
+        <span>Dashboard</span>
       </button>
 
       <div
