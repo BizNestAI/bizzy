@@ -105,6 +105,33 @@ test("a 287-row Meals decision performs one bounded write and returns its exact 
   assert.equal(result.rule.accountName, "Meals");
 });
 
+test("preview confirmation reuses its server snapshot without a second annual classification read", async () => {
+  const rows = Array.from({ length: 287 }, (_, index) => mealsClassification(index + 1));
+  const supabase = makeGroupedDecisionSupabase(rows);
+  const result = await applyGroupedTaxDeductionDecision({
+    supabase, businessId: BUSINESS_ID, taxYear: YEAR,
+    actor: { userId: "user-1", source: "user" },
+    classificationSnapshot: { rows },
+    input: groupedInput(rows.map(row => row.transaction_id)),
+  });
+  assert.equal(supabase.readCount, 0);
+  assert.equal(supabase.rpcCount, 1);
+  assert.equal(result.appliedCount, 287);
+});
+
+test("reused snapshots still reject changed question membership before writing", async () => {
+  const rows = [mealsClassification(1), mealsClassification(2)];
+  const supabase = makeGroupedDecisionSupabase(rows);
+  await assert.rejects(() => applyGroupedTaxDeductionDecision({
+    supabase, businessId: BUSINESS_ID, taxYear: YEAR,
+    actor: { userId: "user-1", source: "user" },
+    classificationSnapshot: { rows },
+    input: groupedInput([rows[0].transaction_id]),
+  }), error => error.code === "scope_membership_changed");
+  assert.equal(supabase.readCount, 0);
+  assert.equal(supabase.rpcCount, 0);
+});
+
 test("a synthetic 300-row decision remains one bounded command", async () => {
   const rows = Array.from({ length: 300 }, (_, index) => mealsClassification(index + 1));
   const supabase = makeGroupedDecisionSupabase(rows);

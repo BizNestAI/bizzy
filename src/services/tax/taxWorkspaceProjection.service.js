@@ -53,9 +53,14 @@ export async function reconcileTaxWorkspaceProjection({ supabase, record, busine
   const baseline = requiredUniqueSet(evidence.evaluated, "tax_workspace_evaluated_identity_invalid");
   const matrix = requiredUniqueSet(evidence.matrixIncluded, "tax_workspace_matrix_identity_invalid");
   const outside = requiredUniqueSet(evidence.outsideDeductions, "tax_workspace_outside_identity_invalid");
-  const classificationPage = await timedWorkspaceStage("live_classifications", onStage, () => listTaxWorkspaceClassificationSnapshot({
-    supabase, businessId, taxYear: Number(taxYear), signal,
-  }));
+  // Both reads must observe the committed command, but neither depends on the
+  // other. Keep the post-write snapshot fresh without serial network waits.
+  const [classificationPage, vehicleDeductions] = await Promise.all([
+    timedWorkspaceStage("live_classifications", onStage, () => listTaxWorkspaceClassificationSnapshot({
+      supabase, businessId, taxYear: Number(taxYear), signal,
+    })),
+    timedWorkspaceStage("vehicle_deductions", onStage, () => listVehicleDeductionWorkflows({ supabase, businessId, taxYear: Number(taxYear) })),
+  ]);
   const liveRows = classificationPage.rows || [];
   const malformedLiveRows = liveRows.filter((row) => !canonicalIdentifier(row?.transaction_id));
   const crossScopeRows = liveRows.filter((row) => (row?.business_id && String(row.business_id) !== String(businessId)) ||
@@ -78,7 +83,6 @@ export async function reconcileTaxWorkspaceProjection({ supabase, record, busine
   }));
   const payload = await timedWorkspaceStage("in_memory_reconciliation", onStage, async () => {
     const generatedAt = new Date().toISOString();
-    const vehicleDeductions = await listVehicleDeductionWorkflows({ supabase, businessId, taxYear: Number(taxYear) });
     const lifecycle = buildTaxDeductionsLifecycleProjection({ rows: attachVehicleElectionEvidence(mapped, { businessId, taxYear, workflows: vehicleDeductions }), businessId, taxYear: Number(taxYear) });
     if (!lifecycle.conservation.isConserved) throw coded("tax_workspace_identity_not_conserved");
     // This read-only overlay retains the persisted projection ID and population.

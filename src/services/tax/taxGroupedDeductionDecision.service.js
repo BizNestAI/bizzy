@@ -30,10 +30,12 @@ export async function applyGroupedTaxDeductionDecision({
   taxYear,
   input = {},
   actor = {},
+  // Internal server-read snapshot from preview confirmation, never request input.
+  classificationSnapshot = null,
 } = {}) {
   const year = requireTaxYear(taxYear);
   const command = normalizeGroupedDecisionInput({ input, businessId, taxYear: year });
-  const { rows } = await listTaxClassifications({ supabase, businessId, taxYear: year, limit: 10_000 });
+  const { rows } = classificationSnapshot || await listTaxClassifications({ supabase, businessId, taxYear: year, limit: 10_000 });
   const currentByTransactionId = new Map((rows || []).map((row) => [String(row.transaction_id), row]));
   const selectedRows = command.targetTransactionIds.map((id) => currentByTransactionId.get(id)).filter(Boolean);
   if (selectedRows.length !== command.targetTransactionIds.length) {

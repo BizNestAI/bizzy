@@ -121,7 +121,8 @@ export async function confirmGroupedDecisionPreview({ supabase, businessId, taxY
     throw conflictError("preview_already_consumed", "This preview has already been used. Refresh before trying again.");
   }
   if (Date.parse(preview.expires_at) <= now.getTime()) throw conflictError("preview_expired", "This preview expired. Refresh before trying again.");
-  const rows = await decisionGroupRows({ supabase, businessId, taxYear, groupId: preview.group_id });
+  const classificationSnapshot = await listTaxClassifications({ supabase, businessId, taxYear, limit: 10_000 });
+  const rows = (classificationSnapshot.rows || []).filter(row => decisionIdentity({ businessId, taxYear, row }) === preview.group_id);
   await currentAllocatedQuestionSources({ supabase, businessId, taxYear, rows: rows.filter(isActionable) });
   const currentManifest = buildGroupedDecisionManifest({ businessId, taxYear, rows });
   const difference = compareGroupedDecisionManifests(preview.semantic_manifest, currentManifest);
@@ -130,10 +131,10 @@ export async function confirmGroupedDecisionPreview({ supabase, businessId, taxY
     currentCount: currentManifest.entries.length, addedCount: difference.addedCount, removedCount: difference.removedCount,
     changedFields: difference.changedFields,
   });
-  return applyFromPreview({ supabase, businessId, taxYear, preview, input, actor, rows, confirmationFingerprint });
+  return applyFromPreview({ supabase, businessId, taxYear, preview, input, actor, rows, classificationSnapshot, confirmationFingerprint });
 }
 
-async function applyFromPreview({ supabase, businessId, taxYear, preview, input, actor, rows = null, confirmationFingerprint = fingerprintConfirmation(input) }) {
+async function applyFromPreview({ supabase, businessId, taxYear, preview, input, actor, rows = null, classificationSnapshot = null, confirmationFingerprint = fingerprintConfirmation(input) }) {
   if (preview.decision_type === "vehicle_method" && input.answer !== "vehicle_method") throw validationError("vehicle_method_answer_required", "Choose a vehicle method and business-use allocation for this vehicle question.");
   const currentRows = rows || await decisionGroupRows({ supabase, businessId, taxYear, groupId: preview.group_id });
   const actionableIds = new Set(preview.actionable_transaction_ids || []);
@@ -148,7 +149,7 @@ async function applyFromPreview({ supabase, businessId, taxYear, preview, input,
   const scope = { taxCategory: first.tax_category, qboAccountId: accountId(first), decisionType: preview.decision_type, resolutionFacts: categoryResolutionFacts(first), semanticFingerprint: preview.scope?.semantic_fingerprint };
   const scopeFingerprint = buildGroupedDeductionDecisionFingerprint({ businessId, taxYear, ...scope, transactionIds: targetIds, expectedPopulationTransactionIds: [...actionableIds], personalExceptionIds: [...exceptions], changes, reason });
   const vehicleExpenseEstimate = input.answer === "vehicle_method" ? calculateVehicleExpenseEstimate({ ...input, rows: currentRows.filter((row) => businessIds.includes(String(row.transaction_id))), taxCategory: first.tax_category }) : null;
-  const result = await applyGroupedTaxDeductionDecision({ supabase, businessId, taxYear, actor, input: {
+  const result = await applyGroupedTaxDeductionDecision({ supabase, businessId, taxYear, actor, classificationSnapshot, input: {
     idempotencyKey: input.idempotencyKey, previewId: preview.id, confirmationFingerprint, scope, scopeFingerprint, targetTransactionIds: targetIds,
     expectedPopulationTransactionIds: [...actionableIds], personalExceptionIds: [...exceptions], changes, reason,
     vehicleElection: input.answer === "vehicle_method" ? {
