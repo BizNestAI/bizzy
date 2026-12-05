@@ -1,3 +1,4 @@
+import { buildMatrixRuleCoverage } from "./taxMatrixRuleCoverage.js";
 import { buildGasContext } from "./taxVehicleMileagePresentation.js";
 import { hasConfirmedVehicleElection, attachVehicleElectionEvidence, vehicleMethodNeedsConfirmation, isVehicleExpenseRow, vehicleTreatmentProvenanceLabel } from "./taxVehicleAuthority.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -14,7 +15,7 @@ import { listVehicleDeductionWorkflows } from "./taxVehicleDeduction.service.js"
 
 export const TAX_WORKSPACE_PROJECTION_VERSION = "tax-workspace-v2";
 export const TAX_WORKSPACE_LEGACY_PROJECTION_VERSION = "tax-workspace-v1";
-export const TAX_WORKSPACE_FORMULA_VERSION = `${TAX_DEDUCTIONS_ENGINE_VERSION}:identity-contract-v2.8-category-questions`;
+export const TAX_WORKSPACE_FORMULA_VERSION = `${TAX_DEDUCTIONS_ENGINE_VERSION}:identity-contract-v2.9-rule-coverage`;
 export const TAX_WORKSPACE_AMOUNT_CONTRACT_VERSION = "signed-treatment-amounts-v1";
 const PAGE_SIZE = 200;
 const MAX_QUESTIONS = 50;
@@ -189,6 +190,9 @@ function restoreSparseProjectionMembers({ payload, baselinePayload, mappedRows, 
   // question memberships here produced cards whose authoritative preview had
   // zero members. The next classification/workspace revision can recreate a
   // question only from current account/category facts.
+  // Aggregate-only baseline restoration cannot supply current GL/rule facts.
+  // Mark coverage unavailable instead of advertising a partial rule inventory.
+  if (missingMatrix.size) delete result.ruleCoverage;
   result.identityEvidence = resultEvidence;
   result.evaluatedTransactionCount = resultEvidence.evaluated.length;
   result.matrixIncludedCount = resultEvidence.matrixIncluded.length;
@@ -696,6 +700,7 @@ function buildPayload({ overview, lifecycle, businessId, taxYear, sourceFingerpr
     treatmentCounts: Object.fromEntries(Object.entries(treatmentEntries).map(([key, value]) => [key, value.length])),
     actionOwnerCounts,
     matrix,
+    ruleCoverage: buildMatrixRuleCoverage(matrixEntries),
     resolutionWorkflows: { transactionCount: treatmentEntries.needs_input.filter(entry => !questionUnion.includes(entry.id)).length, label: "Review remaining transactions in All transactions" },
     questionGroupCount: questionGroups.length,
     questionMembershipSum,
@@ -883,6 +888,7 @@ export function publicTaxWorkspaceProjection(payload) {
   const safe = { ...payload };
   const matrix = safe.matrix || [];
   delete safe.identityEvidence;
+  if (Array.isArray(safe.ruleCoverage)) safe.ruleCoverage = safe.ruleCoverage.map(({ transactionIds, ...item }) => ({ ...item, transactionCount: transactionIds.length }));
   if (safe.gasContext) {
     const publicSummary = value => { const { transactionIds: _ids, ...summary } = value || {}; return summary; };
     safe.gasContext = { ...safe.gasContext, total: publicSummary(safe.gasContext.total),

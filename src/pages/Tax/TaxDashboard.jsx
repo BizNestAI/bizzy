@@ -1080,6 +1080,8 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
       ) : workspaceView === "rules" ? (
           <div ref={rulesPanelRef} tabIndex={-1} className="scroll-mt-6 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-300/35">
             <DeductionDecisionRulesPanel
+              coverage={deductions.workspaceProjection?.ruleCoverage}
+              workspaceRows={workspaceRows}
               rules={deductionDecisionRules}
               vehicles={deductions.workspaceProjection?.vehicleDeductions?.vehicles || []}
               status={deductions.decisionRulesStatus}
@@ -1356,14 +1358,14 @@ function WorkspaceViewTabs({ value, onChange, questionGroupCount = null, mileage
   );
 }
 
-function DeductionDecisionRulesPanel({ rules = [], setupOptions = [], vehicles = [], status, error, onRetry, readOnly, onChangeRule, onSetUpRule }) {
+function DeductionDecisionRulesPanel({ coverage, workspaceRows = [], rules = [], setupOptions = [], vehicles = [], status, error, onRetry, readOnly, onChangeRule, onSetUpRule }) {
   const visibleRules = normalizeDecisionRules(rules);
   return (
     <details open className="group mt-4 rounded-2xl border border-emerald-300/14 bg-emerald-300/[0.035] px-3 py-3 sm:px-4" data-tax-rules-defaults>
       <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-left focus:outline-none focus:ring-2 focus:ring-emerald-300/35">
         <div>
           <div className="text-sm font-semibold text-emerald-50">Rules & business-use defaults</div>
-          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-white/50">Saved rules apply to matching GL accounts for this business and tax year. Ordinary GL-account category answers save an editable default for future matching expenses. Standard tax rules also apply automatically.</p>
+          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-white/50">Effective calculation rules are grouped by matrix tax category and contributing GL account. Company defaults apply to future matching expenses; reviewed transaction decisions remain separate. System rules apply automatically without a duplicate saved default.</p>
         </div>
         <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-emerald-100/60 transition group-open:rotate-180" aria-hidden="true" />
       </summary>
@@ -1400,32 +1402,47 @@ function DeductionDecisionRulesPanel({ rules = [], setupOptions = [], vehicles =
             <div className="mt-1 text-xs">Saved vehicle method: {String(vehicle.election.method || "").replaceAll("_", " ")}. Manage this election in Mileage deduction.</div>
           </div>
         ))}
-        {visibleRules.length ? (
-          <div className="mt-3 border-t border-emerald-100/[0.08] pt-3">
-            <div className="mb-2 text-xs font-semibold text-white/68">Saved defaults</div>
-            <div className="grid gap-2 xl:grid-cols-2">
-              {visibleRules.map((rule) => (
-                <div key={rule.id || rule.accountKey} className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-emerald-200/10 bg-black/15 px-3 py-2.5">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-white/86">{rule.accountName}</div>
-                    <div className="mt-0.5 text-xs text-white/52">{deductionRuleSummary(rule)}</div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={readOnly || !rule.id || rule.editable === false}
-                    onClick={() => onChangeRule?.(rule)}
-                    className="shrink-0 rounded-full border border-emerald-300/20 bg-emerald-300/[0.08] px-3 py-1.5 text-[12px] font-semibold text-emerald-50 transition hover:bg-emerald-300/[0.14] disabled:cursor-not-allowed disabled:opacity-45 focus:outline-none focus:ring-2 focus:ring-emerald-300/30"
-                  >
-                    Edit
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : status === "success" ? <div className="mt-3 border-t border-emerald-100/[0.08] pt-3 text-xs text-white/48">No reusable GL-account rules are listed. Past transaction answers remain saved separately; use the controls above to manage business-use defaults.</div> : null}
+        <MatrixRulesCoverage workspaceRows={workspaceRows} coverage={coverage} rules={visibleRules} readOnly={readOnly} onChangeRule={onChangeRule} onSetUpRule={onSetUpRule} />
       </div>
     </details>
   );
+}
+
+function MatrixRulesCoverage({ coverage, workspaceRows, rules, readOnly, onChangeRule, onSetUpRule }) {
+  const groups = new Map();
+  const add = (category, item) => {
+    const key = category || "needs_review";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  };
+  rules.forEach(rule => add(rule.taxCategory, { ...rule, source: "Company default", saved: true }));
+  (coverage || []).forEach(item => add(item.category, {
+    ...item,
+    representativeId: workspaceRows.find(row => item.accountId && row.qboAccountId ? String(item.accountId) === String(row.qboAccountId) : deductionRuleAccountKey(item.accountName) === deductionRuleAccountKey(row.qboAccountName))?.id,
+    source: item.source === "System rule" && rules.some(rule => rule.ruleCode && rule.ruleCode === item.ruleCode) ? "Company default applied" : item.source,
+  }));
+  return <div className="mt-4 space-y-3" data-tax-matrix-rule-coverage>
+    <p className="text-xs text-white/55">Calculation coverage for the selected tax year. Transaction decisions describe the matrix and do not establish a default for future expenses.</p>
+    {!Array.isArray(coverage) ? <p role="status" className="text-xs text-amber-100">Complete matrix rule coverage is unavailable. Refresh the deductions workspace to load it.</p> : null}
+    {[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([category, items]) => <section key={category} className="rounded-xl border border-white/10 p-3">
+      <h3 className="text-sm font-semibold text-white/90">{items.find(item => item.categoryLabel)?.categoryLabel || formatTaxCategoryLabel(category)}</h3>
+      {[false, true].map(decisions => {
+        const subset = items.filter(item => (item.source === "Transaction decision") === decisions);
+        return subset.length ? <div key={String(decisions)} className="mt-2 space-y-2">
+          {decisions ? <h4 className="text-xs font-semibold text-white/60">Transaction exceptions & reviewed decisions</h4> : null}
+          {subset.map((item, index) => <div key={item.id || index} className="flex items-start justify-between gap-3 rounded-lg bg-black/15 p-3 text-xs text-white/65">
+            <div><div className="font-semibold text-white/85">{item.accountName}</div>
+              <div className="mt-1">{item.source}{item.transactionCount != null ? ` · ${item.transactionCount} transactions` : " · future matching expenses"}</div>
+              <div className="mt-1">{item.businessUsePercent != null ? `${item.businessUsePercent}% business use · ` : ""}{item.saved ? deductionRuleSummary(item) : item.needsInput ? `Needs attention: ${item.attention}. No default inferred.` : `${formatDeductiblePercent(item.deductiblePercent)} · ${item.treatment}`}</div>
+              {item.ruleCode ? <div className="mt-1 text-white/40">Rule: {item.ruleCode}</div> : null}
+            </div>
+            {item.saved ? <button type="button" disabled={readOnly || !item.id || item.editable === false} onClick={() => onChangeRule?.(item)} className="rounded-full border border-emerald-300/20 px-3 py-1.5 text-emerald-50 disabled:opacity-40">Edit</button> : null}
+            {!item.saved && !decisions && !item.needsInput && !String(category).includes("vehicle") && item.representativeId && !items.some(rule => rule.saved && (item.accountId && rule.qboAccountId ? String(item.accountId) === String(rule.qboAccountId) : deductionRuleAccountKey(item.accountName) === deductionRuleAccountKey(rule.accountName))) ? <button type="button" disabled={readOnly} onClick={() => onSetUpRule?.({ id: `override-${item.accountId || item.accountName}`, label: item.accountName, prompt: "Save a company override for future matching expenses. Existing reviewed decisions stay unchanged.", taxCategory: category, taxTreatment: /business_use/.test(item.treatment) ? item.treatment : "ordinary_expense", decisionType: "tax_treatment", initialDeductiblePercent: item.deductiblePercent, accountOptions: [{ accountKey: item.accountId || item.accountName, accountName: item.accountName, transactionId: item.representativeId }] })} className="shrink-0 rounded-full border border-emerald-300/20 px-3 py-1.5 text-emerald-50 disabled:opacity-40">Save company override</button> : null}
+          </div>)}
+        </div> : null;
+      })}
+    </section>)}
+  </div>;
 }
 
 function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
@@ -1535,7 +1552,7 @@ function DeductionDefaultSetupEditor({ setup, readOnly, onClose, onSave }) {
 
   if (!setup || typeof document === "undefined") return null;
   const numericPercent = Number(percent);
-  const percentValid = Number.isFinite(numericPercent) && numericPercent >= 0 && numericPercent <= 100;
+  const percentValid = percent.trim() !== "" && Number.isFinite(numericPercent) && numericPercent >= 0 && numericPercent <= 100;
   const canSave = !readOnly && selectedAccounts.length > 0 && (vehicleMethod === "standard_mileage" || percentValid);
   const toggleAccount = (accountKey) => {
     setSelectedAccountKeys((current) => current.includes(accountKey)
@@ -1793,8 +1810,9 @@ function deductionRuleSummary(rule) {
   const safeRule = isTaxRecord(rule) ? rule : {};
   if (safeRule.taxDataUnavailable) return "Tax treatment unavailable · needs bookkeeping details";
   if (String(safeRule.taxTreatment || "").includes("standard_mileage")) return "Standard mileage · gas not deducted separately";
+  if (/business_use/.test(String(safeRule.taxTreatment || ""))) return `${safeRule.deductiblePercent ?? "Unknown"}% business use · ${formatTaxCategoryLabel(safeRule.taxCategory)}`;
   if (String(safeRule.taxTreatment || "").includes("actual_expense")) return `${formatDeductiblePercent(safeRule.deductiblePercent)} business use · actual vehicle expenses`;
-  return `${formatDeductiblePercent(safeRule.deductiblePercent)} deductible · ${formatTaxCategoryLabel(safeRule.taxCategory)}`;
+  return `${formatDeductiblePercent(safeRule.deductiblePercent)} · ${formatTaxCategoryLabel(safeRule.taxCategory)}`;
 }
 
 function FilterTabButton({ tab, selected, count = null, onClick }) {
@@ -2042,6 +2060,7 @@ function DeductionAccountMatrix({ matrix, loading = false, onSelectCell, onOpenD
                   <th className="sticky left-0 z-10 bg-[#111614] px-3 py-3 text-left align-middle">
                     <div className="truncate text-sm font-semibold text-white/82">{account.name}</div>
                     <div className="mt-0.5 truncate text-xs font-normal text-white/42">{account.transactionCount} transactions · {account.sourceLabel}</div>
+                    {account.contributingAccounts?.length ? <div className="mt-1 max-w-[250px] whitespace-normal text-[11px] font-normal text-white/45">GL accounts: {account.contributingAccounts.join(", ")}</div> : null}
                   </th>
                   {matrix.months.map((month) => (
                     <td key={month.key} className="px-1.5 py-2 text-right align-middle">
@@ -5843,6 +5862,7 @@ function buildPersistedWorkspaceMatrix(workspace, year) {
       mileageAnnualDeductionAmount: Number(category.mileageAnnualDeductionAmount || 0),
       mileageUnallocatedDeductionAmount: Number(category.mileageUnallocatedDeductionAmount || 0),
       key: `tax-category:${category.categoryKey}`, id: category.categoryKey, name: category.categoryLabel,
+      contributingAccounts: [...new Set((workspace.ruleCoverage || []).filter(item => item.category === category.categoryKey).map(item => item.accountName))],
       sourceLabel: "Tax category", months: monthMap,
       expenseTotal: values.reduce((sum, item) => sum + item.expenseTotal, 0),
       authoritativeDeductibleTotal: values.reduce((sum, item) => sum + item.authoritativeDeductibleTotal, 0),

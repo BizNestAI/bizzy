@@ -159,6 +159,7 @@ export function toTaxDeductionDecisionRule(row = {}) {
   const treatment = normalizeTreatmentType(row.treatment) || "ordinary_expense";
   return {
     id: row.id || null,
+    ruleCode: row.rule_code || null,
     editable: isExplicitTaxDeductionDecisionRule(row),
     categoryDefault: row.version === GL_CATEGORY_DEFAULT_VERSION,
     qboAccountId: row.qbo_account_id || row.match_conditions?.qbo_account_ids?.[0] || null,
