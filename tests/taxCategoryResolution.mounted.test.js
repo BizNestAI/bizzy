@@ -110,5 +110,24 @@ test('category question renders exact groups, requires confirmation, and keeps u
     await act(async()=>button(document.body,'Save rule').click());
     assert.equal(edits[0].changes.taxCategory,'entertainment');assert.equal(edits[0].changes.deductiblePercent,0);
 
+
+    for (const [index, accountName] of ['Parking','Meals','Phone Bill','Utilities','Electric','Lyft/Uber','Transportation'].entries()) {
+      const taxCategory = accountName === 'Meals' ? 'business_meals' : ['Utilities','Electric','Phone Bill'].includes(accountName) ? 'utilities' : 'travel_transportation';
+      const originalPercent = accountName === 'Meals' || accountName === 'Phone Bill' ? 50 : 100;
+      await act(async()=>root.render(React.createElement(DeductionDecisionRuleEditor,{
+        rule:{id:`legacy-${index}`,categoryDefault:false,accountName,taxCategory,deductiblePercent:originalPercent,taxTreatment:'business_use_confirmed'},
+        readOnly:false,onClose(){},onSave:async value=>edits.push(value)
+      })));
+      const select=elements(document.body,n=>n.getAttribute('aria-label')==='Default tax category')[0];
+      assert.ok(select, `${accountName} has an editable category`);
+      await act(async()=>button(document.body,'Save rule').click());
+      assert.equal(edits.at(-1).changes.deductiblePercent,originalPercent,'unchanged category preserves saved percentage');
+      await act(async()=>select.click());
+      await act(async()=>elements(document.body,n=>n.getAttribute('role')==='option' && n.textContent==='Entertainment (not deductible)')[0].click());
+      await act(async()=>button(document.body,'Save rule').click());
+      assert.equal(edits.at(-1).changes.taxCategory,'entertainment');
+      assert.equal(edits.at(-1).changes.deductiblePercent,0,'new category uses its catalog treatment');
+    }
+
   } finally { if (root) await act(async () => root.unmount()); await vite.close(); }
 });

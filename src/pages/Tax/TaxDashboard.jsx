@@ -1447,12 +1447,17 @@ function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
   if (typeof document === "undefined") return null;
   const isVehicle = isVehicleDeductionRule(rule);
   const numericPercent = Number(percent);
-  const percentValid = Number.isFinite(numericPercent) && numericPercent >= 0 && numericPercent <= 100;
-  const canSave = !readOnly && (rule.categoryDefault ? GL_CATEGORY_DEFAULT_OPTIONS.some(option => option.value === category) : (vehicleMethod === "standard_mileage" || percentValid));
+  const percentValid = percent.trim() !== "" && Number.isFinite(numericPercent) && numericPercent >= 0 && numericPercent <= 100;
+  const categoryOptions = GL_CATEGORY_DEFAULT_OPTIONS.some(option => option.value === rule.taxCategory)
+    ? GL_CATEGORY_DEFAULT_OPTIONS
+    : [{ value: rule.taxCategory, label: formatTaxCategoryLabel(rule.taxCategory) }, ...GL_CATEGORY_DEFAULT_OPTIONS];
+  const categoryChanged = category !== rule.taxCategory;
+  const canSave = !readOnly && (isVehicle ? (vehicleMethod === "standard_mileage" || percentValid)
+    : categoryOptions.some(option => option.value === category) && (rule.categoryDefault || categoryChanged || percentValid));
   const save = async () => {
     if (!canSave) return;
     const normalizedPercent = vehicleMethod === "standard_mileage" ? 0 : numericPercent;
-    const changes = rule.categoryDefault ? categoryTreatmentForAnswer({ taxCategory: category, businessPurposeConfirmed: true }, "category_confirmation") : {
+    const changes = (rule.categoryDefault || (!isVehicle && categoryChanged)) ? categoryTreatmentForAnswer({ taxCategory: category, businessPurposeConfirmed: true }, "category_confirmation") : {
       taxCategory: rule.taxCategory,
       deductibilityStatus: deductionStatusForPercent(normalizedPercent),
       deductiblePercent: normalizedPercent,
@@ -1465,7 +1470,7 @@ function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
     setSaving(true);
     setError("");
     try {
-      await onSave?.({ ruleId: rule.id, changes, decisionType: rule.categoryDefault ? "category_confirmation" : isVehicle ? "vehicle_method" : "business_use_percent" });
+      await onSave?.({ ruleId: rule.id, changes, decisionType: (rule.categoryDefault || (!isVehicle && categoryChanged)) ? "category_confirmation" : isVehicle ? "vehicle_method" : "business_use_percent" });
     } catch (err) {
       setError(err?.message || "Could not update this deduction rule.");
     } finally {
@@ -1495,8 +1500,8 @@ function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
             <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-sm text-white/72"><input type="radio" name="vehicle-deduction-method" checked={vehicleMethod === "actual_expense"} onChange={() => setVehicleMethod("actual_expense")} /><span><span className="font-semibold text-white/86">Actual expenses</span><span className="mt-0.5 block text-xs text-white/46">Use the business-use percentage below.</span></span></label>
           </fieldset>
         ) : null}
-        {rule.categoryDefault ? <div className="mt-4"><TaxProfileSelectField label="Tax category" ariaLabel="Default tax category" value={category} onChange={setCategory} options={GL_CATEGORY_DEFAULT_OPTIONS} menuZIndex={300000} /><p className="mt-2 text-xs text-white/55">Applies automatically to future matching expenses in this tax year. Existing reviewed decisions stay unchanged.</p></div> : null}
-        {!rule.categoryDefault && vehicleMethod !== "standard_mileage" ? (
+        {!isVehicle ? <div className="mt-4"><TaxProfileSelectField label="Tax category" ariaLabel="Default tax category" value={category} onChange={setCategory} options={categoryOptions} menuZIndex={300000} /><p className="mt-2 text-xs text-white/55">Applies automatically to future matching expenses in this tax year. Existing reviewed decisions stay unchanged.</p></div> : null}
+        {!rule.categoryDefault && !categoryChanged && vehicleMethod !== "standard_mileage" ? (
           <label className="mt-4 block text-sm font-semibold text-white/82">Business-use percentage<input type="number" min="0" max="100" step="0.01" value={percent} onChange={(event) => setPercent(event.target.value)} className="mt-2 block w-full rounded-xl border border-white/12 bg-black/20 px-3 py-2 text-sm text-white outline-none focus:border-emerald-300/45" /></label>
         ) : null}
         {error ? <div className="mt-3 rounded-xl border border-rose-300/20 bg-rose-400/[0.08] px-3 py-2 text-xs text-rose-100">{error}</div> : null}

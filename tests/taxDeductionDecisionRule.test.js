@@ -148,3 +148,16 @@ test("editing an ordinary category default preserves GL identity and uses the ca
  assert.equal(result.deductiblePercent,0);assert.equal(result.taxCategory,'entertainment');assert.deepEqual(saved.match_conditions,{qbo_account_ids:['17']});
  await assert.rejects(updateTaxDeductionDecisionRule({supabase:{from(){return query;}},businessId:'company',taxYear:2026,ruleId:'rule',input:{taxCategory:'vehicle_expense'}}),e=>e.code==='invalid_category_default');
 });
+
+
+test("legacy defaults accept category changes without carrying over the old percentage", async () => {
+ const current={id:'legacy',...buildTaxDeductionDecisionRule({businessId:'company',taxYear:2026,accountName:'Parking',classification:{tax_category:'travel_transportation',deductibility_status:'fully_deductible',deductible_percent:100,tax_treatment:{type:'business_use_confirmed'}},input:{decisionType:'business_use_percent'}})};
+ let saved;
+ const query={select(){return this;},eq(){return this;},async limit(){return {data:[current]};},update(row){saved=row;return this;},async single(){return {data:{id:'legacy',...saved}};}};
+ const args={supabase:{from(){return query;}},businessId:'company',taxYear:2026,ruleId:'legacy'};
+ const result=await updateTaxDeductionDecisionRule({...args,input:{taxCategory:'entertainment',deductiblePercent:100}});
+ assert.equal(result.taxCategory,'entertainment');
+ assert.equal(result.deductiblePercent,0);
+ assert.deepEqual(saved.match_conditions,current.match_conditions);
+ await assert.rejects(updateTaxDeductionDecisionRule({...args,input:{taxCategory:'vehicle_expense'}}),e=>e.code==='invalid_category_default');
+});

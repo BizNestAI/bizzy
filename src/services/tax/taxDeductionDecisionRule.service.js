@@ -84,6 +84,14 @@ export async function updateTaxDeductionDecisionRule({ supabase, businessId, tax
   const current = (data || []).find(isExplicitTaxDeductionDecisionRule);
   if (!current) throw notFoundError("deduction_decision_rule_not_found", "This deduction rule is no longer available for this company.", { ruleId });
   if (isVehicleExpenseRow(current)) throw conflictError("vehicle_change_requires_preview", "Use Change treatment for the vehicle/year to preview and recalculate this change.");
+  // Legacy business-use defaults can change category too. Derive the new
+  // treatment from the catalog rather than carrying the old category's rate.
+  if (current.version !== GL_CATEGORY_DEFAULT_VERSION && input.taxCategory && input.taxCategory !== current.tax_category) {
+    if (!GL_CATEGORY_DEFAULT_OPTIONS.some(option => option.value === input.taxCategory)) {
+      throw validationError("invalid_category_default", "Choose a supported tax category. Special treatments use their dedicated workflows.");
+    }
+    input = { ...input, ...categoryTreatmentForAnswer({ taxCategory: input.taxCategory, businessPurposeConfirmed: true }, "category_confirmation") };
+  }
   const accountName = String(current.bookkeeping_category || current.match_conditions?.qbo_account_name_keys?.[0] || "").trim();
   const rule = current.version === GL_CATEGORY_DEFAULT_VERSION
     ? buildGlCategoryDefault({ businessId, taxYear: year, accountName,
