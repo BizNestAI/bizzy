@@ -1504,18 +1504,13 @@ function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
 
   return createPortal(
     <div className="bizzy-modal-main-backdrop fixed inset-0 z-[200000] flex items-center justify-center px-3 py-5" role="presentation" onMouseDown={onClose}>
-      <section role="dialog" aria-modal="true" aria-labelledby="deduction-rule-editor-title" className="w-full max-w-lg rounded-[22px] border border-white/10 bg-[#080b0f] p-5 text-white shadow-[0_28px_100px_rgba(0,0,0,0.72)]" onMouseDown={(event) => event.stopPropagation()}>
+      <section role="dialog" aria-modal="true" aria-labelledby="deduction-rule-editor-title" className="tax-deduction-modal font-sans w-full max-w-lg rounded-[22px] border border-white/10 bg-[#080b0f] p-5 text-white shadow-[0_28px_100px_rgba(0,0,0,0.72)]" onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-100/62">Deduction rule</div>
-            <h2 id="deduction-rule-editor-title" className="mt-1 text-xl font-semibold">{rule.accountName}</h2>
-            <p className="mt-1 text-sm text-white/55">This updates the automatic treatment for future posted transactions in this expense category.</p>
+            <h2 id="deduction-rule-editor-title" className="tax-modal-title text-xl">{rule.accountName}</h2>
+            <p className="mt-1 text-sm text-white/55">Set the tax category for future expenses in this account.</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-full border border-white/10 bg-white/[0.04] p-2 text-white/70 transition hover:bg-white/10" aria-label="Close deduction rule editor"><X className="h-4 w-4" /></button>
-        </div>
-        <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.025] p-3 text-xs text-white/56">
-          <div><span className="text-white/40">Tax category:</span> {formatTaxCategoryLabel(rule.taxCategory)}</div>
-          <div className="mt-1"><span className="text-white/40">Current treatment:</span> {deductionRuleSummary(rule)}</div>
+          <button type="button" onClick={onClose} className="rounded-full border border-white/10 bg-white/[0.04] p-2 text-white/70 transition hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-emerald-300/40" aria-label="Close deduction rule editor"><X className="h-4 w-4" /></button>
         </div>
         {isVehicle ? (
           <fieldset className="mt-4 space-y-2">
@@ -1524,12 +1519,12 @@ function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
             <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-sm text-white/72"><input type="radio" name="vehicle-deduction-method" checked={vehicleMethod === "actual_expense"} onChange={() => setVehicleMethod("actual_expense")} /><span><span className="font-semibold text-white/86">Actual expenses</span><span className="mt-0.5 block text-xs text-white/46">Use the business-use percentage below.</span></span></label>
           </fieldset>
         ) : null}
-        {!isVehicle ? <div className="mt-4"><TaxProfileSelectField label="Tax category" ariaLabel="Default tax category" value={category} onChange={setCategory} options={categoryOptions} menuZIndex={300000} /><p className="mt-2 text-xs text-white/55">Applies automatically to future matching expenses in this tax year. Existing reviewed decisions stay unchanged.</p></div> : null}
+        {!isVehicle ? <div className="mt-4"><TaxProfileSelectField label="Tax category" ariaLabel="Default tax category" value={category} onChange={setCategory} options={categoryOptions} menuZIndex={300000} /><p className="mt-2 text-xs text-white/55">Applies to future expenses in this tax year. Previously reviewed expenses keep their saved decisions.</p></div> : null}
         {!rule.categoryDefault && !categoryChanged && vehicleMethod !== "standard_mileage" ? (
           <label className="mt-4 block text-sm font-semibold text-white/82">Business-use percentage<input type="number" min="0" max="100" step="0.01" value={percent} onChange={(event) => setPercent(event.target.value)} className="mt-2 block w-full rounded-xl border border-white/12 bg-black/20 px-3 py-2 text-sm text-white outline-none focus:border-emerald-300/45" /></label>
         ) : null}
         {error ? <div className="mt-3 rounded-xl border border-rose-300/20 bg-rose-400/[0.08] px-3 py-2 text-xs text-rose-100">{error}</div> : null}
-        <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-full border border-white/12 px-3 py-2 text-sm font-semibold text-white/70 transition hover:bg-white/[0.06]">Cancel</button><button type="button" disabled={!canSave || saving} onClick={save} className="rounded-full bg-emerald-300 px-3.5 py-2 text-sm font-semibold text-emerald-950 transition hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-45">{saving ? "Saving…" : "Save rule"}</button></div>
+        <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-full border border-white/12 px-3 py-2 text-sm font-semibold text-white/70 transition hover:bg-white/[0.06]">Cancel</button><button type="button" disabled={!canSave || saving} onClick={save} className="rounded-full bg-emerald-300 px-3.5 py-2 text-sm font-semibold text-emerald-950 transition hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-45">{saving ? "Saving…" : "Save changes"}</button></div>
       </section>
     </div>,
     document.body
@@ -2593,10 +2588,10 @@ function ReviewDecisionTransactionList({ rows, accountName, action, showExceptio
       : "Included";
 
   return (
-    <section className="mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/18" aria-label={`${accountName} transactions`}>
+    <section className="mt-5 overflow-hidden border-t border-white/10" aria-label={`${accountName} transactions`}>
       <button type="button" onClick={() => setExpanded((current) => !current)} aria-expanded={expanded} className="flex w-full flex-col gap-2 px-3 py-3 text-left hover:bg-white/[0.025] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-300/35 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="text-sm font-semibold text-white/82">{expanded ? "Hide" : "View"} {rows.length} affected transaction{rows.length === 1 ? "" : "s"}</div>
+          <div className="text-sm font-semibold text-white/82">{expanded ? "Hide" : "View"} {rows.length === 1 ? "transaction" : `${rows.length} transactions`}</div>
           <p className="mt-0.5 text-xs text-white/46">
             {showExceptions ? "Mark only personal expenses. Those stay unchanged." : "A preview of the expenses included in this decision."}
           </p>
@@ -2942,7 +2937,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
   const changingReviewedEstimate = Boolean(group.completed && (action.kind === "business_use_percent" || action.kind === "utility_allocation"));
   const actionGrossTotal = Math.abs(Number(serverPreview?.grossAmountCents ?? group.actionableGrossAmountCents ?? 0)) / 100;
   const actionEstimatedTotal = Number(serverPreview?.estimatedDeductionCents ?? group.actionableEstimatedDeductibleAmountCents ?? 0) / 100;
-  const actionButtonLabel = simpleCategoryQuestion ? "Save tax category" : decisionActionLabel(action, businessUseAnswer, group.qboAccountName);
+  const actionButtonLabel = simpleCategoryQuestion ? "Save category" : decisionActionLabel(action, businessUseAnswer, group.qboAccountName);
   let selectedCategoryEstimate = null;
   if (simpleCategoryQuestion && resolutionTaxCategory) {
     try {
@@ -3090,7 +3085,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
         aria-label={`${group.qboAccountName} tax review`}
         data-admin-bookkeeping-tax-question="true"
         tabIndex={-1}
-        className="flex max-h-[calc(100dvh-32px)] w-full max-w-[760px] flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#080b0f] text-white shadow-[0_24px_90px_rgba(0,0,0,0.68)] sm:max-h-[calc(100dvh-48px)]"
+        className="tax-deduction-modal font-sans flex max-h-[calc(100dvh-32px)] w-full max-w-[760px] flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#080b0f] text-white shadow-[0_24px_90px_rgba(0,0,0,0.68)] sm:max-h-[calc(100dvh-48px)]"
         initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.975, y: 12 }}
         animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
         exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985, y: 8 }}
@@ -3100,11 +3095,10 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
       >
         <header className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
           <div className="min-w-0">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-100/62">Tax question</div>
-            <h3 className="mt-1 text-lg font-semibold">{simpleCategoryQuestion ? `Tax category for ${group.qboAccountName || "these expenses"}` : decisionTitle(action, group.qboAccountName)}</h3>
-            <p className="mt-1 text-sm leading-relaxed text-white/54">{simpleCategoryQuestion ? `${taxYear} · ${population.actionableTransactionCount} posted transactions · ${formatCurrencyLocal(actionGrossTotal)}` : decisionIntro(action, group.qboAccountName, population, taxYear)}</p>
+            <h3 className="tax-modal-title text-xl">{simpleCategoryQuestion ? "Choose a tax category" : decisionTitle(action, group.qboAccountName)}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-white/54">{simpleCategoryQuestion ? `${group.qboAccountName || "Expenses"} · ${taxYear} · ${population.actionableTransactionCount} transaction${population.actionableTransactionCount === 1 ? "" : "s"} · ${formatCurrencyLocal(actionGrossTotal)}` : decisionIntro(action, group.qboAccountName, population, taxYear)}</p>
           </div>
-          <button ref={closeButtonRef} type="button" onClick={onClose} disabled={saving || outcomeUnknown} className="rounded-full border border-white/10 bg-white/[0.04] p-1.5 text-white/70 hover:bg-white/10 disabled:opacity-50" aria-label="Close tax review">
+          <button ref={closeButtonRef} type="button" onClick={onClose} disabled={saving || outcomeUnknown} className="rounded-full border border-white/10 bg-white/[0.04] p-1.5 text-white/70 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-emerald-300/40 disabled:opacity-50" aria-label="Close tax review">
             <X className="h-4 w-4" />
           </button>
         </header>
@@ -3119,7 +3113,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
           {error ? <div className="mb-3 rounded-xl border border-rose-300/20 bg-rose-400/[0.08] px-3 py-2 text-sm text-rose-100" role="status" aria-live="polite">{error}</div> : null}
           {!simpleCategoryQuestion && <div className="grid gap-2 sm:grid-cols-3" aria-label="Decision summary">
             <DecisionSummaryCard changed={changedSummary && changedSummary.actionable !== population.actionableTransactionCount} label="Expenses being updated" value={`${population.actionableTransactionCount} transaction${population.actionableTransactionCount === 1 ? "" : "s"}`} />
-            <DecisionSummaryCard changed={changedSummary && changedSummary.gross !== group.actionableGrossAmountCents} label="Gross expense total" value={formatCurrencyLocal(actionGrossTotal)} />
+            <DecisionSummaryCard changed={changedSummary && changedSummary.gross !== group.actionableGrossAmountCents} label="Total expenses" value={formatCurrencyLocal(actionGrossTotal)} />
             <DecisionSummaryCard changed={changedSummary && changedSummary.estimated !== group.actionableEstimatedDeductibleAmountCents} label={action.kind === "vehicle_method" && vehicleMethod === "actual_expense" ? "Estimated deductible gas expense" : "Estimated deduction if confirmed"} value={currentEstimate} />
           </div>}
           {action.kind === "vehicle_method" && serverPreview?.matrixReconciliation ? (
@@ -3128,7 +3122,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
             </p>
           ) : null}
           {Number(serverPreview?.protectedUnresolvedCount || 0) > 0 ? <p className="mt-3 text-xs leading-relaxed text-white/46">{serverPreview.protectedUnresolvedCount} transactions have protected prior decisions but still need confirmation. They are unchanged here; use Change treatment to correct them explicitly.</p> : population.alreadyResolvedCount > 0 ? <p className="mt-3 text-xs leading-relaxed text-white/46">{population.alreadyResolvedCount} transaction{population.alreadyResolvedCount === 1 ? " already has" : "s already have"} a reviewed treatment and will not be changed here.</p> : null}
-          {categoryQuestion ? <div className="space-y-3 rounded-xl border border-amber-300/20 p-3 text-sm">
+          {categoryQuestion ? <div className="space-y-4 text-sm">
             <p className="text-xs text-white/60">{action.kind === "rent_treatment" ? "Confirm what was rented before choosing its treatment. Vehicle, home-office, prepaid or asset costs need separate review." : "Choose a tax category so Bizzi can calculate the deductible amount."}</p>
             <TaxProfileSelectField
               label="Tax category"
@@ -3147,14 +3141,14 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               {rentUse && !["business_premises","equipment_rental"].includes(rentUse) ? <p role="status" className="text-xs text-amber-100">Keep this expense in Needs Input. Review vehicle treatment, home-office eligibility or payment timing in All transactions before confirming.</p> : null}
             </> : null}
             <label className="flex gap-2 text-xs"><input type="checkbox" checked={businessPurposeConfirmed} onChange={event=>{setBusinessPurposeConfirmed(event.target.checked);setBusinessUseAnswer(event.target.checked ? "all_business" : "");}} />{CATEGORY_RESOLUTION_POLICIES[resolutionTaxCategory]?.confirmation || "I confirm this category applies to these expenses."}</label>
-            {action.kind === "category_confirmation" && GL_CATEGORY_DEFAULT_OPTIONS.some(option => option.value === resolutionTaxCategory) ? <p className="text-xs text-white/50">Saves an editable default for future expenses in this GL account for {taxYear}.</p> : null}
-            {simpleCategoryQuestion ? <div className="rounded-xl bg-white/[0.04] px-3 py-3 text-sm" aria-live="polite">
-              <p className="text-white/60">Estimated deductible amount</p>
-              <p className="mt-1 font-semibold">{selectedCategoryEstimate ? `${formatCurrencyLocal(selectedCategoryEstimate.amount)} (${selectedCategoryEstimate.percent}%)` : "Choose a category to see the amount."}</p>
+            {action.kind === "category_confirmation" && GL_CATEGORY_DEFAULT_OPTIONS.some(option => option.value === resolutionTaxCategory) ? <p className="text-xs text-white/50">Also saves this setting for future expenses in this account for {taxYear}.</p> : null}
+            {simpleCategoryQuestion ? <div className="border-t border-white/10 pt-4 text-sm tabular-nums" aria-live="polite">
+              <p className="text-white/60">Estimated deduction</p>
+              <p className="mt-1 font-semibold">{selectedCategoryEstimate ? `${formatCurrencyLocal(selectedCategoryEstimate.amount)} · ${selectedCategoryEstimate.percent}% deductible` : "Choose a category to see the amount."}</p>
             </div> : <><p className="text-xs text-white/50">Vehicle expenses need the dedicated Change treatment workflow in All transactions. Nothing changes until you confirm a complete answer.</p><button type="button" onClick={onOpenTransactions} className="text-xs text-amber-100 underline">Open All transactions for separate review</button></>}
           </div> : null}
           {action.kind === "confirm_business_purpose" ? (
-            <div className="mt-3 space-y-2 rounded-2xl border border-amber-300/12 bg-amber-300/[0.04] px-4 py-3 text-sm text-white/72">
+            <div className="mt-4 space-y-3 border-t border-white/10 pt-4 text-sm text-white/75">
               <div className="font-semibold text-white/84">Confirm business use</div>
               <DecisionOption checked={businessUseAnswer === "all_business"} onChange={() => setBusinessUseAnswer("all_business")} description="Apply the current business treatment to every expense still awaiting this answer.">All were business expenses</DecisionOption>
               <DecisionOption checked={businessUseAnswer === "some_personal"} onChange={() => setBusinessUseAnswer("some_personal")} description="Mark only the personal expenses below. The rest will receive the business treatment.">Some were personal expenses</DecisionOption>
@@ -3172,7 +3166,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               {!dedicatedPremises ? <BusinessUsePercentField value={businessUsePercent} onChange={setBusinessUsePercent} label="Business use" /> : null}
             </div>
           ) : action.kind === "vehicle_method" ? (
-            <div className="mt-3 space-y-3 rounded-2xl border border-amber-300/12 bg-amber-300/[0.04] px-4 py-3 text-sm text-white/72">
+            <div className="mt-4 space-y-3 border-t border-white/10 pt-4 text-sm text-white/75">
               <div className="font-semibold text-white/84">How do you deduct these vehicle expenses?</div>
               <div className="text-xs font-semibold text-white/80">Do these expenses belong to one vehicle or multiple vehicles?</div>
               <DecisionOption checked={vehicleScope === "one"} onChange={() => setVehicleScope("one")}>One vehicle</DecisionOption>
@@ -3218,10 +3212,10 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
             </label>
           ) : null}
 
-          {(action.kind === "vehicle_method" || (businessUseAnswer && businessUseAnswer !== "unsure")) ? (
+          {(categoryQuestion || action.kind === "vehicle_method" || (businessUseAnswer && businessUseAnswer !== "unsure")) ? (
             <>
               {action.kind === "confirm_business_purpose" && businessUseAnswer === "some_personal" ? (
-                <p className="mt-3 text-xs leading-relaxed text-white/48">Every eligible row is included by default. Check only a personal exception to leave it unchanged; selection here is not a persisted review status.</p>
+                <p className="mt-3 text-xs leading-relaxed text-white/48">All business expenses are included. Mark personal expenses to leave them unchanged.</p>
               ) : null}
               <ReviewDecisionTransactionList
                 rows={rows}
@@ -3236,7 +3230,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
             </>
           ) : null}
           {!categoryQuestion && businessUseAnswer && businessUseAnswer !== "unsure" && !vehicleDecisionUnresolved ? (
-            <section className="mt-3 rounded-xl border border-emerald-300/14 bg-emerald-300/[0.045] px-3 py-2.5 text-xs leading-relaxed text-emerald-50/84" aria-label="Future deduction default">
+            <section className="mt-4 border-t border-white/10 pt-3 text-xs leading-relaxed text-white/70" aria-label="Future deduction default">
               <div className="font-semibold text-emerald-50">Updates the currently listed {taxYear} transactions</div>
               <p className="mt-1">This also saves a default for future {group.qboAccountName || "this category"} transactions. You can change it later.</p>
             </section>
@@ -3252,7 +3246,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               ? `${selectedRows.length} business expense${selectedRows.length === 1 ? "" : "s"} will receive this treatment`
               : businessUseAnswer === "unsure" || vehicleDecisionUnresolved
                 ? "All expenses will remain in Needs input"
-                : simpleCategoryQuestion ? "Applies to the transactions listed above." : `${rows.length} expense${rows.length === 1 ? "" : "s"} will receive this treatment`}
+                : simpleCategoryQuestion ? `Updates ${population.actionableTransactionCount} transaction${population.actionableTransactionCount === 1 ? "" : "s"}. Previously reviewed expenses keep their saved decisions.` : `${rows.length} expense${rows.length === 1 ? "" : "s"} will receive this treatment`}
             {disabledReason ? <span className="mt-1 block text-amber-100/72" role="status">{disabledReason}</span> : null}
           </div>
           <div className="flex justify-end gap-2">
@@ -3274,7 +3268,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               aria-disabled={businessUseAnswer === "unsure" || vehicleDecisionUnresolved ? outcomeUnknown : !canSubmit}
               data-disabled-reason={submitEligibility.reason || undefined}
               aria-busy={saving ? "true" : "false"}
-              className="inline-flex min-w-[9.5rem] items-center justify-center gap-2 rounded-full bg-amber-200 px-4 py-2 text-sm font-semibold text-[#120f04] transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-w-[9.5rem] items-center justify-center gap-2 rounded-full bg-emerald-300 px-4 py-2 text-sm font-semibold text-emerald-950 transition-colors hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? <Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" /> : null}
               <span aria-live="polite">
@@ -3318,9 +3312,9 @@ function GroupedDecisionPreviewState({ state, requestId, onRetry }) {
 
 function DecisionSummaryCard({ label, value, changed = false }) {
   return (
-    <div className={`rounded-xl border px-3 py-2.5 ${changed ? "border-amber-200/40 bg-amber-200/[0.08]" : "border-white/10 bg-black/18"}`}>
-      <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-white/40">{label}</div>
-      <div className="mt-1 text-sm font-semibold text-white/82">{value}</div>
+    <div className={`py-2.5 ${changed ? "text-amber-100" : "text-white/80"}`}>
+      <div className="text-xs text-white/65">{label}</div>
+      <div className="mt-1 text-base font-medium tabular-nums">{value}</div>
     </div>
   );
 }
@@ -4009,7 +4003,7 @@ function aggregateClassificationStatus(rows = []) {
   if (buckets.length > 1) return { bucket: "mixed", label: "Mixed treatment", tone: "neutral" };
   const bucket = buckets[0];
   if (bucket === "auto_classified") return { bucket, label: "Estimated", tone: "green" };
-  if (bucket === "user_confirmed" || bucket === "accountant_confirmed") return { bucket, label: "Reviewed", tone: "green" };
+  if (bucket === "user_confirmed" || bucket === "accountant_confirmed" || bucket === "bizzi_operator_confirmed") return { bucket, label: "Reviewed", tone: "green" };
   if (bucket === "needs_review") return { bucket, label: "Needs input", tone: "amber" };
   if (bucket === "needs_tax_review") return { bucket, label: "Needs bookkeeping details", tone: "amber" };
   if (bucket === "failed") return { bucket, label: "Failed", tone: "red" };
@@ -4166,7 +4160,6 @@ function DeductionMonthDetailModal({
   const cell = useMemo(() => selection?.cell || { transactions: [] }, [selection?.cell]);
   const transactions = useMemo(() => normalizeRows(cell.transactions).filter(isTaxRecord), [cell]);
   const aggregateStatus = useMemo(() => {
-    if (transactions.length) return aggregateClassificationStatus(transactions);
     if (cell.selectedAuthority === "reviewed") return { bucket: "user_confirmed", label: "Reviewed", tone: "green" };
     if (cell.selectedAuthority === "standard_rule") return { bucket: "auto_classified", label: "Estimated", tone: "green" };
     if (cell.selectedAuthority === "needs_input") return { bucket: "needs_review", label: "Needs input", tone: "amber" };
@@ -4282,9 +4275,10 @@ function DeductionMonthDetailModal({
   const totalDeductible = transactions.reduce((sum, row) => sum + (vehicleDetail && needsTaxClassificationReview(row) ? 0 : normalizeMoney(resolveDeductibleAmount(row))), 0);
   const estimatedPercentage = commonDeductiblePercent(transactions);
   const displayedEstimatedPercentage = isReviewDetail ? null : estimatedPercentage;
-  const treatmentLabel = vehicleDetail ? (transactions.every(isStandardMileageGasRow) ? "Separate gas deduction" : "Estimated deductible gas expense") : aggregateStatus.bucket === "user_confirmed" || aggregateStatus.bucket === "accountant_confirmed"
-    ? "Reviewed deductions"
-    : "Estimated deductible";
+  const treatmentLabel = aggregateStatus.bucket === "auto_classified" ? "Estimated deduction"
+    : ["user_confirmed", "accountant_confirmed", "bizzi_operator_confirmed"].includes(aggregateStatus.bucket) ? "Reviewed deduction" : "Deduction";
+  const expenseAmount = cell.expenseTotal ?? transactions.reduce((sum, row) => sum + normalizeMoney(row.amount), 0);
+  const sourceAccounts = [...new Set(transactions.map(row => row.qboAccountName).filter(Boolean))];
   const percentNumber = parseBusinessUsePercent(businessUsePercent);
   const percentValid = businessUsePercent === "" ? false : percentNumber != null;
   const resolvedBusinessUsePercent = businessUseMode === "dedicated" ? 100 : businessUseMode === "personal" ? 0 : percentNumber;
@@ -4510,7 +4504,7 @@ function DeductionMonthDetailModal({
         aria-labelledby="deduction-detail-title"
         aria-describedby="deduction-detail-description"
         tabIndex={-1}
-        className="flex max-h-[calc(100dvh-32px)] min-h-0 w-full max-w-[980px] flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#080b0f] font-sans text-white shadow-[0_28px_100px_rgba(0,0,0,0.72)] sm:max-h-[calc(100dvh-48px)]"
+        className="flex max-h-[calc(100dvh-32px)] min-h-0 w-full max-w-[800px] flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#080b0f] font-sans text-white shadow-[0_28px_100px_rgba(0,0,0,0.72)] sm:max-h-[calc(100dvh-48px)]"
         initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98, y: 10 }}
         animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
         exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98, y: 8 }}
@@ -4519,10 +4513,8 @@ function DeductionMonthDetailModal({
       >
         <header className="flex items-start justify-between gap-4 border-b border-white/10 px-4 py-4 sm:px-5">
           <div className="min-w-0">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-100/62">Deduction detail</div>
             <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h2 id="deduction-detail-title" className="truncate text-xl font-semibold leading-tight">{account.name}</h2>
-              {account.sourceLabel ? <DetailPill tone="neutral">QuickBooks category: {account.sourceLabel}</DetailPill> : null}
+              <h2 id="deduction-detail-title" className="tax-modal-title text-xl leading-tight">{account.name}</h2>
               <DetailPill tone={aggregateStatus.tone}>
                 {aggregateStatus.label}
               </DetailPill>
@@ -4530,11 +4522,7 @@ function DeductionMonthDetailModal({
             <p id="deduction-detail-description" className="mt-2 max-w-2xl text-sm leading-relaxed text-white/56">
               {month.longLabel} · {Number(cell.expectedTransactionCount ?? transactions.length)} {Number(cell.expectedTransactionCount ?? transactions.length) === 1 ? "transaction" : "transactions"}
             </p>
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-white/46">
-              {aggregateStatus.bucket === "auto_classified"
-                ? `Estimated from the ${account.name} expense category in QuickBooks.`
-                : "This view shows the current deduction treatment for these expenses."}
-            </p>
+
           </div>
           <button
             ref={closeButtonRef}
@@ -4547,17 +4535,11 @@ function DeductionMonthDetailModal({
           </button>
         </header>
 
-        <div className="border-b border-white/10 px-4 py-3 sm:px-5">
-          <div className="grid gap-2 md:grid-cols-3">
-            <DeductionDetailAmount label={cell.selectedAuthority ? matrixAuthorityLabel(cell.selectedAuthority, cell) : "Total expenses"} value={cell.selectedDisplayAmount ?? cell.expenseTotal ?? transactions.reduce((sum, row) => sum + normalizeMoney(row.amount), 0)} />
-            <DeductionDetailAmount label={treatmentLabel} value={detailLoading ? null : totalDeductible} tone={aggregateStatus.bucket === "auto_classified" ? "blue" : "green"} fallback={detailLoading ? "Loading transaction details…" : totalDeductible <= 0 ? "Not estimated yet" : null} />
-            <DeductionDetailAmount
-              label="Estimated percentage"
-              value={displayedEstimatedPercentage == null ? null : `${Math.round(displayedEstimatedPercentage)}%`}
-              tone="amber"
-              fallback={displayedEstimatedPercentage == null ? "Not estimated yet" : null}
-            />
-          </div>
+        <div className="border-b border-white/10 px-5 py-6" aria-live="polite">
+          <div className="text-3xl font-semibold tabular-nums tracking-tight text-white">{detailLoading || detailError ? "—" : isReviewDetail ? "Awaiting review" : formatCurrencyLocal(totalDeductible)}</div>
+          <div className="mt-1 text-sm text-white/70">{treatmentLabel}</div>
+          <p className="mt-3 text-sm tabular-nums text-white/65">{formatCurrencyLocal(expenseAmount)} in expenses{displayedEstimatedPercentage != null ? ` × ${Math.round(displayedEstimatedPercentage)}% deductible` : " · Individual deductions shown below"}</p>
+          {vehicleDetail && transactions.length > 0 && transactions.every(isStandardMileageGasRow) ? <p className="mt-2 text-sm text-white/65">Included in the mileage deduction; no separate gas deduction.</p> : null}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-8 sm:px-5 sm:pb-10">
@@ -4583,7 +4565,7 @@ function DeductionMonthDetailModal({
           {!showResolutionPanel ? (
             <DetailContextCard
               confirmationSummary={confirmationSummary}
-              accountName={account.name}
+              accountName={sourceAccounts.join(", ") || null}
               aggregateStatus={aggregateStatus}
               canEditConfirmation={canEditConfirmation}
               protectedConfirmedRows={protectedConfirmedRows}
@@ -4636,14 +4618,14 @@ function DeductionMonthDetailModal({
             />
           ) : null}
           <details
-            className="overflow-hidden rounded-[16px] border border-white/[0.08] bg-black/10"
+            className="overflow-hidden border-t border-white/10"
             open={transactionsExpanded}
             onToggle={(event) => setTransactionsExpanded(event.currentTarget.open)}
           >
             <summary className="cursor-pointer list-none px-3 py-3 text-sm font-semibold text-white/76 outline-none transition hover:bg-white/[0.035] focus:ring-2 focus:ring-emerald-300/25">
-              Transactions ({transactions.length})
+              {transactionsExpanded ? "Hide" : "View"} {transactions.length === 1 ? "transaction" : `${transactions.length} transactions`}
               <span className="ml-2 text-xs font-normal text-white/42">
-                {transactionsExpanded ? "Hide details" : "View expenses and treatments"}
+                {transactionsExpanded ? "" : "Dates, amounts and deductions"}
               </span>
             </summary>
           {transactions.length ? (
@@ -4661,13 +4643,13 @@ function DeductionMonthDetailModal({
               ) : null}
               <table className="w-full min-w-[620px] border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-white/[0.08] bg-white/[0.025] text-[10px] uppercase tracking-[0.11em] text-white/42">
+                  <tr className="border-b border-white/[0.08] text-xs text-white/65">
                     {isReviewDetail || vehicleDetail ? <th className="w-10 px-3 py-2 text-left font-semibold">Pick</th> : null}
                     <th className="px-3 py-2 text-left font-semibold">Date</th>
                     <th className="px-3 py-2 text-left font-semibold">Vendor</th>
                     <th className="px-3 py-2 text-right font-semibold">Expense</th>
-                    <th className="px-3 py-2 text-right font-semibold">Estimated deductible</th>
-                    <th className="px-3 py-2 text-left font-semibold">Treatment</th>
+                    <th className="px-3 py-2 text-right font-semibold">Deduction</th>
+                    <th className="px-3 py-2 text-left font-semibold">Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4706,7 +4688,7 @@ function DeductionMonthDetailModal({
                           <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${classificationStatusClass(classificationBucket(row))}`}>
                             {classificationStatusLabel(classificationBucket(row), row)}
                           </span>
-                          {isVehicleExpenseRow(row) ? <div className="mt-1 text-[10px] text-white/45">{needsReview && taxDecisionAuthority(row).protected ? "Protected prior decision; current treatment needs confirmation" : ({ user: "Explicit user override", vehicle_method: "Confirmed vehicle-method rule", cpa: "CPA authority", manual: "Manual professional authority", suggestion: "System suggestion", unresolved: "Unresolved" })[taxDecisionAuthority(row).type]}</div> : null}
+                          {isVehicleExpenseRow(row) ? <div className="mt-1 text-[10px] text-white/45">{needsReview && taxDecisionAuthority(row).protected ? "Protected prior decision; current treatment needs confirmation" : ({ user: "Reviewed by you", vehicle_method: "Saved vehicle setting", cpa: "Reviewed by accountant", manual: "Reviewed by a professional", suggestion: "Applied automatically", unresolved: "Needs review" })[taxDecisionAuthority(row).type]}</div> : null}
                         </td>
                       </tr>
                     );
@@ -4733,6 +4715,7 @@ function DeductionMonthDetailModal({
           </details>
           </>}
         </div>
+        {pendingCount > 0 ? (
         <footer className="flex flex-col gap-2 border-t border-white/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="text-xs font-semibold text-white/46">
             {pendingCount ? <span className="text-emerald-100/62">{pendingCount} unsaved {pendingCount === 1 ? "category change" : "category changes"}</span> : null}
@@ -4761,6 +4744,7 @@ function DeductionMonthDetailModal({
             </div>
           ) : null}
         </footer>
+        ) : null}
       </Motion.section>
     </Motion.div>
   );
@@ -4777,7 +4761,7 @@ function DetailPill({ children, tone = "neutral" }) {
         ? "border-rose-300/25 bg-rose-400/[0.10] text-rose-50"
         : "border-white/10 bg-white/[0.05] text-white/62";
   return (
-    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] ${classes}`}>
+    <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${classes}`}>
       {children}
     </span>
   );
@@ -4786,14 +4770,11 @@ function DetailPill({ children, tone = "neutral" }) {
 function DetailContextCard({ confirmationSummary, accountName, aggregateStatus, canEditConfirmation = false, protectedConfirmedRows = [], onEditConfirmation }) {
   const isEstimated = aggregateStatus?.bucket === "auto_classified";
   return (
-    <div className="mb-3 rounded-[16px] border border-emerald-300/14 bg-emerald-300/[0.045] px-3 py-3">
+    <div className="mb-5 text-sm">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/46">
-            {confirmationSummary ? "Reviewed treatment" : isEstimated ? "Estimated treatment" : "Current treatment"}
-          </div>
           <p className="mt-1 text-sm leading-relaxed text-white/76">
-            {confirmationSummary?.copy || `These expenses are estimated from the ${accountName || "posted"} category in QuickBooks.`}
+            {confirmationSummary?.copy || (isEstimated ? `Estimated automatically using your tax rules and saved settings.${accountName ? ` Based on ${accountName} in QuickBooks.` : ""}` : "These deductions reflect the saved review decisions for these expenses.")}
           </p>
           {confirmationSummary ? (
             <p className="mt-2 text-xs leading-relaxed text-white/52">
@@ -4803,9 +4784,9 @@ function DetailContextCard({ confirmationSummary, accountName, aggregateStatus, 
           {isEstimated ? (
             <details className="mt-2 text-xs leading-relaxed text-white/52">
               <summary className="cursor-pointer font-semibold text-emerald-100/74">Why this estimate?</summary>
-              <p className="mt-1">Bizzi uses the expense category and available posted transaction details. No action is needed unless one of these expenses needs a different treatment.</p>
+              <p className="mt-1">Estimated means a rule or saved setting was applied automatically, without a human review. Review the transactions if an expense needs a different deduction.</p>
             </details>
-          ) : !confirmationSummary ? <p className="mt-2 text-xs leading-relaxed text-white/52">No additional information is currently required.</p> : null}
+          ) : !confirmationSummary ? <p className="mt-2 text-xs leading-relaxed text-white/52">No action needed.</p> : null}
           {protectedConfirmedRows.length ? (
             <p className="mt-2 text-xs leading-relaxed text-white/46">Contact your accountant to change accountant-confirmed tax treatment.</p>
           ) : null}
@@ -5761,17 +5742,6 @@ for (const option of TAX_CATEGORY_OPTIONS) {
 
 function assignment(deductibilityStatus, deductiblePercent, taxTreatment) {
   return { deductibilityStatus, deductiblePercent, taxTreatment };
-}
-
-function DeductionDetailAmount({ label, value, tone = "neutral", fallback = null }) {
-  const valueClass = tone === "green" ? "text-emerald-50" : tone === "amber" ? "text-amber-100" : tone === "blue" ? "text-sky-100" : "text-white";
-  const displayValue = fallback || (typeof value === "string" ? value : formatCurrencyLocal(value));
-  return (
-    <div className="rounded-[14px] border border-white/10 bg-white/[0.03] px-3 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-      <div className="text-[10px] uppercase tracking-[0.12em] text-white/42">{label}</div>
-      <div className={`mt-1 text-base font-semibold tabular-nums ${valueClass}`}>{displayValue}</div>
-    </div>
-  );
 }
 
 function mapPostedTransactionForDeductionPreview(row = {}, classified = null) {

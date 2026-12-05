@@ -16,7 +16,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
   }] });
   let root;
   try {
-  const { __TaxDashboardTestInternals: { ReviewDecisionModal, ProjectedQuestionGroups, toDecisionActionGroup, DeductionDecisionRuleEditor } } = await vite.ssrLoadModule('/src/pages/Tax/TaxDashboard.jsx');
+  const { __TaxDashboardTestInternals: { ReviewDecisionModal, ProjectedQuestionGroups, toDecisionActionGroup, DeductionDecisionRuleEditor, DeductionMonthDetailModal } } = await vite.ssrLoadModule('/src/pages/Tax/TaxDashboard.jsx');
   root = createRoot(container);
   const handler = n => n[Object.keys(n).find(k => k.startsWith('__reactProps$'))];
   const groups = [
@@ -40,8 +40,8 @@ test('category question renders exact groups, requires confirmation, and keeps u
     assert.match(container.textContent, /Confirm Supplies classification/);
     assert.match(container.textContent, /Entertainment/);
     await renderModal(groups[0]);
-    assert.match(document.body.textContent, /Tax category for Entertainment/);
-    assert.match(document.body.textContent, /2026 · 4 posted transactions/);
+    assert.match(document.body.textContent, /Choose a tax category/);
+    assert.match(document.body.textContent, /Entertainment · 2026 · 4 transactions/);
     assert.doesNotMatch(document.body.textContent, /Confirm business use|Open All transactions|Personal exceptions|Gross expense total|Not yet determined deductible/);
     const select = elements(document.body, n => n.getAttribute('aria-label') === 'Resolution tax category')[0];
     assert.ok(select);
@@ -52,7 +52,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
     assert.equal(listbox.style.zIndex, '30000');
     assert.equal(elements(listbox, n => n.getAttribute('role') === 'option').length, CATEGORY_RESOLUTION_OPTIONS.length + 1);
     await act(async () => handler(select).onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} }));
-    const save = () => button(document.body, 'Save tax category') || button(document.body, 'Save classification');
+    const save = () => button(document.body, 'Save category') || button(document.body, 'Save classification');
     assert.equal(save().hasAttribute('disabled'), true);
     const checkbox = elements(document.body, n => n.tagName === 'INPUT' && handler(n)?.type === 'checkbox')[0];
     await act(async () => handler(checkbox).onChange({ target: { checked: true } }));
@@ -76,7 +76,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
     await renderModal({ ...groups[0], id: 'generic', resolutionTitle: 'Choose a tax category', resolutionFacts: {} });
     assert.equal(save().hasAttribute('disabled'), true);
     await change('Resolution tax category', 'entertainment');
-    assert.match(document.body.textContent, /\$0 \(0%\)/);
+    assert.match(document.body.textContent, /\$0 · 0% deductible/);
     await change('Resolution tax category', 'small_tools');
     assert.match(document.body.textContent, /\$200 or less per item/);
     let tradeCheckbox = elements(document.body, n => n.tagName === 'INPUT' && handler(n)?.type === 'checkbox')[0];
@@ -86,15 +86,36 @@ test('category question renders exact groups, requires confirmation, and keeps u
     assert.match(document.body.textContent, /not still in stock/);
     assert.equal(save().hasAttribute('disabled'), true, 'different treatment needs a fresh confirmation');
     await change('Resolution tax category', 'interest_expense');
-    assert.match(document.body.textContent, /\(100%\)/);
+    assert.match(document.body.textContent, /100% deductible/);
     const genericCheckbox = elements(document.body, n => n.tagName === 'INPUT' && handler(n)?.type === 'checkbox')[0];
     await act(async () => handler(genericCheckbox).onChange({ target: { checked: true } }));
     assert.equal(save().hasAttribute('disabled'), false);
     await act(async () => save().click());
-    assert.match(document.body.textContent, /editable default for future/);
+    assert.match(document.body.textContent, /saves this setting for future/);
     assert.equal(apply.length, 2);
     assert.equal(apply[1].command.taxCategory, 'interest_expense');
     assert.equal(apply[1].command.previewId, 'preview');
+    // The amount is shown once as the primary figure; zero remains a reviewed
+    // result, and automatic estimates never claim human review.
+    for (const [authority, status, amount, label] of [
+      ['standard_rule', 'auto_classified', 273, 'Estimated deduction'],
+      ['reviewed', 'bizzi_operator_confirmed', 40, 'Reviewed deduction'],
+      ['reviewed', 'user_confirmed', 0, 'Reviewed deduction'],
+    ]) {
+      await act(async () => root.render(React.createElement(DeductionMonthDetailModal, {
+        selection: {
+          account: { key: 'insurance', name: 'Business Insurance', sourceLabel: 'Tax category' },
+          month: { key: '2026-06', longLabel: 'June 2026' },
+          cell: { selectedAuthority: authority, expenseTotal: 273, expectedTransactionCount: 1,
+            transactions: [{ id: 'detail-1', date: '2026-06-01', status, taxCategory: 'business_insurance', qboAccountName: 'Insurance', amount: 273, signedAmount: -273, deductibleAmount: amount, deductiblePercent: amount === 0 ? 0 : 100, classificationSource: authority === 'reviewed' ? 'user' : 'rule_engine', taxScopeDisposition: 'expense_cogs_in_matrix' }] },
+        }, onClose() {},
+      })));
+      assert.match(document.body.textContent, new RegExp(label));
+      assert.doesNotMatch(document.body.textContent, /Not estimated yet|QuickBooks category: Tax category|Estimated percentage/);
+      if (authority === 'standard_rule') assert.match(document.body.textContent, /Estimated automatically/);
+      else assert.doesNotMatch(document.body.textContent, /These expenses are estimated/);
+      if (amount === 0) assert.match(document.body.textContent, /\$0/);
+    }
     const edits=[];
     await act(async()=>root.render(React.createElement(DeductionDecisionRuleEditor,{
       rule:{id:'default',categoryDefault:true,accountName:'Clothing',taxCategory:'uniforms_work_clothing',deductiblePercent:100,taxTreatment:'category_business_purchase_confirmed'},
@@ -107,7 +128,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
     assert.equal(elements(document.body,n=>n.getAttribute('role')==='option' && /Rent|Utilities/.test(n.textContent)).length,0,'special workflows cannot become generic defaults');
     const entertainment=elements(document.body,n=>n.getAttribute('role')==='option' && n.textContent==='Entertainment (not deductible)')[0];
     await act(async()=>entertainment.click());
-    await act(async()=>button(document.body,'Save rule').click());
+    await act(async()=>button(document.body,'Save changes').click());
     assert.equal(edits[0].changes.taxCategory,'entertainment');assert.equal(edits[0].changes.deductiblePercent,0);
 
 
@@ -120,11 +141,11 @@ test('category question renders exact groups, requires confirmation, and keeps u
       })));
       const select=elements(document.body,n=>n.getAttribute('aria-label')==='Default tax category')[0];
       assert.ok(select, `${accountName} has an editable category`);
-      await act(async()=>button(document.body,'Save rule').click());
+      await act(async()=>button(document.body,'Save changes').click());
       assert.equal(edits.at(-1).changes.deductiblePercent,originalPercent,'unchanged category preserves saved percentage');
       await act(async()=>select.click());
       await act(async()=>elements(document.body,n=>n.getAttribute('role')==='option' && n.textContent==='Entertainment (not deductible)')[0].click());
-      await act(async()=>button(document.body,'Save rule').click());
+      await act(async()=>button(document.body,'Save changes').click());
       assert.equal(edits.at(-1).changes.taxCategory,'entertainment');
       assert.equal(edits.at(-1).changes.deductiblePercent,0,'new category uses its catalog treatment');
     }
