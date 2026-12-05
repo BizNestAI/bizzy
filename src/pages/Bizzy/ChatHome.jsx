@@ -433,7 +433,7 @@ function ChatHomeInner() {
                     <span className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 text-[11px] text-white/70 transition-all duration-150">
                       ↑
                     </span>
-                    {clarCount} remaining transaction{clarCount === 1 ? "" : "s"}
+                    {clarCount} transaction{clarCount === 1 ? " needs" : "s need"} your input
                   </Motion.button>,
                   document.body
                 )

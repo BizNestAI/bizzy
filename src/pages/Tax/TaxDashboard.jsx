@@ -899,9 +899,6 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
             <RefreshCcw className={`h-3.5 w-3.5 ${deductionsUpdating ? "animate-spin motion-reduce:animate-none" : ""}`} />
             {deductionsUpdating ? "Updating" : "Refresh"}
           </button>
-          {deductionsUpdating && hasUsableDeductionsData ? (
-            <span className="text-xs text-white/52" role="status" aria-live="polite">Refreshing your {year} deductions…</span>
-          ) : null}
         </div>
       </div>
 

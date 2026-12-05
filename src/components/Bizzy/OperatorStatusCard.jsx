@@ -552,7 +552,7 @@ export default function OperatorStatusCard({
           onClick={() => setExpanded(true)}
           className="mt-4 text-[13px] text-white/60 hover:text-white/80"
         >
-          {effectiveCount} remaining transaction{effectiveCount === 1 ? "" : "s"}
+          {effectiveCount} transaction{effectiveCount === 1 ? " needs" : "s need"} your input
         </button>
       ) : null}
     </div>

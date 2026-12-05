@@ -148,7 +148,7 @@ export function ClarificationModal({ open, onClose, requests = [], businessId, o
             <div className="text-[11px] uppercase tracking-[0.2em] text-cyan-200/80">Operator requests</div>
             <div className="text-xl font-semibold mt-1">Bizzi needs quick clarifications</div>
             <div className="text-sm text-white/70">
-              Answer these so I can finish categorizing and keep your books clean.
+              Your answers help us categorize these transactions. Answered transactions may still appear in Books while we review them.
             </div>
           </div>
           <button
@@ -259,7 +259,7 @@ export function ClarificationModal({ open, onClose, requests = [], businessId, o
               <div className="h-10 w-10 rounded-full bg-emerald-400/10 border border-emerald-300/30 flex items-center justify-center text-emerald-200 text-lg">
                 ✓
               </div>
-              <div className="text-base font-semibold text-white">All caught up</div>
+              <div className="text-base font-semibold text-white">You’re all caught up on questions</div>
               <div className="text-sm text-white/60">I’ll surface anything that needs your input the moment it appears.</div>
             </div>
           )}
