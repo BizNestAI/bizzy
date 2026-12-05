@@ -39,7 +39,6 @@ import {
   TAX_ACTION_OWNERS,
   buildTaxDeductionsLifecycleProjection,
   isSupportedStandardRuleEstimate,
-  reconcileLegacyTaxCoverage,
   requiresCustomerTaxDecision,
   taxClassificationBucketForDeductions,
   taxActionOwnerForRow,
@@ -665,18 +664,10 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
     () => buildDeductionDefaultSetupOptions({ workspaceRows, rules: deductionDecisionRules, year }),
     [deductionDecisionRules, workspaceRows, year]
   );
-  const legacyCoverageReconciliation = useMemo(
-    () => reconcileLegacyTaxCoverage({
-      legacyReviewRequired: classificationSummary.reviewRequiredTotal,
-      legacyUnresolved: classificationSummary.primaryUnresolvedTotal,
-      projection: lifecycleProjection,
-    }),
-    [classificationSummary.primaryUnresolvedTotal, classificationSummary.reviewRequiredTotal, lifecycleProjection]
-  );
   const overviewProjection = deductions.overview?.projection || null;
   const updatedAt = overviewProjection?.refreshedAt || deductions.overview?.meta?.generatedAt || deductions.lastRefreshedAt || null;
   const openDeductionDefaults = () => {
-    setWorkspaceView("overview");
+    setWorkspaceView("rules");
     const focusRulesPanel = () => {
       rulesPanelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
       rulesPanelRef.current?.focus?.({ preventScroll: true });
@@ -1083,16 +1074,22 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
               onOpenPersistedCell={deductionsUpdating ? null : openPersistedMatrixCell}
             />
           ) : null}
+
+        </>
+      ) : workspaceView === "rules" ? (
           <div ref={rulesPanelRef} tabIndex={-1} className="scroll-mt-6 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-300/35">
             <DeductionDecisionRulesPanel
               rules={deductionDecisionRules}
+              vehicles={deductions.workspaceProjection?.vehicleDeductions?.vehicles || []}
+              status={deductions.decisionRulesStatus}
+              error={deductions.decisionRulesError}
+              onRetry={() => deductions.reloadDecisionRules()}
               setupOptions={deductionDefaultSetupOptions}
               readOnly={readOnly}
               onChangeRule={setDecisionRuleEditor}
               onSetUpRule={setDeductionDefaultSetup}
             />
           </div>
-        </>
       ) : workspaceView === "needs_attention" ? (
         <div className="mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/18" data-tax-classification-workspace>
           {questionsPanelState === "loading" ? (
@@ -1167,7 +1164,6 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
       {canAdminConfirm && adminConfirmation?.businessId === businessId && adminConfirmation?.year === year ? <AdminTaxTreatmentConfirmation
         key={`${businessId}:${year}:${adminConfirmation.transactionId}`} transactionId={adminConfirmation.transactionId} taxYear={year}
         onClose={() => setAdminConfirmation(null)} onSaved={async () => { await deductions.refreshWorkspaceSnapshot(); await deductions.retryQuestions(); }} /> : null}
-      {readOnly ? <TaxLifecycleConservationSummary projection={lifecycleProjection} legacy={legacyCoverageReconciliation} /> : null}
 
       <AnimatePresence>
       {reviewDecision ? <ReviewDecisionModal
@@ -1310,6 +1306,7 @@ const WORKSPACE_VIEW_TABS = [
   { value: "overview", label: "Deductions overview" },
   { value: "needs_attention", label: "Questions for you" },
   { value: "all_transactions", label: "All transactions" },
+  { value: "rules", label: "Rules & defaults" },
 ];
 
 const ATTENTION_TABS = [
@@ -1358,18 +1355,20 @@ function WorkspaceViewTabs({ value, onChange, questionGroupCount = null, mileage
   );
 }
 
-function DeductionDecisionRulesPanel({ rules = [], setupOptions = [], readOnly, onChangeRule, onSetUpRule }) {
+function DeductionDecisionRulesPanel({ rules = [], setupOptions = [], vehicles = [], status, error, onRetry, readOnly, onChangeRule, onSetUpRule }) {
   const visibleRules = normalizeDecisionRules(rules);
   return (
-    <details className="group mt-4 rounded-2xl border border-emerald-300/14 bg-emerald-300/[0.035] px-3 py-3 sm:px-4" data-tax-rules-defaults>
+    <details open className="group mt-4 rounded-2xl border border-emerald-300/14 bg-emerald-300/[0.035] px-3 py-3 sm:px-4" data-tax-rules-defaults>
       <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-left focus:outline-none focus:ring-2 focus:ring-emerald-300/35">
         <div>
-          <div className="text-sm font-semibold text-emerald-50">Rules and defaults</div>
-          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-white/50">Set defaults for vehicle, rent, and utility expenses. You can change them anytime.</p>
+          <div className="text-sm font-semibold text-emerald-50">Rules & business-use defaults</div>
+          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-white/50">Saved rules apply to matching GL accounts for this business and tax year. Individual transaction answers do not always create a reusable rule. Standard tax rules also apply automatically.</p>
         </div>
         <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-emerald-100/60 transition group-open:rotate-180" aria-hidden="true" />
       </summary>
       <div className="mt-3 border-t border-emerald-100/[0.08] pt-3">
+        {status === "loading" ? <p role="status" className="mb-3 text-xs text-white/55">Loading saved rules…</p> : null}
+        {error ? <p role="alert" className="mb-3 text-xs text-amber-100">Saved rules could not be loaded. <button type="button" onClick={onRetry} className="underline">Retry</button></p> : null}
         <div className="grid gap-2 lg:grid-cols-3">
           {setupOptions.map((setup) => {
             const accountLabel = setup.accountOptions.length
@@ -1388,12 +1387,18 @@ function DeductionDecisionRulesPanel({ rules = [], setupOptions = [], readOnly, 
                   onClick={() => onSetUpRule?.(setup)}
                   className="mt-2 rounded-full border border-emerald-300/20 bg-emerald-300/[0.08] px-2.5 py-1.5 text-[11px] font-semibold text-emerald-50 transition hover:bg-emerald-300/[0.14] disabled:cursor-not-allowed disabled:opacity-45 focus:outline-none focus:ring-2 focus:ring-emerald-300/30"
                 >
-                  {setup.status === "configured" ? "Review" : setup.status === "partial" ? "Edit" : "Set up"}
+                  {setup.status === "configured" ? "Review" : setup.status === "partial" ? "Edit" : "Manage"}
                 </button>
               </div>
             );
           })}
         </div>
+        {vehicles.filter(vehicle => vehicle.election).map(vehicle => (
+          <div key={vehicle.id} className="mt-3 rounded-xl border border-white/10 p-3 text-sm text-white/75">
+            <strong>{vehicle.displayName || vehicle.name || vehicle.label || "Vehicle"}</strong>
+            <div className="mt-1 text-xs">Saved vehicle method: {String(vehicle.election.method || "").replaceAll("_", " ")}. Manage this election in Mileage deduction.</div>
+          </div>
+        ))}
         {visibleRules.length ? (
           <div className="mt-3 border-t border-emerald-100/[0.08] pt-3">
             <div className="mb-2 text-xs font-semibold text-white/68">Saved defaults</div>
@@ -1406,7 +1411,7 @@ function DeductionDecisionRulesPanel({ rules = [], setupOptions = [], readOnly, 
                   </div>
                   <button
                     type="button"
-                    disabled={readOnly || !rule.id}
+                    disabled={readOnly || !rule.id || rule.editable === false}
                     onClick={() => onChangeRule?.(rule)}
                     className="shrink-0 rounded-full border border-emerald-300/20 bg-emerald-300/[0.08] px-3 py-1.5 text-[12px] font-semibold text-emerald-50 transition hover:bg-emerald-300/[0.14] disabled:cursor-not-allowed disabled:opacity-45 focus:outline-none focus:ring-2 focus:ring-emerald-300/30"
                   >
@@ -1416,7 +1421,7 @@ function DeductionDecisionRulesPanel({ rules = [], setupOptions = [], readOnly, 
               ))}
             </div>
           </div>
-        ) : <div className="mt-3 border-t border-emerald-100/[0.08] pt-3 text-xs text-white/48">No defaults set yet.</div>}
+        ) : status === "success" ? <div className="mt-3 border-t border-emerald-100/[0.08] pt-3 text-xs text-white/48">No reusable GL-account rules are listed. Past transaction answers remain saved separately; use the controls above to manage business-use defaults.</div> : null}
       </div>
     </details>
   );
@@ -1904,20 +1909,6 @@ function DeductionsIncludedDisclosure({ transactionCount, populationBridge = nul
       </div>
       </details>
     </div>
-  );
-}
-
-function TaxLifecycleConservationSummary({ projection, legacy }) {
-  const summary = formatLifecycleSummaryLine(projection);
-  if (!summary) return null;
-  return (
-    <details className="mt-3 border-t border-white/[0.08] pt-2 text-xs text-white/48">
-      <summary className="cursor-pointer font-semibold text-white/68 focus:outline-none focus:ring-2 focus:ring-emerald-300/35">Reconciliation diagnostics</summary>
-      <p className="mt-2 leading-relaxed">{summary}.</p>
-      {legacy?.reviewDifference || legacy?.unresolvedDifference ? (
-        <p className="mt-1 leading-relaxed">Older operational counters are not used as customer states: {legacy.reviewDifference || 0} supported standard estimates were included in the prior review-required aggregate, and {legacy.unresolvedDifference || 0} source-snapshot candidate was included in its unresolved aggregate. Each transaction above is counted once.</p>
-      ) : null}
-    </details>
   );
 }
 

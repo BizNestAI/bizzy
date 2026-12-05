@@ -14,6 +14,7 @@ import {
   confirmTaxClassification,
   excludeTaxClassification,
   exportTaxDeductions,
+  getTaxDeductionDecisionRules,
   getTaxClassificationStatus,
   getTaxClassifications,
   getTaxDeductionCategoryDetail,
@@ -73,6 +74,8 @@ export function useTaxDeductions({
   const [classificationRows, setClassificationRows] = useState(null);
   const [classificationReviewSummary, setClassificationReviewSummary] = useState(null);
   const [decisionRules, setDecisionRules] = useState([]);
+  const [decisionRulesStatus, setDecisionRulesStatus] = useState("idle");
+  const [decisionRulesError, setDecisionRulesError] = useState(null);
   const startsWithLiveRequest = enabled && Boolean(businessId) && !shouldUseDemoData();
   const [loading, setLoading] = useState(startsWithLiveRequest && !initialCachedOverview);
   const [refreshing, setRefreshing] = useState(false);
@@ -105,6 +108,29 @@ export function useTaxDeductions({
   const shouldPollClassification = isActiveClassificationStatus(
     classificationJobStatus?.status || classificationCoverage?.jobStatus?.status || classificationCoverage?.classificationStatus
   );
+
+  const reloadDecisionRules = useCallback(async ({ signal } = {}) => {
+    if (!requestEnabled || isDemo) return;
+    const requestedScope = scopeKey;
+    setDecisionRulesStatus("loading");
+    setDecisionRulesError(null);
+    try {
+      const rows = await getTaxDeductionDecisionRules({ businessId, year, refresh: true, signal });
+      if (signal?.aborted || currentScopeRef.current !== requestedScope) return;
+      setDecisionRules(rows);
+      setDecisionRulesStatus("success");
+    } catch (err) {
+      if (signal?.aborted || currentScopeRef.current !== requestedScope) return;
+      setDecisionRulesError(err);
+      setDecisionRulesStatus("error");
+    }
+  }, [businessId, year, scopeKey, requestEnabled, isDemo]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    reloadDecisionRules({ signal: controller.signal });
+    return () => controller.abort();
+  }, [reloadDecisionRules]);
 
   useEffect(() => {
     overviewRef.current = overview;
@@ -465,6 +491,9 @@ export function useTaxDeductions({
     classificationRows: scopeMatches ? classificationRows : null,
     classificationReviewSummary: scopeMatches ? classificationReviewSummary : null,
     decisionRules: scopeMatches ? decisionRules : [],
+    decisionRulesStatus,
+    decisionRulesError,
+    reloadDecisionRules,
     loading: !scopeMatches || loading,
     error: scopeMatches ? error : null,
     resourceErrors,
@@ -542,7 +571,7 @@ export function useTaxDeductions({
     },
     saveDeductionDecisionRule: async ({ transactionId, changes = {}, decisionType, ...options } = {}) => {
       const result = await saveTaxDeductionDecisionRule({ businessId, year, transactionId, changes, decisionType, ...options });
-      await load();
+      await Promise.all([load(), reloadDecisionRules()]);
       return result;
     },
     // A deduction default can intentionally cover more than one QBO GL account
@@ -561,7 +590,7 @@ export function useTaxDeductions({
         decisionType: rule.decisionType,
         ...options,
       })));
-      await load();
+      await Promise.all([load(), reloadDecisionRules()]);
       const saved = attempts
         .filter((attempt) => attempt.status === "fulfilled")
         .map((attempt) => attempt.value);
@@ -572,7 +601,7 @@ export function useTaxDeductions({
     },
     updateDeductionDecisionRule: async ({ ruleId, changes = {}, decisionType, ...options } = {}) => {
       const result = await updateTaxDeductionDecisionRule({ businessId, year, ruleId, changes, decisionType, ...options });
-      await load();
+      await Promise.all([load(), reloadDecisionRules()]);
       return result;
     },
     excludeClassification: async (transactionId, options = {}) => {

@@ -25,9 +25,9 @@ export async function listTaxDeductionDecisionRules({ supabase, businessId, taxY
   if (error) throw error;
   const latestByAccount = new Map();
   for (const row of data || []) {
-    if (!isExplicitTaxDeductionDecisionRule(row)) continue;
     const rule = toTaxDeductionDecisionRule(row);
-    if (!latestByAccount.has(rule.accountKey)) latestByAccount.set(rule.accountKey, rule);
+    const key = row.rule_code || rule.accountKey;
+    if (!latestByAccount.has(key)) latestByAccount.set(key, rule);
   }
   return [...latestByAccount.values()]
     .sort((a, b) => a.accountName.localeCompare(b.accountName) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
@@ -134,6 +134,8 @@ export function toTaxDeductionDecisionRule(row = {}) {
   const treatment = normalizeTreatmentType(row.treatment) || "ordinary_expense";
   return {
     id: row.id || null,
+    editable: isExplicitTaxDeductionDecisionRule(row),
+    qboAccountId: row.qbo_account_id || row.match_conditions?.qbo_account_ids?.[0] || null,
     accountName,
     accountKey: normalizeQboGlAccountKey(accountName),
     taxCategory: row.tax_category || null,
