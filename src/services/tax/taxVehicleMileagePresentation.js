@@ -1,10 +1,9 @@
-import { hasConfirmedVehicleElection, vehicleTaxTreatmentType, vehicleMethodNeedsConfirmation } from './taxVehicleAuthority.js';
-import { normalizeQboGlAccountKey } from './taxQboGlNormalizer.js';
+import { hasConfirmedVehicleElection, isVehicleFuelAccount, vehicleTaxTreatmentType, vehicleMethodNeedsConfirmation } from './taxVehicleAuthority.js';
 
 // Context uses exactly the server matrix membership. Protection never removes
 // members. Refunds retain their signed effect, as in the matrix's book expense.
 export function buildGasContext(entries, { taxYear, rates = [], vehicles = [] } = {}) {
-  const gas = entries.filter(({ row }) => normalizeQboGlAccountKey(row.qboAccountName || row.source_qbo_account_name || row.raw?.source_qbo_account_name) === 'gas');
+  const gas = entries.filter(({ row }) => isVehicleFuelAccount(row.qboAccountName || row.source_qbo_account_name || row.raw?.qboAccountName || row.raw?.source_qbo_account_name));
   const summarize = members => ({
     transactionCount: members.length,
     transactionIds: members.map(e => e.id).sort(),

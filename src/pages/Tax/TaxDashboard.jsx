@@ -1510,7 +1510,7 @@ function DeductionDecisionRuleEditor({ rule, readOnly, onClose, onSave }) {
             <h2 id="deduction-rule-editor-title" className="tax-modal-title text-xl">{rule.accountName}</h2>
             <p className="mt-1 text-sm text-white/55">Set the tax category for future expenses in this account.</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-full border border-white/10 bg-white/[0.04] p-2 text-white/70 transition hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-emerald-300/40" aria-label="Close deduction rule editor"><X className="h-4 w-4" /></button>
+          <button type="button" onClick={onClose} className="shrink-0 rounded-sm p-2 text-white/70 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/40 disabled:opacity-50" aria-label="Close deduction rule editor"><X className="h-4 w-4" /></button>
         </div>
         {isVehicle ? (
           <fieldset className="mt-4 space-y-2">
@@ -1594,7 +1594,7 @@ function DeductionDefaultSetupEditor({ setup, readOnly, onClose, onSave }) {
             <h2 id="deduction-default-setup-title" className="mt-1 text-xl font-semibold">{setup.label}</h2>
             <p className="mt-1 text-sm text-white/55">{setup.prompt}</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-full border border-white/10 bg-white/[0.04] p-2 text-white/70 transition hover:bg-white/10" aria-label="Close deduction default setup"><X className="h-4 w-4" /></button>
+          <button type="button" onClick={onClose} className="shrink-0 rounded-sm p-2 text-white/70 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/40 disabled:opacity-50" aria-label="Close deduction default setup"><X className="h-4 w-4" /></button>
         </div>
 
         <div className="mt-4 rounded-xl border border-emerald-200/10 bg-emerald-300/[0.035] p-3 text-xs leading-relaxed text-white/56">
@@ -3098,7 +3098,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
             <h3 className="tax-modal-title text-xl">{simpleCategoryQuestion ? "Choose a tax category" : decisionTitle(action, group.qboAccountName)}</h3>
             <p className="mt-1 text-sm leading-relaxed text-white/54">{simpleCategoryQuestion ? `${group.qboAccountName || "Expenses"} · ${taxYear} · ${population.actionableTransactionCount} transaction${population.actionableTransactionCount === 1 ? "" : "s"} · ${formatCurrencyLocal(actionGrossTotal)}` : decisionIntro(action, group.qboAccountName, population, taxYear)}</p>
           </div>
-          <button ref={closeButtonRef} type="button" onClick={onClose} disabled={saving || outcomeUnknown} className="rounded-full border border-white/10 bg-white/[0.04] p-1.5 text-white/70 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-emerald-300/40 disabled:opacity-50" aria-label="Close tax review">
+          <button ref={closeButtonRef} type="button" onClick={onClose} disabled={saving || outcomeUnknown} className="shrink-0 rounded-sm p-2 text-white/70 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/40 disabled:opacity-50" aria-label="Close tax review">
             <X className="h-4 w-4" />
           </button>
         </header>
@@ -3544,7 +3544,7 @@ function ClassificationBackfillPreviewModal({ preview, loading, onClose, onConfi
             <h3 className="mt-1 text-xl font-semibold">Prepare deductions</h3>
             <p className="mt-1 text-sm text-white/54">This enrolls only eligible QBO-confirmed posted transactions for bounded background classification.</p>
           </div>
-          <button type="button" onClick={onClose} disabled={loading} className="rounded-full border border-white/10 bg-white/[0.04] p-1.5 text-white/70 hover:bg-white/10 disabled:opacity-50" aria-label="Close preview">
+          <button type="button" onClick={onClose} disabled={loading} className="shrink-0 rounded-sm p-2 text-white/70 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/40 disabled:opacity-50" aria-label="Close preview">
             <X className="h-4 w-4" />
           </button>
         </header>
@@ -4528,7 +4528,7 @@ function DeductionMonthDetailModal({
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] p-2 text-white/70 transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-300/40"
+            className="shrink-0 rounded-sm p-2 text-white/70 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/40 disabled:opacity-50"
             aria-label="Close deduction detail"
           >
             <X className="h-4 w-4" />

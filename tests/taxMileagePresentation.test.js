@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {__taxWorkspaceProjectionTestInternals as projection} from '../src/services/tax/taxWorkspaceProjection.service.js';
 const businessId='business';
+test('Gas and Auto:Gas share mileage context without resolving pending vehicle decisions', async () => {
+ const { buildGasContext } = await import('../src/services/tax/taxVehicleMileagePresentation.js');
+ const entries = Array.from({ length: 109 }, (_, index) => ({
+  id: `fuel-${index}`, outcome: index < 69 ? 'reviewed' : 'customer_input_required',
+  row: { qboAccountName: index < 95 ? 'Gas' : 'Auto:Gas', date: index < 31 ? '2026-05-01' : '2026-11-01',
+   signedAmount: -10, taxCategory: 'vehicle_expense', status: index < 69 ? 'user_confirmed' : 'needs_review',
+   businessId, taxYear: 2026, vehicleId: index < 69 ? 'v' : null,
+   taxTreatment: index < 69 ? 'vehicle_standard_mileage_no_separate_gas' : 'vehicle_expense',
+   vehicleElectionEvidence: index < 69 ? { id: 'election', businessId, taxYear: 2026, vehicleId: 'v', method: 'standard_mileage', status: 'active', electedBy: 'owner', electedAt: '2026-01-01', effectiveStart: '2026-01-01', effectiveEnd: '2026-12-31' } : null,
+  },
+ }));
+ const context = buildGasContext([...entries, { id: 'rent', row: { qboAccountName: 'Rent', signedAmount: -200 } }], {
+  taxYear: 2026, vehicles: [{ id: 'v' }], rates: [{ effectiveStart: '2026-01-01', effectiveEnd: '2026-06-30' }, { effectiveStart: '2026-07-01', effectiveEnd: '2026-12-31' }],
+ });
+ assert.equal(context.total.transactionCount, 109);
+ assert.equal(context.total.grossExpenseAmount, 1090);
+ assert.equal(context.byVehicle.v.transactionCount, 69);
+ assert.equal(context.requiresSeparateConfirmation.transactionCount, 40);
+ assert.deepEqual(context.periods.map(period => period.transactionCount), [31, 78]);
+ assert.deepEqual(context.requiresSeparateConfirmation.transactionIds, entries.slice(69).map(entry => entry.id).sort());
+});
 function build(rows=[],vehicles=[]) {
  return projection.buildPayload({businessId,taxYear:2026,sourceFingerprint:'f',generatedAt:'2026-11-03',overview:{},vehicleDeductions:{taxYear:2026,vehicles,rates:[{effectiveStart:'2026-01-01',effectiveEnd:'2026-06-30'},{effectiveStart:'2026-07-01',effectiveEnd:'2026-12-31'}]},lifecycle:{entries:rows.map(row=>({id:row.transactionId,row:{...row,taxScopeDisposition:'expense_cogs_in_matrix'},outcome:'customer_input_required'})),activeDecisionGroups:[]}});
 }
