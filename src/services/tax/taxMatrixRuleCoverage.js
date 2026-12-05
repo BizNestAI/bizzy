@@ -10,7 +10,9 @@ export function buildMatrixRuleCoverage(entries = []) {
     const needsInput = !["standard_rule_applied", "standard_rule_estimated_no_action", "reviewed", "excluded"].includes(entry.outcome);
     const reviewed = ["reviewed", "excluded"].includes(entry.outcome);
     const source = needsInput ? "Missing coverage" : reviewed ? "Transaction decision" : "System rule";
-    const calculationTreatment = row.raw?.taxTreatment || row.raw?.tax_treatment || row.taxTreatment || "";
+    const rawTreatment = row.raw?.taxTreatment || row.raw?.tax_treatment || row.taxTreatment || "";
+    const calculationTreatment = typeof rawTreatment === "string" ? rawTreatment
+      : typeof rawTreatment?.type === "string" ? rawTreatment.type : "";
     const treatment = String(calculationTreatment).includes("standard_mileage") || row.vehicleElectionEvidence?.method === "standard_mileage"
       ? "Covered by standard mileage; no separate expense deduction"
       : calculationTreatment || row.taxTreatmentLabel || "Treatment unavailable";
