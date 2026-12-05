@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef,
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 
-export default function TaxProfileSelectField({ label, value, options, onChange, helper = "", id = null, required = false, disabled = false, ariaLabel = null, menuZIndex = 120 }) {
+export default function TaxProfileSelectField({ label, value, options, onChange, helper = "", id = null, required = false, disabled = false, ariaLabel = null, menuZIndex = 120, compact = false }) {
   const buttonRef = useRef(null);
   const menuRef = useRef(null);
   const generatedId = useId();
@@ -126,14 +126,14 @@ export default function TaxProfileSelectField({ label, value, options, onChange,
 
   return (
     <div className="block">
-      <span id={`${selectId}-label`} className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/70">
+      {label ? <span id={`${selectId}-label`} className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/70">
         <span>{label}</span>
         {required ? (
           <span className="text-[9px] uppercase tracking-[0.12em] text-emerald-200/70">
             Required
           </span>
         ) : null}
-      </span>
+      </span> : null}
       <button
         ref={buttonRef}
         type="button"
@@ -146,9 +146,9 @@ export default function TaxProfileSelectField({ label, value, options, onChange,
         aria-labelledby={ariaLabel ? undefined : `${selectId}-label`}
         onClick={() => setOpen((current) => !current)}
         onKeyDown={onKeyDown}
-        className="dark-dropdown flex h-10 w-full items-center justify-between gap-2 rounded-[13px] border border-white/[0.13] bg-[#111513] px-3 text-left text-sm text-white outline-none transition shadow-[inset_0_1px_0_rgba(255,255,255,0.04),inset_0_-8px_16px_rgba(0,0,0,0.14)] hover:border-emerald-200/28 hover:bg-white/[0.04] focus:ring-2 focus:ring-emerald-300/35"
+        className={compact ? "dark-dropdown flex h-7 w-full items-center justify-between gap-3 rounded-lg border border-[var(--accent-line)] bg-[var(--panel)] px-3 text-left text-xs font-medium text-slate-50 outline-none transition hover:border-emerald-300/40 focus:ring-2 focus:ring-emerald-300/35 disabled:opacity-70" : "dark-dropdown flex h-10 w-full items-center justify-between gap-2 rounded-[13px] border border-white/[0.13] bg-[#111513] px-3 text-left text-sm text-white outline-none transition shadow-[inset_0_1px_0_rgba(255,255,255,0.04),inset_0_-8px_16px_rgba(0,0,0,0.14)] hover:border-emerald-200/28 hover:bg-white/[0.04] focus:ring-2 focus:ring-emerald-300/35"}
       >
-        <span className={selectedOption.value === "" ? "text-white/42" : "text-white"}>{selectedOption.label}</span>
+        <span className={`${compact ? "whitespace-nowrap" : ""} ${selectedOption.value === "" ? "text-white/42" : "text-white"}`}>{selectedOption.label}</span>
         <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-white/48 transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
       {open && !disabled && menuStyle ? createPortal(
@@ -156,9 +156,10 @@ export default function TaxProfileSelectField({ label, value, options, onChange,
           ref={menuRef}
           id={`${selectId}-listbox`}
           role="listbox"
-          aria-labelledby={`${selectId}-label`}
+          aria-label={ariaLabel || (!label ? "Categories" : undefined)}
+          aria-labelledby={ariaLabel || !label ? undefined : `${selectId}-label`}
           style={{ ...menuStyle, zIndex: menuZIndex }}
-          className="z-[120] overflow-y-auto rounded-xl border border-white/12 bg-[#080b0f] p-1 text-sm text-white shadow-[0_22px_54px_rgba(0,0,0,0.72)] ring-1 ring-emerald-300/10"
+          className="z-[120] overflow-auto rounded-xl border border-white/12 bg-[#080b0f] p-1 text-sm text-white shadow-[0_22px_54px_rgba(0,0,0,0.72)] ring-1 ring-emerald-300/10"
         >
           {normalizedOptions.map((option, index) => {
             const selected = String(option.value) === String(value ?? "");
@@ -172,12 +173,12 @@ export default function TaxProfileSelectField({ label, value, options, onChange,
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => choose(option)}
                 className={[
-                  "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition",
+                  compact ? "flex w-full min-w-max items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs transition" : "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition",
                   selected ? "bg-emerald-300/[0.13] text-emerald-50" : "text-white/78",
                   active && !selected ? "bg-white/[0.075] text-white" : "",
                 ].join(" ")}
               >
-                <span className="truncate">{option.label}</span>
+                <span className={compact ? "whitespace-nowrap" : "truncate"}>{option.label}</span>
                 {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-200" aria-hidden="true" /> : null}
               </button>
             );

@@ -3443,8 +3443,9 @@ function TransactionCategorySelect({ row, disabled, canEditStaffReviewed, onChan
   const options = TRANSACTION_TAX_CATEGORY_OPTIONS.some(option => option.value === row.taxCategory)
     ? TRANSACTION_TAX_CATEGORY_OPTIONS
     : [{ value: row.taxCategory || '', label: row.taxCategoryLabel || 'Unassigned' }, ...TRANSACTION_TAX_CATEGORY_OPTIONS];
-  return <div className="min-w-[185px] max-w-[240px]" title={reason || 'Change the tax category for this transaction only'}>
-    <TaxProfileSelectField label="" ariaLabel={`Tax category for ${row.vendor} on ${row.date}`} value={row.taxCategory || ''}
+  const longestLabel = Math.max(...options.map(option => option.label.length));
+  return <div style={{ width: `${longestLabel + 10}ch`, minWidth: '260px', fontSize: '12px' }} title={reason || 'Change the tax category for this transaction only'}>
+    <TaxProfileSelectField compact label="" ariaLabel={`Tax category for ${row.vendor} on ${row.date}`} value={row.taxCategory || ''}
       options={options} disabled={disabled || Boolean(reason)} onChange={value => { if (value !== row.taxCategory) onChange(value); }} menuZIndex={30000} />
   </div>;
 }
@@ -3524,17 +3525,17 @@ function ClassificationWorkspaceTable({ rows, loading, updating = false, updatin
       <table className="min-w-[1120px] w-full border-collapse text-xs">
         <thead>
           <tr className="border-b border-white/[0.08] text-[10px] uppercase tracking-[0.11em] text-white/42">
-            <th className="px-3 py-3 text-left font-semibold">Date</th>
-            <th className="px-3 py-3 text-left font-semibold">Vendor / Description</th>
-            <th className="px-3 py-3 text-left font-semibold">Expense category</th>
-            <th className="px-3 py-3 text-right font-semibold">Amount</th>
-            <th className="px-3 py-3 text-left font-semibold">Tax category</th>
-            <th className="px-3 py-3 text-left font-semibold">Deductibility</th>
-            <th className="px-3 py-3 text-left font-semibold">Source</th>
-            <th className="px-3 py-3 text-left font-semibold">Status</th>
-            {onConfirmTreatment ? <th className="px-3 py-3 text-left font-semibold">Admin action</th> : null}
-            {updating ? <th className="px-3 py-3 text-left font-semibold">Last checked</th> : null}
-            {updating ? <th className="px-3 py-3 text-left font-semibold">Next step</th> : null}
+            <th className="px-3 py-2 text-left font-semibold">Date</th>
+            <th className="px-3 py-2 text-left font-semibold">Vendor / Description</th>
+            <th className="px-3 py-2 text-left font-semibold">Expense category</th>
+            <th className="px-3 py-2 text-right font-semibold">Amount</th>
+            <th className="px-3 py-2 text-left font-semibold">Tax category</th>
+            <th className="px-3 py-2 text-left font-semibold">Deductibility</th>
+            <th className="px-3 py-2 text-left font-semibold">Source</th>
+            <th className="px-3 py-2 text-left font-semibold">Status</th>
+            {onConfirmTreatment ? <th className="px-3 py-2 text-left font-semibold">Admin action</th> : null}
+            {updating ? <th className="px-3 py-2 text-left font-semibold">Last checked</th> : null}
+            {updating ? <th className="px-3 py-2 text-left font-semibold">Next step</th> : null}
           </tr>
         </thead>
         <tbody>
@@ -3542,36 +3543,36 @@ function ClassificationWorkspaceTable({ rows, loading, updating = false, updatin
             const status = taxTransactionStatusPresentation(row, exactUpdatingIds);
             return (
             <tr key={row.id || `${row.date}-${index}`} className="border-b border-white/[0.06] last:border-b-0 hover:bg-white/[0.025]">
-              <td className="whitespace-nowrap px-3 py-3 text-white/58">{formatDateLocal(row.date)}</td>
-              <td className="max-w-[230px] px-3 py-3">
+              <td className="whitespace-nowrap px-3 py-2 text-white/58">{formatDateLocal(row.date)}</td>
+              <td className="max-w-[230px] px-3 py-2">
                 <div className="truncate font-semibold text-white/82">{row.vendor}</div>
                 <div className="truncate text-[11px] text-white/38">{row.description || "Posted transaction"}</div>
               </td>
-              <td className="max-w-[190px] px-3 py-3">
+              <td className="max-w-[190px] px-3 py-2">
                 <div className="truncate text-white/68">{row.qboAccountName}</div>
               </td>
-              <td className="px-3 py-3 text-right font-semibold tabular-nums text-white/78">{formatCurrencyLocal(row.amount)}</td>
-              <td className="px-3 py-3">
+              <td className="px-3 py-2 text-right font-semibold tabular-nums text-white/78">{formatCurrencyLocal(row.amount)}</td>
+              <td className="px-3 py-2">
                 {onChangeCategory ? <TransactionCategorySelect row={row} disabled={categoryReadOnly} canEditStaffReviewed={canEditStaffReviewed} onChange={category => onChangeCategory(row, category)} /> : <div className="font-semibold text-white/76">{row.taxCategoryLabel}</div>}
                 {row.reviewReason ? <div className="mt-0.5 truncate text-[11px] text-amber-100/56">{row.reviewReason}</div> : null}
               </td>
-              {updating ? <td className="whitespace-nowrap px-3 py-3 text-white/58">{formatUpdatingLastChecked(updatingItemByTransaction.get(String(row.transactionId || row.id)))}</td> : null}
-              {updating ? <td className="px-3 py-3 font-semibold text-white/72">{formatUpdatingNextStep(updatingItemByTransaction.get(String(row.transactionId || row.id)))}</td> : null}
-              <td className="px-3 py-3">
-                <div className="font-semibold text-white/72">{row.deductibilityLabel}</div>
+              {updating ? <td className="whitespace-nowrap px-3 py-2 text-white/58">{formatUpdatingLastChecked(updatingItemByTransaction.get(String(row.transactionId || row.id)))}</td> : null}
+              {updating ? <td className="px-3 py-2 font-semibold text-white/72">{formatUpdatingNextStep(updatingItemByTransaction.get(String(row.transactionId || row.id)))}</td> : null}
+              <td className="px-3 py-2">
+                <div className="whitespace-nowrap font-semibold text-white/72">{row.deductibilityLabel}</div>
                 <div className="mt-0.5 text-[11px] text-white/38">{row.deductiblePercentLabel}</div>
               </td>
-              <td className="px-3 py-3">
-                <div className="text-white/68">{row.classificationSourceLabel}</div>
-                {row.confidenceLabel ? <div className="mt-0.5 text-[11px] text-white/36">{row.confidenceLabel}</div> : null}
+              <td className="px-3 py-2">
+                <div className="whitespace-nowrap text-white/68">{row.classificationSourceLabel}</div>
+                {row.confidenceLabel ? <div className="mt-0.5 whitespace-nowrap text-[11px] text-white/36">{row.confidenceLabel}</div> : null}
               </td>
-              <td className="px-3 py-3">
-                <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${classificationStatusClass(status.bucket)}`}>
+              <td className="px-3 py-2">
+                <span className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${classificationStatusClass(status.bucket)}`}>
                   {status.label}
                 </span>
                 {row.substantiationStatus ? <div className="mt-1 text-[11px] text-white/35">{row.substantiationStatus}</div> : null}
               </td>
-              {onConfirmTreatment ? <td className="px-3 py-3">{canConfirmSimpleTaxTreatment(row) ? <button type="button" onClick={() => onConfirmTreatment(row)} className="whitespace-nowrap text-emerald-200 underline">Confirm tax treatment</button> : <span className="text-white/40" title="This action only confirms pending Supplies or Software treatments.">—</span>}</td> : null}
+              {onConfirmTreatment ? <td className="px-3 py-2">{canConfirmSimpleTaxTreatment(row) ? <button type="button" onClick={() => onConfirmTreatment(row)} className="whitespace-nowrap text-emerald-200 underline">Confirm tax treatment</button> : <span className="text-white/40" title="This action only confirms pending Supplies or Software treatments.">—</span>}</td> : null}
             </tr>
             );
           })}
