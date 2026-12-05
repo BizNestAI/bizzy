@@ -1,5 +1,22 @@
 @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap');
 
+.module-updating-dots {
+  display: inline-flex;
+  width: 0.9em;
+}
+.module-updating-dots > span {
+  animation: module-updating-dot 1.2s ease-in-out infinite;
+}
+.module-updating-dots > span:nth-child(2) { animation-delay: 0.15s; }
+.module-updating-dots > span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes module-updating-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-0.15em); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .module-updating-dots > span { animation: none; }
+}
+
 /* Use the existing brand face for titles without headline visual effects. */
 .tax-modal-title {
   font-family: 'Poppins', system-ui, sans-serif;
