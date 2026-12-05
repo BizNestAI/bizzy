@@ -19,6 +19,21 @@ export const BusinessProvider = ({ children }) => {
     setRefreshGeneration((generation) => generation + 1);
   }, []);
 
+  useEffect(() => {
+    const recover = () => {
+      if (navigator.onLine !== false) setRefreshGeneration(value => value + 1);
+    };
+    const visible = () => { if (document.visibilityState === 'visible') recover(); };
+    window.addEventListener('online', recover);
+    window.addEventListener('focus', recover);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      window.removeEventListener('online', recover);
+      window.removeEventListener('focus', recover);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, []);
+
   // Load initial businessId from localStorage (SSR-safe)
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -110,7 +125,8 @@ export const BusinessProvider = ({ children }) => {
         return;
       }
       try {
-        setLoading(true);
+        // Background recovery must not unmount a loaded module or its form state.
+        if (currentBusiness?.id !== businessId) setLoading(true);
         const { data, error } = await supabase
           .from("business_profiles")
           .select("*")
@@ -121,8 +137,7 @@ export const BusinessProvider = ({ children }) => {
         if (!alive) return;
         if (error) {
           console.warn("[BusinessContext] load profile error:", error);
-          setCurrentBusiness(null);
-          setBusinessId(null);
+          // A failed read does not invalidate the verified business.
         } else if (data) {
           setCurrentBusiness(data || null);
           ensureDemoBusinessNameStored(data);
@@ -135,8 +150,9 @@ export const BusinessProvider = ({ children }) => {
             .limit(1)
             .maybeSingle();
 
-          if (linkError || !link) {
-            if (linkError) console.warn("[BusinessContext] load business link error:", linkError);
+          if (!alive) return;
+          if (linkError) throw linkError;
+          if (!link) {
             setCurrentBusiness(null);
             setBusinessId(null);
             return;
@@ -148,8 +164,9 @@ export const BusinessProvider = ({ children }) => {
             .eq("id", businessId)
             .maybeSingle();
 
-          if (linkedBusinessError || !linkedBusiness) {
-            if (linkedBusinessError) console.warn("[BusinessContext] load linked profile error:", linkedBusinessError);
+          if (!alive) return;
+          if (linkedBusinessError) throw linkedBusinessError;
+          if (!linkedBusiness) {
             setCurrentBusiness(null);
             setBusinessId(null);
             return;
@@ -161,7 +178,7 @@ export const BusinessProvider = ({ children }) => {
       } catch (e) {
         if (alive) {
           console.warn("[BusinessContext] unexpected error:", e);
-          setCurrentBusiness(null);
+          // Retain verified data until a successful response replaces it.
         }
       } finally {
         if (alive) setLoading(false);

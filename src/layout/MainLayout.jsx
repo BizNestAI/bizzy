@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../services/supabaseClient';
 import { useNavigate, useLocation } from 'react-router-dom';
 import BusinessWizard from '../pages/UserAdmin/BusinessWizard';
+import { loadWorkspaceBusiness } from '../services/workspace/loadWorkspaceBusiness.js';
 import useModuleTheme from '../hooks/useModuleTheme';
 import { BizzyChatProvider, useBizzyChatContext } from '../context/BizzyChatContext';
 import SubsectionTabs from '../components/Navigation/SubsectionTabs.jsx';
@@ -58,6 +59,28 @@ const MainLayoutCore = ({ children }) => {
   const isChatHome = location.pathname.startsWith('/dashboard/bizzi/chat') || location.pathname.startsWith('/chat');
   const { isCanvasOpen = false } = useBizzyChatContext?.() || {};
 
+  const [connectionError, setConnectionError] = useState(false);
+  const [offline, setOffline] = useState(() => navigator.onLine === false);
+  const [retryGeneration, setRetryGeneration] = useState(0);
+  useEffect(() => {
+    const recover = () => {
+      setOffline(navigator.onLine === false);
+      if (navigator.onLine !== false) setRetryGeneration(value => value + 1);
+    };
+    const disconnect = () => setOffline(true);
+    const visible = () => { if (document.visibilityState === 'visible') recover(); };
+    window.addEventListener('online', recover);
+    window.addEventListener('offline', disconnect);
+    window.addEventListener('focus', recover);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      window.removeEventListener('online', recover);
+      window.removeEventListener('offline', disconnect);
+      window.removeEventListener('focus', recover);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, []);
+
   const [currentBusiness, setCurrentBusiness] = useState(null);
   const [isProfileComplete, setIsProfileComplete] = useState(null);
 
@@ -84,6 +107,7 @@ const MainLayoutCore = ({ children }) => {
      - Chat home remains neutral
   */
   useEffect(() => {
+    let cancelled = false;
     const fetchCurrentBusiness = async () => {
       if (adminView.loading) return;
       if (adminView.active) {
@@ -104,63 +128,23 @@ const MainLayoutCore = ({ children }) => {
           url.searchParams.get('business_id') ||
           localStorage.getItem('currentBusinessId') ||
           localStorage.getItem('business_id');
-        if (requestedBusinessId) {
-          const { data: requestedBiz } = await supabase
-            .from('business_profiles')
-            .select('*')
-            .eq('id', requestedBusinessId)
-            .eq('user_id', user.id)
-            .maybeSingle();
-          if (requestedBiz) {
-            acceptBusiness(requestedBiz);
-            return;
-          }
-        }
-
-        const { data: ownedBusiness, error: ownedBusinessError } = await supabase
-          .from('business_profiles')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('business_name', { ascending: true })
-          .limit(1)
-          .maybeSingle();
-
-        if (!ownedBusinessError && ownedBusiness) {
-          acceptBusiness(ownedBusiness);
-          return;
-        }
-
-        const { data: link } = await supabase
-          .from('user_business_link').select('business_id')
-          .eq('user_id', user.id).eq('role','owner').limit(1).maybeSingle();
-
-        if (!link) {
+        const biz = await loadWorkspaceBusiness(supabase, user.id, requestedBusinessId);
+        if (cancelled) return;
+        setConnectionError(false);
+        if (biz) acceptBusiness(biz);
+        else {
           setCurrentBusiness(null);
           setIsProfileComplete(false);
           clearStoredBusiness();
-          return;
         }
-
-        const { data: biz } = await supabase.from('business_profiles')
-          .select('*').eq('id', link.business_id).eq('user_id', user.id).maybeSingle();
-
-        if (!biz) {
-          setCurrentBusiness(null);
-          setIsProfileComplete(false);
-          clearStoredBusiness();
-          return;
-        }
-
-        acceptBusiness(biz);
       } catch (err) {
         console.error('Error fetching business:', err);
-        setCurrentBusiness(null);
-        setIsProfileComplete(false);
-        clearStoredBusiness();
+        if (!cancelled) setConnectionError(true);
       }
     };
     fetchCurrentBusiness();
-  }, [user, location.search, adminView.loading, adminView.active, adminView.businessId, adminView.businessName]);
+    return () => { cancelled = true; };
+  }, [retryGeneration, user?.id, location.search, adminView.loading, adminView.active, adminView.businessId, adminView.businessName]);
 
   useEffect(() => {
     const handler = (event) => {
@@ -206,7 +190,14 @@ const MainLayoutCore = ({ children }) => {
     return [];
   }, [location.pathname]);
 
-  if (isProfileComplete === false) {
+  const connectionNotice = (offline || connectionError) ? (
+    <div role="status" className="relative z-50 flex items-center justify-center gap-3 bg-[#111b17] px-4 py-3 text-sm text-emerald-100">
+      <span>{offline ? 'You’re offline. Reconnect to continue. We’ll retry automatically.' : 'Unable to reconnect. Your page has been kept. Try again.'}</span>
+      <button type="button" className="underline" onClick={() => setRetryGeneration(value => value + 1)}>Retry</button>
+    </div>
+  ) : null;
+
+  if (isProfileComplete === false && !offline && !connectionError) {
     return (
       <div className="h-screen bg-[var(--bg)] bizzy-bg-textured font-sans p-6 text-primary">
         <BusinessWizard />
@@ -214,12 +205,12 @@ const MainLayoutCore = ({ children }) => {
     );
   }
 
-  if (isProfileComplete === null) {
+  if (isProfileComplete !== true) {
     return (
       <div
         className="min-h-screen bg-[var(--bg)] bizzy-bg-textured"
         aria-label="Loading Bizzi workspace"
-      />
+      >{connectionNotice}</div>
     );
   }
 
@@ -233,6 +224,7 @@ const MainLayoutCore = ({ children }) => {
           style={{ position: "fixed", inset: 0, zIndex: 0, backgroundColor: "var(--bg)", pointerEvents: "none" }}
         />
 
+        {connectionNotice}
         <AdminViewBanner />
         <AdminViewReadOnlyGuard />
         <div style={{ position: "relative", zIndex: 1 }} className="flex h-full min-h-0 flex-col">
