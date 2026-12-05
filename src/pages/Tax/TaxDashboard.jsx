@@ -1,4 +1,5 @@
 import { groupDeductionRules } from "./deductionRulesPresentation.js";
+import { TRANSACTION_TAX_CATEGORY_OPTIONS, transactionCategoryConfirmation } from '../../services/tax/taxTransactionCategoryDecision.js';
 import { GL_CATEGORY_DEFAULT_OPTIONS } from "../../services/tax/taxCategoryResolution.js";
 import { countTaxTransactionTabs, filterTaxTransactionTabs, taxTransactionStatusPresentation } from "../../services/tax/taxTransactionTabs.js";
 import AdminTaxTreatmentConfirmation from "../../components/Tax/AdminTaxTreatmentConfirmation.jsx";
@@ -575,6 +576,7 @@ function resolveOverviewStatus(model, isDemo) {
 }
 
 export function TaxDashboardDeductions({ businessId, year, readOnly = false, questionReadOnly = readOnly, contextPending = false }) {
+  const [transactionCategoryEdit, setTransactionCategoryEdit] = useState(null);
   const adminView = useAdminView();
   const [adminConfirmation, setAdminConfirmation] = useState(null);
   const canAdminConfirm = adminView.active && adminView.businessId === businessId && hasAdminBookkeepingWriteCapability(adminView) && !questionReadOnly;
@@ -1157,10 +1159,20 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
           {questionsError && deductions.allTransactions ? <div role="alert" className="px-3 py-3 text-sm text-amber-100">Some transactions could not be loaded. <button type="button" className="underline" disabled={deductions.allTransactionsLoading} onClick={() => deductions.retryQuestions()}>Retry loading transactions</button></div> : deductions.allTransactionsLoading && deductions.allTransactions ? <p role="status" className="px-3 py-2 text-sm text-white/60">Loading remaining transactions…</p> : null}
           {classificationTab === "needs_answer" && filteredWorkspaceRows.some(isVehicleExpenseRow) ? <button type="button" className="mx-3 mb-3 text-xs text-emerald-100 underline" onClick={openVehicleDetails}>Open vehicle details and mileage</button> : null}
           <ClassificationWorkspaceTable rows={filteredWorkspaceRows} loading={!deductions.allTransactions} updating={classificationTab === "updating"} updatingItemByTransaction={updatingItemByTransaction}
+            onChangeCategory={classificationTab === 'all' && !questionReadOnly && !deductions.isDemo ? (row, category) => setTransactionCategoryEdit({ row, category, businessId, year }) : null}
+            categoryReadOnly={deductions.refreshing}
+            canEditStaffReviewed={canAdminConfirm}
             exactUpdatingIds={focusedUpdatingIds.length ? focusedUpdatingIds : (classificationSummary.jobStatus?.exactTransactionIds || [])}
             onConfirmTreatment={canAdminConfirm && ["follow_up", "auto_classified"].includes(classificationTab) ? (row) => setAdminConfirmation({ transactionId: row.id, businessId, year }) : null} />
         </div>
       )}
+
+      {transactionCategoryEdit?.businessId === businessId && transactionCategoryEdit?.year === year ? <TransactionCategoryEditor
+        edit={transactionCategoryEdit} readOnly={questionReadOnly} onClose={() => setTransactionCategoryEdit(null)}
+        onSave={async changes => {
+          await deductions.changeTransactionCategory(transactionCategoryEdit.row.id, changes);
+          setTransactionCategoryEdit(null);
+        }} /> : null}
 
       {canAdminConfirm && adminConfirmation?.businessId === businessId && adminConfirmation?.year === year ? <AdminTaxTreatmentConfirmation
         key={`${businessId}:${year}:${adminConfirmation.transactionId}`} transactionId={adminConfirmation.transactionId} taxYear={year}
@@ -3420,7 +3432,72 @@ function ClassificationProgressSummary({ summary, onViewTransactions }) {
   );
 }
 
-function ClassificationWorkspaceTable({ rows, loading, updating = false, updatingItemByTransaction = new Map(), exactUpdatingIds = [], emptyMessage = "No transactions match this classification view.", onConfirmTreatment = null }) {
+function TransactionCategorySelect({ row, disabled, canEditStaffReviewed, onChange }) {
+  const authority = taxDecisionAuthority(row);
+  const reason = isVehicleExpenseRow(row) ? 'Use the vehicle Change treatment workflow for this expense.'
+    : row.taxCategory === 'tax_review_holding' || row.status === 'needs_tax_review' ? 'Resolve the bookkeeping or tax follow-up before changing this category.'
+    : authority.type === 'cpa' ? 'This decision is protected by accountant review.'
+    : authority.type === 'manual' && !canEditStaffReviewed ? 'This decision has been reviewed by Bizzi.'
+    : row.taxScopeDisposition !== 'expense_cogs_in_matrix' ? 'This transaction is outside expense deductions.'
+    : !row.updatedAt ? 'Refresh to load the current transaction before editing.' : '';
+  const options = TRANSACTION_TAX_CATEGORY_OPTIONS.some(option => option.value === row.taxCategory)
+    ? TRANSACTION_TAX_CATEGORY_OPTIONS
+    : [{ value: row.taxCategory || '', label: row.taxCategoryLabel || 'Unassigned' }, ...TRANSACTION_TAX_CATEGORY_OPTIONS];
+  return <div className="min-w-[185px] max-w-[240px]" title={reason || 'Change the tax category for this transaction only'}>
+    <TaxProfileSelectField label="" ariaLabel={`Tax category for ${row.vendor} on ${row.date}`} value={row.taxCategory || ''}
+      options={options} disabled={disabled || Boolean(reason)} onChange={value => { if (value !== row.taxCategory) onChange(value); }} menuZIndex={30000} />
+  </div>;
+}
+
+function TransactionCategoryEditor({ edit, readOnly, onClose, onSave }) {
+  const dialogRef = useRef(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [currentYearConfirmed, setCurrentYearConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    dialogRef.current?.focus();
+    return () => previousFocus?.focus?.();
+  }, []);
+  const onKeyDown = event => {
+    if (event.key === 'Escape') { event.preventDefault(); if (!saving) onClose(); }
+    if (event.key === 'Tab') {
+      const nodes = getFocusableElements(dialogRef.current);
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      if (!first) { event.preventDefault(); return; }
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialogRef.current)) { event.preventDefault(); first.focus(); }
+    }
+  };
+  const rental = ['rent_lease', 'equipment_rental'].includes(edit.category);
+  const label = TRANSACTION_TAX_CATEGORY_OPTIONS.find(option => option.value === edit.category)?.label;
+  const save = async () => {
+    setSaving(true); setError('');
+    try { await onSave({ taxCategory: edit.category, businessPurposeConfirmed: confirmed,
+      expectedUpdatedAt: edit.row.updatedAt, currentYearConfirmed,
+      rentUse: rental ? edit.category === 'rent_lease' ? 'business_premises' : 'equipment_rental' : undefined });
+    } catch (err) { setError(err.message || 'The category could not be saved. Refresh before trying again.'); }
+    finally { setSaving(false); }
+  };
+  return createPortal(<div className="bizzy-modal-main-backdrop fixed inset-0 z-[200000] flex items-center justify-center px-3 py-5">
+    <section ref={dialogRef} tabIndex={-1} onKeyDown={onKeyDown} role="dialog" aria-modal="true" aria-labelledby="transaction-category-title" className="tax-deduction-modal w-full max-w-lg rounded-[22px] border border-white/10 bg-[#080b0f] p-5 font-sans text-white outline-none">
+      <div className="flex items-start justify-between gap-4">
+        <h2 id="transaction-category-title" className="tax-modal-title text-xl">Change tax category</h2>
+        <button type="button" disabled={saving} onClick={onClose} aria-label="Close category change" className="p-2 text-white/70 hover:text-white focus-visible:outline focus-visible:outline-emerald-300"><X className="h-4 w-4" /></button>
+      </div>
+      <p className="mt-3 text-sm text-white/70">{edit.row.vendor} · {formatDateLocal(edit.row.date)} · {formatCurrencyLocal(edit.row.amount)}</p>
+      <p className="mt-3 text-sm">{edit.row.taxCategoryLabel} → <strong>{label}</strong></p>
+      <p className="mt-2 text-xs leading-relaxed text-white/65">Changes this transaction only. Your account defaults and other transactions stay the same. Deduction totals will be recalculated.</p>
+      <label className="mt-5 flex items-start gap-2 text-sm text-white/85"><input type="checkbox" checked={confirmed} disabled={saving} onChange={event => setConfirmed(event.target.checked)} className="mt-1 accent-emerald-300" />{transactionCategoryConfirmation(edit.category)}</label>
+      {rental ? <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={currentYearConfirmed} disabled={saving} onChange={event => setCurrentYearConfirmed(event.target.checked)} className="mt-1 accent-emerald-300" />This payment covers use during {edit.year}.</label> : null}
+      {error ? <p role="alert" className="mt-4 text-sm text-amber-100">{error}</p> : null}
+      <div className="mt-6 flex justify-end gap-2"><button type="button" disabled={saving} onClick={onClose} className="px-3 py-2 text-sm text-white/70">Cancel</button><button type="button" onClick={save} disabled={readOnly || saving || !confirmed || (rental && !currentYearConfirmed)} className="rounded-full bg-emerald-300 px-4 py-2 text-sm font-semibold text-emerald-950 disabled:opacity-40">{saving ? 'Saving…' : 'Save category'}</button></div>
+    </section>
+  </div>, document.body);
+}
+
+function ClassificationWorkspaceTable({ rows, loading, updating = false, updatingItemByTransaction = new Map(), exactUpdatingIds = [], emptyMessage = "No transactions match this classification view.", onConfirmTreatment = null, onChangeCategory = null, categoryReadOnly = false, canEditStaffReviewed = false }) {
   if (loading && !rows.length) {
     return (
       <div
@@ -3475,7 +3552,7 @@ function ClassificationWorkspaceTable({ rows, loading, updating = false, updatin
               </td>
               <td className="px-3 py-3 text-right font-semibold tabular-nums text-white/78">{formatCurrencyLocal(row.amount)}</td>
               <td className="px-3 py-3">
-                <div className="font-semibold text-white/76">{row.taxCategoryLabel}</div>
+                {onChangeCategory ? <TransactionCategorySelect row={row} disabled={categoryReadOnly} canEditStaffReviewed={canEditStaffReviewed} onChange={category => onChangeCategory(row, category)} /> : <div className="font-semibold text-white/76">{row.taxCategoryLabel}</div>}
                 {row.reviewReason ? <div className="mt-0.5 truncate text-[11px] text-amber-100/56">{row.reviewReason}</div> : null}
               </td>
               {updating ? <td className="whitespace-nowrap px-3 py-3 text-white/58">{formatUpdatingLastChecked(updatingItemByTransaction.get(String(row.transactionId || row.id)))}</td> : null}
@@ -6305,6 +6382,8 @@ function parseLocalDate(value) {
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const __TaxDashboardTestInternals = {
+  ClassificationWorkspaceTable,
+  TransactionCategoryEditor,
   AttentionReviewGroups,
   DeductionDefaultSetupEditor,
   DeductionDecisionRuleEditor,

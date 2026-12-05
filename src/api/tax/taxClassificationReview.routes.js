@@ -4,6 +4,7 @@ import { Router } from "express";
 import { supabase as defaultSupabase } from "../../services/supabaseAdmin.js";
 import {
   applyClassificationOverride,
+  changeTransactionTaxCategory,
   previewAdminTaxTreatment,
   confirmAdminTaxTreatment,
   bulkApplyClassificationOverrides,
@@ -30,6 +31,7 @@ import { createGroupedDecisionPreview, confirmGroupedDecisionPreview } from "../
 import { emitTaxDataChanged, TAX_CHANGE_TYPES } from "../../services/tax/taxChangeEvents.js";
 import {
   buildAndPersistTaxWorkspaceAfterDecision,
+  getLatestTaxWorkspaceProjection,
   publicTaxWorkspaceProjection,
   TAX_WORKSPACE_PROJECTION_VERSION,
 } from "../../services/tax/taxWorkspaceProjection.service.js";
@@ -45,6 +47,43 @@ import {
 import { sendTaxError, sendTaxSuccess, setTaxNoStore } from "./taxHttp.js";
 
 const router = Router();
+
+router.post('/classifications/:transactionId/category', async (req, res) => {
+  setTaxNoStore(res);
+  let saved = false;
+  let ctx;
+  try {
+    ctx = await routeContext(req, { requireServerBusinessContext: true });
+    assertTaxMutationAllowed(req);
+    const actor = actorFromRequest(req);
+    const baseline = await getLatestTaxWorkspaceProjection(ctx);
+    if (!baseline?.projection_data?.identityEvidence?.matrixIncluded?.map(String).includes(String(req.params.transactionId))) {
+      throw validationError('transaction_outside_deductions', 'This transaction is outside expense deductions or the workspace needs to be refreshed.');
+    }
+    const data = await changeTransactionTaxCategory({ ...ctx, transactionId: req.params.transactionId, actor,
+      input: { taxCategory: req.body?.taxCategory, expectedUpdatedAt: req.body?.expectedUpdatedAt,
+        businessPurposeConfirmed: req.body?.businessPurposeConfirmed, rentUse: req.body?.rentUse,
+        currentYearConfirmed: req.body?.currentYearConfirmed },
+    });
+    saved = true;
+    const workspace = await buildAndPersistTaxWorkspaceAfterDecision(ctx);
+    emitTaxDataChanged({ businessId: ctx.businessId, taxYear: ctx.taxYear,
+      changeType: TAX_CHANGE_TYPES.CLASSIFICATION_OVERRIDDEN, entityId: req.params.transactionId,
+      userId: actor.userId, metadata: { workspaceProjectionPublished: true, transactionCategoryException: true } });
+    return sendTaxSuccess(res, { ...data, authoritativeWorkspace: {
+      projectionId: workspace.projectionId, projectionVersion: TAX_WORKSPACE_PROJECTION_VERSION,
+      formulaVersion: workspace.payload.formulaVersion, sourceFingerprint: workspace.payload.sourceFingerprint,
+      generatedAt: workspace.payload.generatedAt, projection: publicTaxWorkspaceProjection(workspace.payload),
+    } });
+  } catch (err) {
+    if (saved) {
+      emitTaxDataChanged({ businessId: ctx.businessId, taxYear: ctx.taxYear, changeType: TAX_CHANGE_TYPES.CLASSIFICATION_OVERRIDDEN,
+        entityId: req.params.transactionId, userId: actorFromRequest(req).userId, metadata: { transactionCategoryException: true } });
+      return sendTaxError(res, dataUnavailableError('The category was saved, but the deductions view could not refresh. Refresh before making another change.', { saved: true }), 'transaction_category_refresh_failed');
+    }
+    return sendTaxError(res, err, 'transaction_category_change_failed');
+  }
+});
 
 router.get("/classifications/review", async (req, res) => {
   setTaxNoStore(res);

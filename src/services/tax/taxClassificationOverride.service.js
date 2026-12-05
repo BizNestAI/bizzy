@@ -1,4 +1,5 @@
 import { assertFinalTaxCategory } from "./taxCategoryResolution.js";
+import { transactionCategoryChanges } from './taxTransactionCategoryDecision.js';
 import { createHash, randomUUID } from "node:crypto";
 import { canConfirmSimpleTaxTreatment } from "./taxSimpleTreatmentConfirmation.js";
 import { hasAdminBookkeepingWriteCapability } from "../adminBookkeepingAccess.js";
@@ -79,7 +80,26 @@ export async function confirmAdminTaxTreatment({ supabase, businessId, taxYear, 
 export const TAX_REVIEW_HOLDING_CATEGORY = "tax_review_holding";
 export const TAX_REVIEW_HOLDING_ACTION = "moved_to_tax_review";
 
-export async function applyClassificationOverride({ supabase, businessId, taxYear, transactionId, input = {}, actor = {} } = {}) {
+export async function changeTransactionTaxCategory({ supabase, businessId, taxYear, transactionId, input = {}, actor = {} } = {}) {
+  if (!input.expectedUpdatedAt) throw validationError('classification_revision_required', 'Reload this transaction before changing its category.');
+  const changes = transactionCategoryChanges(input);
+  const current = await requireClassification({ supabase, businessId, taxYear, transactionId });
+  if (current.tax_category === 'tax_review_holding' || current.classification_status === 'needs_tax_review') {
+    throw conflictError('tax_follow_up_required', 'Resolve the bookkeeping or tax follow-up for this transaction before changing its category.');
+  }
+  if (['income', 'transfer', 'balance_sheet', 'owner_draw', 'owner_contribution'].includes(current.tax_category)
+    || ['balance_sheet', 'excluded'].includes(current.deductibility_status)) {
+    throw conflictError('transaction_outside_deductions', 'This transaction is outside expense deductions. Review its bookkeeping classification first.');
+  }
+  return applyClassificationOverride({ supabase, businessId, taxYear, transactionId, actor, deferChangeEvent: true,
+    input: { ...changes, expectedUpdatedAt: input.expectedUpdatedAt, createBusinessRule: false,
+      reason: `Changed this transaction's tax category from ${current.tax_category} to ${changes.taxCategory} in All transactions.`,
+      metadata: { transaction_category_exception: true },
+    },
+  });
+}
+
+export async function applyClassificationOverride({ supabase, businessId, taxYear, transactionId, input = {}, actor = {}, deferChangeEvent = false } = {}) {
   const year = requireTaxYear(taxYear);
   const current = await requireClassification({ supabase, businessId, taxYear: year, transactionId });
   assertNoStaleWrite(current, input.expectedUpdatedAt);
@@ -104,7 +124,7 @@ export async function applyClassificationOverride({ supabase, businessId, taxYea
     emitTaxDataChanged({ businessId, taxYear: year, changeType: TAX_CHANGE_TYPES.BUSINESS_RULE_CREATED, entityId: businessRule?.id, userId: actor.userId });
   }
   await resolveReviewTaskForClassification({ supabase, businessId, taxYear: year, transactionId, actor });
-  emitTaxDataChanged({ businessId, taxYear: year, changeType: TAX_CHANGE_TYPES.CLASSIFICATION_OVERRIDDEN, entityId: transactionId, userId: actor.userId, metadata: classificationEventMetadata(current, updated, input.reason) });
+  if (!deferChangeEvent) emitTaxDataChanged({ businessId, taxYear: year, changeType: TAX_CHANGE_TYPES.CLASSIFICATION_OVERRIDDEN, entityId: transactionId, userId: actor.userId, metadata: classificationEventMetadata(current, updated, input.reason) });
   return { classification: updated, businessRule };
 }
 

@@ -142,11 +142,12 @@ function shouldRebuildTaxWorkspace(changeType) {
   ].includes(changeType);
 }
 
-// The grouped save response already contains the committed workspace revision.
+// These save responses already contain the committed workspace revision.
 // Keep liability recalculation, but avoid enqueueing the same deductions rebuild.
 export function shouldEnqueueTaxWorkspace(changeType, metadata = {}) {
   return shouldRebuildTaxWorkspace(changeType) && !(changeType === TAX_CHANGE_TYPES.CLASSIFICATION_OVERRIDDEN
-    && metadata.groupedDecision === true && metadata.workspaceProjectionPublished === true);
+    && (metadata.groupedDecision === true || metadata.transactionCategoryException === true)
+    && metadata.workspaceProjectionPublished === true);
 }
 
 function shouldDispatchTaxClassification(changeType) {

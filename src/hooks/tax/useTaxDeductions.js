@@ -8,6 +8,7 @@ import {
   resolveScopedDeductionsRequestStatus,
 } from "../../components/Tax/Deductions/deductionsRequestState.js";
 import {
+  changeTaxTransactionCategory,
   confirmGroupedTaxDeductionDecision,
   createTaxVehicle,
   bulkUpdateTaxClassifications,
@@ -613,6 +614,15 @@ export function useTaxDeductions({
       const result = await restoreTaxClassification({ businessId, year, transactionId, ...options });
       await load();
       return result;
+    },
+    changeTransactionCategory: async (transactionId, changes) => {
+      const owner = workspaceOperationTrackerRef.current.acquire('transaction-category-reconciliation');
+      try {
+        const result = await changeTaxTransactionCategory({ businessId, year, transactionId, changes });
+        applyGroupedDecisionResult({ result: { classifications: [result.classification] }, setTransactions, setAllTransactions, setClassificationRows, setDecisionRules });
+        await reconcileGroupedDecisionWorkspace(result);
+        return result;
+      } finally { workspaceOperationTrackerRef.current.release(owner); }
     },
     assignTaxClassification: async (transactionId, changes = {}, options = {}) => {
       if (isDemo) {

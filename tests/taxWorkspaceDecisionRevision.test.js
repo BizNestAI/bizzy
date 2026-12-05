@@ -58,6 +58,8 @@ test('only an already-published grouped answer skips duplicate deductions work; 
   assert.equal(shouldEnqueueTaxWorkspace(type), true);
   assert.equal(shouldEnqueueTaxWorkspace(type, { groupedDecision: true }), true);
   assert.equal(shouldEnqueueTaxWorkspace(type, { groupedDecision: true, workspaceProjectionPublished: true }), false);
+  assert.equal(shouldEnqueueTaxWorkspace(type, { transactionCategoryException: true, workspaceProjectionPublished: true }), false);
+  assert.equal(shouldEnqueueTaxWorkspace(type, { transactionCategoryException: true }), true);
   assert.ok(mapChangeTypeToRecalculationEvent(type));
   assert.equal(shouldEnqueueTaxWorkspace(TAX_CHANGE_TYPES.QBO_TRANSACTION_POSTED, { groupedDecision: true, workspaceProjectionPublished: true }), true);
 });

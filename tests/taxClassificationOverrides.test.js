@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { computeClassificationAmounts } from "../src/services/tax/taxClassificationAmounts.js";
 import {
   applyClassificationOverride,
+  changeTransactionTaxCategory,
   bulkApplyClassificationOverrides,
   confirmClassification,
   excludeTransactionFromTax,
@@ -19,6 +20,49 @@ import { classifyPostedTransaction } from "../src/services/tax/taxClassification
 import { mapChangeTypeToRecalculationEvent, TAX_CHANGE_TYPES } from "../src/services/tax/taxChangeEvents.js";
 
 const BUSINESS_ID = "11111111-1111-4111-8111-111111111111";
+
+test('transaction category changes move only the selected expense and recalculate matrix totals for customer and admin', async () => {
+  const { __taxWorkspaceProjectionTestInternals: projection } = await import('../src/services/tax/taxWorkspaceProjection.service.js');
+  const { buildTaxDeductionsLifecycleProjection } = await import('../src/services/tax/taxDeductionsLifecycleProjection.js');
+  const { mapDeductionTransactionRow } = await import('../src/components/Tax/Deductions/deductionsWorkspaceViewModel.js');
+  for (const reviewer of [actor(), actor({ role: 'admin', source: 'bizzi_operator' })]) {
+    const original = classification({ tax_category: 'supplies', deductible_percent: 100, deductible_amount: 100, deductibility_status: 'fully_deductible', classification_status: 'auto_classified', requires_review: false });
+    const other = { ...original, id: 'class-2', transaction_id: 'txn-2' };
+    const supabase = makeSupabase(baseStore({ transaction_tax_classifications: [original, other] }));
+    const matrix = () => projection.buildPayload({ businessId: BUSINESS_ID, taxYear: 2026, sourceFingerprint: 'test', generatedAt: '2026-03-16', overview: {},
+      lifecycle: buildTaxDeductionsLifecycleProjection({ businessId: BUSINESS_ID, taxYear: 2026,
+        rows: supabase.store.transaction_tax_classifications.map(row => mapDeductionTransactionRow({ ...row, taxScopeDisposition: 'expense_cogs_in_matrix' })) }),
+    });
+    const before = matrix();
+    const result = await changeTransactionTaxCategory({ supabase, businessId: BUSINESS_ID, taxYear: 2026, transactionId: 'txn-1', actor: reviewer,
+      input: { taxCategory: 'business_meals', businessPurposeConfirmed: true, expectedUpdatedAt: 'old', deductiblePercent: 100, createBusinessRule: true } });
+    const after = matrix();
+    assert.equal(result.classification.deductible_amount, 50);
+    assert.equal(result.classification.tax_category, 'business_meals');
+    assert.equal(after.matrix.find(row => row.categoryKey === 'supplies').transactionCount, 1);
+    assert.equal(after.matrix.find(row => row.categoryKey === 'business_meals').transactionCount, 1);
+    assert.equal(before.estimatedDeductibleAmount - after.estimatedDeductibleAmount, 50);
+    assert.equal(after.matrixIncludedCount, before.matrixIncludedCount);
+    assert.deepEqual(supabase.store.transaction_tax_classifications[1], other);
+    assert.equal(supabase.store.tax_deduction_rules.length, 0);
+    assert.equal(supabase.store.tax_classification_overrides.length, 1);
+  }
+});
+
+test('transaction category changes retain stale-write and protected-decision checks', async () => {
+  for (const [patch, input, code] of [
+    [{}, { expectedUpdatedAt: 'stale' }, 'classification_conflict'],
+    [{}, { expectedUpdatedAt: null }, 'classification_revision_required'],
+    [{ cpa_override: true, classification_status: 'cpa_confirmed' }, {}, 'confirmed_authority_protected'],
+    [{ tax_category: 'vehicle_expense' }, {}, 'vehicle_change_requires_preview'],
+    [{ tax_category: 'income' }, {}, 'transaction_outside_deductions'],
+  ]) {
+    const supabase = makeSupabase(baseStore({ transaction_tax_classifications: [classification(patch)] }));
+    await assert.rejects(() => changeTransactionTaxCategory({ supabase, businessId: BUSINESS_ID, taxYear: 2026, transactionId: 'txn-1', actor: actor(),
+      input: { taxCategory: 'supplies', businessPurposeConfirmed: true, expectedUpdatedAt: 'old', ...input } }), error => error.code === code);
+    assert.equal(supabase.store.tax_classification_overrides.length, 0);
+  }
+});
 const TAX_REVIEW_HOLDING_MIGRATION = "supabase/migrations/20261008_tax_review_holding_state.sql";
 const TAX_REVIEW_HOLDING_PREFLIGHT = "scripts/tax/tax_review_holding_preflight.sql";
 const TAX_REVIEW_HOLDING_POSTCHECK = "scripts/tax/tax_review_holding_post_migration_verification.sql";

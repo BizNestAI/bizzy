@@ -16,7 +16,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
   }] });
   let root;
   try {
-  const { __TaxDashboardTestInternals: { ReviewDecisionModal, ProjectedQuestionGroups, toDecisionActionGroup, DeductionDecisionRuleEditor, DeductionMonthDetailModal } } = await vite.ssrLoadModule('/src/pages/Tax/TaxDashboard.jsx');
+  const { __TaxDashboardTestInternals: { ReviewDecisionModal, ProjectedQuestionGroups, toDecisionActionGroup, DeductionDecisionRuleEditor, DeductionMonthDetailModal, ClassificationWorkspaceTable, TransactionCategoryEditor } } = await vite.ssrLoadModule('/src/pages/Tax/TaxDashboard.jsx');
   root = createRoot(container);
   const handler = n => n[Object.keys(n).find(k => k.startsWith('__reactProps$'))];
   const groups = [
@@ -149,6 +149,30 @@ test('category question renders exact groups, requires confirmation, and keeps u
       assert.equal(edits.at(-1).changes.taxCategory,'entertainment');
       assert.equal(edits.at(-1).changes.deductiblePercent,0,'new category uses its catalog treatment');
     }
+
+    const transaction = { id: 'one', vendor: 'Target', date: '2026-12-03', amount: 100, taxCategory: 'supplies', taxCategoryLabel: 'Supplies', updatedAt: 'revision-1', taxScopeDisposition: 'expense_cogs_in_matrix' };
+    let selectedCategory;
+    const renderTable = async (extra = {}) => act(async () => root.render(React.createElement(ClassificationWorkspaceTable, {
+      rows: [transaction], loading: false, onChangeCategory: (row, category) => { selectedCategory = { row, category, year: 2026 }; }, ...extra,
+    })));
+    await renderTable();
+    const categorySelect = elements(document.body, n => n.getAttribute('aria-label') === 'Tax category for Target on 2026-12-03')[0];
+    assert.equal(categorySelect.textContent, 'Supplies', 'existing category remains selected');
+    await act(async () => categorySelect.click());
+    await act(async () => elements(document.body, n => n.getAttribute('role') === 'option' && n.textContent === 'Business Meals')[0].click());
+    assert.equal(selectedCategory.category, 'business_meals');
+    assert.equal(transaction.taxCategory, 'supplies', 'choosing a pending change does not overwrite the saved category');
+    const categorySaves = [];
+    await act(async () => root.render(React.createElement(TransactionCategoryEditor, { edit: selectedCategory, onClose() {}, onSave: async value => categorySaves.push(value) })));
+    assert.equal(button(document.body, 'Save category').hasAttribute('disabled'), true);
+    const confirmCategory = elements(document.body, n => n.tagName === 'INPUT' && handler(n)?.type === 'checkbox')[0];
+    await act(async () => handler(confirmCategory).onChange({ target: { checked: true } }));
+    await act(async () => button(document.body, 'Save category').click());
+    assert.equal(categorySaves[0].expectedUpdatedAt, 'revision-1');
+    assert.equal(categorySaves[0].taxCategory, 'business_meals');
+    assert.equal(categorySaves[0].businessPurposeConfirmed, true);
+    await renderTable({ onChangeCategory: null });
+    assert.equal(elements(document.body, n => n.getAttribute('role') === 'combobox').length, 0, 'read-only table keeps plain category text');
 
   } finally { if (root) await act(async () => root.unmount()); await vite.close(); }
 });

@@ -537,6 +537,16 @@ export async function rejectTaxClassification({ businessId, year, transactionId,
   return result;
 }
 
+export async function changeTaxTransactionCategory({ businessId, year, transactionId, changes = {}, signal } = {}) {
+  requireBusinessId(businessId);
+  requireValue(transactionId, 'transactionId');
+  const result = unwrap(await request(`/api/tax/classifications/${encodeURIComponent(transactionId)}/category?${query({ businessId, year })}`, {
+    method: 'POST', body: { ...changes, businessId, year }, signal,
+  }));
+  clearBusinessCache(businessId);
+  return result;
+}
+
 export async function overrideTaxClassification({ businessId, year, transactionId, changes = {}, signal } = {}) {
   requireBusinessId(businessId);
   requireValue(transactionId, "transactionId");

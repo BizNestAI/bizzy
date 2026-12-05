@@ -114,6 +114,7 @@ export function mapDeductionTransactionRow(row = {}) {
       : null;
   return {
     id: transactionId,
+    updatedAt: firstValue(row.updatedAt, row.updated_at, row.classification?.updatedAt, row.classification?.updated_at) || null,
     date: firstValue(row.date, row.transactionDate, row.transaction_date) || null,
     vendor: firstValue(row.merchantName, row.merchant_name, row.counterpartyName, row.counterparty_name, row.description) || "Unknown",
     description: firstValue(row.description, row.merchantName, row.merchant_name, row.counterpartyName, row.counterparty_name) || "",
