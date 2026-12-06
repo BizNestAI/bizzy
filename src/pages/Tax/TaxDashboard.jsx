@@ -915,6 +915,11 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
           <button type="button" onClick={() => deductions.retryTransactionDetails()} className="rounded-full border border-amber-100/20 px-3 py-1 text-xs font-semibold hover:bg-amber-100/10">Retry transaction details</button>
         </div>
       ) : null}
+      {deductions.updateDelayed && !deductions.refreshError ? (
+        <p className="mt-4 text-sm text-white/65" role="status">
+          Deductions are taking longer to update. Showing your last saved view. We’ll keep checking automatically.
+        </p>
+      ) : null}
       {deductions.refreshError ? (
         <div className="mt-4 rounded-xl border border-rose-400/20 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
           <span className="font-semibold">Refresh failed.</span>{" "}
@@ -3443,8 +3448,7 @@ function TransactionCategorySelect({ row, disabled, canEditStaffReviewed, onChan
   const options = TRANSACTION_TAX_CATEGORY_OPTIONS.some(option => option.value === row.taxCategory)
     ? TRANSACTION_TAX_CATEGORY_OPTIONS
     : [{ value: row.taxCategory || '', label: row.taxCategoryLabel || 'Unassigned' }, ...TRANSACTION_TAX_CATEGORY_OPTIONS];
-  const longestLabel = Math.max(...options.map(option => option.label.length));
-  return <div style={{ width: `${longestLabel + 10}ch`, minWidth: '260px', fontSize: '12px' }} title={reason || 'Change the tax category for this transaction only'}>
+  return <div className="w-[220px] text-xs" title={reason || 'Change the tax category for this transaction only'}>
     <TaxProfileSelectField compact label="" ariaLabel={`Tax category for ${row.vendor} on ${row.date}`} value={row.taxCategory || ''}
       options={options} disabled={disabled || Boolean(reason)} onChange={value => { if (value !== row.taxCategory) onChange(value); }} menuZIndex={30000} />
   </div>;

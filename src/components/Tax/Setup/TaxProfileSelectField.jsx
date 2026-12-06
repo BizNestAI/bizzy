@@ -27,7 +27,7 @@ export default function TaxProfileSelectField({ label, value, options, onChange,
     if (!buttonRef.current || typeof window === "undefined") return;
     const rect = buttonRef.current.getBoundingClientRect();
     const margin = 12;
-    const width = Math.max(rect.width, 220);
+    const width = Math.max(rect.width, compact ? 360 : 220);
     const maxWidth = Math.max(180, window.innerWidth - margin * 2);
     const safeWidth = Math.min(width, maxWidth);
     const below = window.innerHeight - rect.bottom - margin;
@@ -43,7 +43,7 @@ export default function TaxProfileSelectField({ label, value, options, onChange,
       width: safeWidth,
       maxHeight,
     });
-  }, [label]);
+  }, [label, compact]);
 
   useLayoutEffect(() => {
     if (!open) return undefined;
@@ -148,7 +148,7 @@ export default function TaxProfileSelectField({ label, value, options, onChange,
         onKeyDown={onKeyDown}
         className={compact ? "dark-dropdown flex h-7 w-full items-center justify-between gap-3 rounded-lg border border-[var(--accent-line)] bg-[var(--panel)] px-3 text-left text-xs font-medium text-slate-50 outline-none transition hover:border-emerald-300/40 focus:ring-2 focus:ring-emerald-300/35 disabled:opacity-70" : "dark-dropdown flex h-10 w-full items-center justify-between gap-2 rounded-[13px] border border-white/[0.13] bg-[#111513] px-3 text-left text-sm text-white outline-none transition shadow-[inset_0_1px_0_rgba(255,255,255,0.04),inset_0_-8px_16px_rgba(0,0,0,0.14)] hover:border-emerald-200/28 hover:bg-white/[0.04] focus:ring-2 focus:ring-emerald-300/35"}
       >
-        <span className={`${compact ? "whitespace-nowrap" : ""} ${selectedOption.value === "" ? "text-white/42" : "text-white"}`}>{selectedOption.label}</span>
+        <span title={compact ? selectedOption.label : undefined} className={`${compact ? "min-w-0 truncate whitespace-nowrap" : ""} ${selectedOption.value === "" ? "text-white/42" : "text-white"}`}>{selectedOption.label}</span>
         <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-white/48 transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
       {open && !disabled && menuStyle ? createPortal(

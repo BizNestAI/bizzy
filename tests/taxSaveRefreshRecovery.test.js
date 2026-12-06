@@ -50,3 +50,38 @@ for(const mode of ['existing refresh error','late refresh failure']) test(`commi
     assert.equal(reads,2,'no extra refresh is needed after the authoritative save response');
   }finally{if(renderer)await act(async()=>renderer.unmount());delete globalThis.__taxSaveApi;t.mock.timers.reset();}
 });
+
+test('a slow rebuild keeps saved data and polls more slowly without reporting failure', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  let latest, reads = 0, state = 'refreshing';
+  globalThis.__taxSaveApi = new Proxy({
+    getCachedTaxWorkspace: () => null,
+    getTaxWorkspace: async () => { reads += 1; return workspace(state === 'refreshing' ? 'old' : 'saved', state); },
+  }, { get: (o, k) => o[k] || (() => Promise.resolve({ rows: [] })) });
+  function Harness() { latest = useTaxDeductions({ businessId: 'business', year: 2026 }); return null; }
+  let renderer;
+  try {
+    await act(async () => { renderer = create(React.createElement(Harness)); });
+    now = 61_000;
+    await act(async () => t.mock.timers.tick(2_000));
+    assert.equal(latest.updateDelayed, true);
+    assert.equal(latest.rebuildPending, true);
+    assert.equal(latest.refreshError, null);
+    assert.equal(latest.workspaceProjectionId, 'old');
+    const slowReads = reads;
+    await act(async () => t.mock.timers.tick(9_999));
+    assert.equal(reads, slowReads);
+    state = 'complete';
+    await act(async () => t.mock.timers.tick(1));
+    assert.equal(reads, slowReads + 1);
+    assert.equal(latest.workspaceProjectionId, 'saved');
+    assert.equal(latest.updateDelayed, false);
+    assert.equal(latest.rebuildPending, false);
+    assert.equal(latest.refreshError, null);
+  } finally {
+    await act(async () => renderer?.unmount());
+    delete globalThis.__taxSaveApi;
+  }
+});

@@ -81,6 +81,7 @@ export function useTaxDeductions({
   const [loading, setLoading] = useState(startsWithLiveRequest && !initialCachedOverview);
   const [refreshing, setRefreshing] = useState(false);
   const [rebuildPending, setRebuildPending] = useState(false);
+  const [updateDelayed, setUpdateDelayed] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState(null);
   const [refreshError, setRefreshError] = useState(null);
   const [error, setError] = useState(null);
@@ -166,6 +167,7 @@ export function useTaxDeductions({
     setError(null);
     setRefreshError(null);
     setRebuildPending(false);
+    setUpdateDelayed(false);
     refreshInFlight.current = null;
     workspaceOperationTrackerRef.current.reset();
   }, [scopeKey, isDemo, businessId, year, asOfDate, enabled]);
@@ -176,6 +178,7 @@ export function useTaxDeductions({
   }, []);
 
   const commitWorkspaceSnapshot = useCallback((value) => {
+    if (value?.state !== "refreshing") setUpdateDelayed(false);
     const projection = value?.projection;
     const projectionId = value?.projectionId || null;
     if (!projection || !projectionId) return null;
@@ -436,16 +439,17 @@ export function useTaxDeductions({
         commitWorkspaceSnapshot(value);
         const pending = value?.state === "refreshing";
         setRebuildPending(pending);
+        setRefreshError(null);
         if (!pending) return;
-        if (Date.now() - startedAt >= 60_000) {
-          setRebuildPending(false);
-          setRefreshError(Object.assign(new Error("Tax deductions are still updating. Try Refresh again."), { code: "tax_workspace_refresh_timeout" }));
-          return;
-        }
-        timer = setTimeout(poll, 2_000);
+        // A queued/running rebuild is not a failed request. Keep checking it,
+        // with less traffic once it has taken longer than usual.
+        const delayed = Date.now() - startedAt >= 60_000;
+        setUpdateDelayed(delayed);
+        timer = setTimeout(poll, delayed ? 10_000 : 2_000);
       } catch (error) {
         if (cancelled || revision !== seq.current) return;
         setRebuildPending(false);
+        setUpdateDelayed(false);
         setRefreshError(error);
       }
     };
@@ -464,6 +468,7 @@ export function useTaxDeductions({
       // A committed answer supersedes any older refresh or pending poll result.
       seq.current += 1;
       setRebuildPending(false);
+      setUpdateDelayed(false);
       setRefreshError(null);
       setError(null);
       setLoading(false);
@@ -505,6 +510,7 @@ export function useTaxDeductions({
     },
     refreshing,
     rebuildPending,
+    updateDelayed: scopeMatches && rebuildPending && updateDelayed,
     refreshError: scopeMatches ? refreshError : null,
     lastRefreshedAt,
     isDemo,
