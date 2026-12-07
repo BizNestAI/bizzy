@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import GasPurchaseAssignment from './GasPurchaseAssignment.jsx';
 import VehicleTreatmentEditor from './VehicleTreatmentEditor.jsx';
 import { formatTaxCurrency as money } from './taxCurrency.js';
 import { calculateVehicleMileagePeriods } from '../../services/tax/vehicleMileageRates.js';
@@ -19,14 +20,15 @@ export default function BusinessMileagePanel({ workflows, gasContext, projection
   </div>;
 }
 
-function GasContext({ context, vehicleId }) {
+function GasContext({ context, vehicleId, vehicles, readOnly, onPreview, onApply }) {
   if (!context) return <p className="text-xs text-white/55">Gas purchases are unavailable. Refresh to load your totals.</p>;
   const rows = [{ label: `${context.taxYear} total`, ...context.total }, ...context.periods.map(p => ({ ...p, label: `${monthName(p.effectiveStart)}–${monthName(p.effectiveEnd)}` }))];
   return <section aria-label="Gas purchases" className="my-3 rounded-xl border border-white/10 p-3 text-xs text-white/65">
     <h3 className="mb-2 font-semibold text-white/85">Gas purchases</h3>
     <dl>{rows.map(row => <div key={row.label} className="flex flex-wrap justify-between gap-2 py-1"><dt>{row.label}</dt><dd>{number(row.transactionCount)} transactions · {money(row.grossExpenseAmount)}</dd></div>)}</dl>
-    <p className="mt-2 font-medium text-white/75">{number(context.byVehicle?.[vehicleId]?.transactionCount || 0)} assigned to this vehicle · {number(context.requiresSeparateConfirmation?.transactionCount || 0)} still need review</p>
+    <p className="mt-2 font-medium text-white/75">{number(context.byVehicle?.[vehicleId]?.transactionCount || 0)} assigned to this vehicle · {number(context.requiresSeparateConfirmation?.transactionCount || 0)} gas purchases need a vehicle</p>
     <p className="mt-1">Gas purchases do not affect your mileage deduction.</p>
+    <GasPurchaseAssignment {...{ context, vehicleId, vehicles, readOnly, onPreview, onApply }} />
   </section>;
 }
 
@@ -123,7 +125,7 @@ export function MileageVehicle({ vehicle, vehicles = [], gasContext, projectionK
       {savedPeriods.length ? <span className="mt-2 block text-xs text-white/70">{number(vehicle.mileage.businessMiles)} business miles · {money(vehicle.mileage.deductionAmount)} estimated deduction</span> : null}
     </Heading>
     <p className="mt-3 text-xs text-white/60">Enter your business miles. Bizzi applies the correct mileage rate, and Gas expenses are not deducted separately.</p>
-    <GasContext context={gasContext} vehicleId={vehicle.id} />
+    <GasContext context={gasContext} vehicleId={vehicle.id} vehicles={vehicles} readOnly={methodReadOnly} onPreview={onMethodPreview} onApply={onMethodApply} />
     {!locked ? <fieldset disabled={saving} className="grid min-w-0 gap-5 lg:grid-cols-2">
       {rates.map(rate => {
         const rateKey = rate.effectiveStart;

@@ -67,7 +67,7 @@ test('refined mileage copy, exact authoritative context, contextual validation, 
   assert.match(container.textContent,/Enter your business miles\. Bizzi applies the correct mileage rate, and Gas expenses are not deducted separately\./);
   assert.doesNotMatch(container.textContent,/Add business miles|sum of monthly|active mileage|CPA|override|precedence|Gas expenses in your books/);
   assert.match(container.textContent,/Gas purchases/);assert.match(container.textContent,/96 transactions · \$3,934/);assert.doesNotMatch(container.textContent,/3,934\.47/);
-  assert.match(container.textContent,/70 assigned to this vehicle · 26 still need review/);
+  assert.match(container.textContent,/70 assigned to this vehicle · 26 gas purchases need a vehicle/);
   assert.match(container.textContent,/Gas purchases do not affect your mileage deduction\./);
   assert.ok(container.textContent.indexOf('Save mileage')<container.textContent.indexOf('Change vehicle method'));
   assert.ok(container.textContent.indexOf('Change vehicle method')<container.textContent.indexOf('Year-end options'));
@@ -102,7 +102,7 @@ test('refined mileage copy, exact authoritative context, contextual validation, 
   await act(async()=>document.dispatchEvent({type:'keydown',key:'Escape',preventDefault(){this.defaultPrevented=true;}}));assert.equal(elements(document.body,n=>n.getAttribute('role')==='dialog').length,0);assert.equal(document.activeElement,trigger);
   await act(async()=>trigger.click());const reopened=elements(document.body,n=>n.getAttribute('role')==='dialog')[0];const backdrop=reopened.parentNode;await act(async()=>handlers(backdrop).onMouseDown({target:backdrop,currentTarget:backdrop}));assert.equal(elements(document.body,n=>n.getAttribute('role')==='dialog').length,0);
   await act(async()=>root.render(React.createElement(Panel,{...props,gasContext:{...context,byVehicle:{vehicle:{transactionCount:69}},requiresSeparateConfirmation:{transactionCount:27}}})));
-  assert.match(container.textContent,/69 assigned to this vehicle · 27 still need review/);
+  assert.match(container.textContent,/69 assigned to this vehicle · 27 gas purchases need a vehicle/);
   await wait();
  }finally{await act(async()=>root.unmount());await vite.close();}
 });
