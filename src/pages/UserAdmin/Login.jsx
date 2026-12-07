@@ -242,15 +242,17 @@ export default function Login() {
           />
           <div className="relative p-5 sm:p-6">
             <div className="mb-5 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-emerald-300/32 bg-white/[0.07] shadow-[0_12px_28px_rgba(0,0,0,0.40),inset_0_1px_0_rgba(255,255,255,0.08)]">
+              <a href="https://bizzios.com" aria-label="Bizzi home" className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-emerald-300/32 bg-white/[0.07] shadow-[0_12px_28px_rgba(0,0,0,0.40),inset_0_1px_0_rgba(255,255,255,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300">
                 <img
                   src={bizzyLogo}
                   alt="Bizzi logo"
                   className="h-8 w-8 rounded-full object-cover"
                   style={{ filter: "drop-shadow(0 2px 6px rgba(0,0,0,.25))" }}
                 />
-              </div>
+              </a>
               <div className="mt-3 text-[12px] font-light uppercase tracking-[0.5em] text-white/[0.74]">Bizzi</div>
+              <h1 className="mt-4 text-2xl font-semibold tracking-tight text-white">Welcome back</h1>
+              <p className="mt-1 text-sm text-white/60">Sign in to your Bizzi account.</p>
               
             </div>
 
@@ -366,7 +368,7 @@ export default function Login() {
                       Signing in…
                     </>
                   ) : (
-                    <>Login <ArrowRight aria-hidden="true" className="h-4 w-4" /></>
+                    <>Log in <ArrowRight aria-hidden="true" className="h-4 w-4" /></>
                   )}
                 </span>
               </button>
@@ -385,9 +387,12 @@ export default function Login() {
               className="flex w-full items-center justify-center gap-2 rounded-full border border-white/[0.13] bg-white/[0.035] py-3 text-sm font-semibold text-white/[0.88] transition hover:border-white/24 hover:bg-white/[0.065]"
               onClick={() => alert("OAuth coming soon")}
             >
-              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#050608] text-xs font-semibold">
-                G
-              </span>
+              <svg aria-hidden="true" viewBox="0 0 48 48" className="h-5 w-5 shrink-0">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z" />
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6C44.4 38.03 46.98 31.89 46.98 24.55Z" />
+                <path fill="#FBBC05" d="M10.53 28.59A14.41 14.41 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.87 23.87 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19Z" />
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z" />
+              </svg>
               Continue with Google
             </button>
 
