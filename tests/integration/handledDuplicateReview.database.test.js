@@ -16,7 +16,7 @@ let ready=false;
 function sql(text){return docker(['exec','-i',container,'psql','-U',ready?'postgres':'supabase_admin','-d','postgres','-v','ON_ERROR_STOP=1','-Atq'],text);}
 function seedAuthUser(id){docker(['exec','-i',container,'psql','-U','supabase_admin','-d','postgres','-v','ON_ERROR_STOP=1'],`insert into auth.users(id) values('${id}');`);}
 async function ok(query){const r=await query;assert.equal(r.error,null,JSON.stringify(r.error));return r.data;}
-test('Monthly Review Handled buttons: Witch recovery, MicroMart preparation and receipt replay with real PostgreSQL',{timeout:90000},async ()=>{
+test('Monthly Review Handled buttons: adjacent-date duplicate recovery, scheduled posting and receipt replay with real PostgreSQL',{timeout:90000},async ()=>{
  try{
   docker(['network','create','--internal',network]);
   docker(['run','--pull=never','--name',container,'--network',network,'-e','POSTGRES_USER=supabase_admin','-e','POSTGRES_PASSWORD=local-only','-d','postgres:17']);
@@ -56,11 +56,11 @@ test('Monthly Review Handled buttons: Witch recovery, MicroMart preparation and 
     ('${business}','museum-realm','production','source-card','CREDIT CARD','Credit Card'),('${business}','museum-realm','production','entertainment','Entertainment','Expense');
     insert into public.plaid_qbo_account_mappings(business_id,plaid_account_id,qbo_account_id,qbo_account_name,qbo_account_type) values('${business}','card','source-card','CREDIT CARD','CreditCard');
     insert into public.bank_transactions(id,business_id,plaid_item_id,plaid_account_id,plaid_transaction_id,plaid_env,date,amount,direction,pending,name,merchant_name) values
-    ('${source}','${business}','card','card','source-one','production','2026-11-09',-28,'OUTFLOW',false,'WITCH DUNGEON MUSEUM','Witch Dungeon Museum'),
+    ('${source}','${business}','card','card','source-one','production','2026-11-10',-28,'OUTFLOW',false,'WITCH DUNGEON MUSEUM','Witch Dungeon Museum'),
     ('${other}','${business}','card','card','source-two','production','2026-11-09',-28,'OUTFLOW',false,'WITCH DUNGEON MUSEUM','Witch Dungeon Museum');`);
    const candidate={qbo_txn_id:'2209',qbo_txn_type:'CreditCardCharge',txn_date:'2026-11-09',amount:28,account_matches:true,date_matches:true,amount_matches:true,source_qbo_account_id:'source-card',destination_qbo_account_id:'entertainment'};
    const meta={safe_to_auto_post:true,posting_in_progress:false,qbo_duplicate_detection_confidence:'AMBIGUOUS',possible_qbo_duplicate:true,qbo_duplicate_candidates:[candidate],post_idempotency_key:'original-key',posting_execution_request_id:'original-request'};
-   const sourceSummary={amount:-28,date:'2026-11-09',plaid_transaction_id:'source-one',final_qbo_account_id:'entertainment',mapped_qbo_account_id:'source-card'};
+   const sourceSummary={amount:-28,date:'2026-11-10',plaid_transaction_id:'source-one',final_qbo_account_id:'entertainment',mapped_qbo_account_id:'source-card'};
    await ok(db.from('qbo_posted_transactions').insert([
     {business_id:business,transaction_id:source,qbo_env:'production',realm_id:'museum-realm',status:'pending',attempt_count:1,qbo_txn_type:'CreditCardCharge',request_id:'original-request',idempotency_key:'original-key',error:'possible_qbo_duplicate',payload_summary:sourceSummary,last_error:{message:'possible_qbo_duplicate'},response_summary:{duplicate_detection_confidence:'AMBIGUOUS',candidates:[candidate]}}
    ]));
@@ -72,6 +72,23 @@ test('Monthly Review Handled buttons: Witch recovery, MicroMart preparation and 
    await verifyDistinctChargeWorker({db,businessId:business,transactionId:other,postAfter:firstCat.post_after,first:true});
    const firstReceipt=await ok(db.from('qbo_posted_transactions').select('*').eq('transaction_id',other).single());
    assert.equal(firstReceipt.qbo_txn_id,'2209');
+   // Production regression: the new charge is one day later than the posted
+   // candidate. The original SQL incorrectly compared two separate dates.
+   const inspect = () => ok(db.rpc('inspect_distinct_charge_schedule', { p_business_id: business, p_transaction_id: source, p_env: 'production' }));
+   assert.equal((await inspect()).reason, 'distinct_charge_counterpart_changed');
+   const dateFix = fs.readFileSync('supabase/migrations/20261207230000_distinct_charge_counterpart_date.sql', 'utf8');
+   const beforeFix = sql("select md5(pg_get_functiondef('public.inspect_distinct_charge_schedule(uuid,uuid,text)'::regprocedure))");
+   assert.throws(() => sql(dateFix.replace("notify pgrst,'reload schema';", "select 1/0;notify pgrst,'reload schema';")), /division by zero/);
+   assert.equal(sql("select md5(pg_get_functiondef('public.inspect_distinct_charge_schedule(uuid,uuid,text)'::regprocedure))"), beforeFix);
+   sql(dateFix); sql(dateFix);
+   assert.equal(sql("select has_function_privilege('service_role','public.inspect_distinct_charge_schedule(uuid,uuid,text)','execute') and not has_function_privilege('authenticated','public.inspect_distinct_charge_schedule(uuid,uuid,text)','execute') and not has_function_privilege('anon','public.inspect_distinct_charge_schedule(uuid,uuid,text)','execute')"), 't');
+   assert.equal((await inspect()).reason, null);
+   // Receipt/candidate evidence must still agree with the actual owner.
+   await ok(db.from('qbo_posted_transactions').update({ response: { ...firstReceipt.response, TxnDate: '2026-11-08' } }).eq('transaction_id', other));
+   assert.equal((await inspect()).reason, 'distinct_charge_counterpart_changed');
+   await ok(db.from('qbo_posted_transactions').update({ response: firstReceipt.response }).eq('transaction_id', other));
+   assert.equal((await inspect()).reason, null);
+
 
    const buttonFor = (id, accountId, candidates) => monthlyReviewHandledButtons({businessId:business,row:{id,date:'2026-11-09',qbo_duplicate_candidates:candidates},accountId,
      request:async(path,options)=>{
@@ -83,9 +100,14 @@ test('Monthly Review Handled buttons: Witch recovery, MicroMart preparation and 
    await witchButtons.confirm();assert.equal(witchButtons.state.error,'');assert.match(witchButtons.state.errors[source],/Separate charge confirmed/);
    const witch=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',source).single());
    assert.equal(witch.status,'failed');assert.equal(witch.review_status,'handled');assert.ok(witch.post_after);assert.equal(witch.final_qbo_account_id,'entertainment');
-   await witchButtons.confirm();assert.match(witchButtons.state.errors[source],/already saved/);
+   const scheduledJob = await ok(db.from('bookkeeping_posting_jobs').select('*').eq('transaction_id', source).single());
+   assert.equal(scheduledJob.state, 'retry_scheduled');
+   assert.equal(Date.parse(scheduledJob.scheduled_at), Date.parse(witch.post_after));
+   assert.equal((await ok(db.from('qbo_posted_transactions').select('id').eq('business_id', business).eq('status', 'posted'))).length, 1, 'confirmation schedules without an immediate second provider write');
+
+   await witchButtons.confirm();assert.match(witchButtons.state.errors[source],/already saved/);assert.equal((await ok(db.from('transaction_categorizations').select('post_after').eq('transaction_id',source).single())).post_after,witch.post_after);
    await witchButtons.preview();assert.ok(witchButtons.state.modal?.transaction.posting_preview.preview_token,JSON.stringify(witchButtons.state));
-   await verifyDistinctChargeWorker({db,businessId:business,transactionId:source,postAfter:witch.post_after,existingReceipt:firstReceipt.response,interactive:true,actorId:actor});
+   await verifyDistinctChargeWorker({db,businessId:business,transactionId:source,postAfter:witch.post_after,existingReceipt:firstReceipt.response});
    assert.equal((await ok(db.from('qbo_posted_transactions').select('id').eq('business_id',business).eq('status','posted'))).length,2);
 
    // MicroMart: an already-posted Nov 25 source and a Nov 24 source whose

@@ -75,7 +75,7 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
       p_business_id: businessId, p_transaction_id: transactionId, p_actor_id: actorId,
       p_fingerprint: preview.fingerprint, p_idempotency_key: crypto.randomUUID(), p_grace_hours: 24, p_env: env,
     }));
-    return { ...result, review_saved: true, message: 'Separate charge confirmed. Existing category retained; ready to preview posting.' };
+    return { ...result, review_saved: true, message: 'Separate charge confirmed and scheduled for posting. Existing category retained.' };
   }
   const previous = meta.duplicate_override_decision;
   if (previous?.decision_version === 5 && duplicateReviewSignature(previous.reviewed_candidates) === duplicateReviewSignature(reviewed) &&
@@ -84,7 +84,7 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
     return { ok: true, review_saved: true, reused: true, message: 'Separate charge review already saved. Ready to preview posting.' };
   }
   // Recheck's v4 authority is already durable and must not be replaced or rescheduled.
-  if (meta.distinct_charge_schedule && previous?.decision_version === 4) return { ok: true, review_saved: true, reused: true, message: 'Separate charge review already saved. Ready to preview posting.' };
+  if (meta.distinct_charge_schedule && previous?.decision_version === 4) return { ok: true, review_saved: true, reused: true, post_after: c.post_after, message: 'Separate charge review already saved. Existing posting schedule retained.' };
   const decision = { decision: 'categorize_as_new_despite_duplicate_risk', decision_version: 5, source: 'monthly_review_handled', business_id: businessId,
     transaction_id: transactionId, operator_id: actorId, decided_at: new Date().toISOString(), selected_qbo_account_id: accountId,
     transaction_fingerprint: material, duplicate_risk_acknowledged: true, acknowledgement_text: 'Verified separate settled purchase; the displayed expenses belong to other source charges.', reviewed_candidates: reviewed, reviewed_candidate_ids: reviewed.map(x => x.qbo_txn_id), request_id: crypto.randomUUID() };
