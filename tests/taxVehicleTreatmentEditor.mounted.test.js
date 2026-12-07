@@ -87,8 +87,8 @@ test('Bookkeeping Access can open the method dialog while mileage inputs remain 
     assert.equal(button(container, 'Change vehicle method').hasAttribute('disabled'), false);
     await act(async () => button(container, 'Change vehicle method').click());
     assert.ok(elements(document.body, n => n.getAttribute('role') === 'dialog').length);
-    assert.match(document.body.textContent, /Current method: Actual Expenses/);
-    assert.match(document.body.textContent, /75% business use/);
+    assert.doesNotMatch(document.body.textContent, /Current method:/);
+    assert.match(document.body.textContent, /Actual Expenses \(current\)/);
     assert.match(document.body.textContent, /Reason for change \(optional\)/);
     const percent = elements(document.body, n => n.getAttribute('aria-label') === 'Business-use percentage')[0];
     assert.equal(percent.hasAttribute('required'), true);

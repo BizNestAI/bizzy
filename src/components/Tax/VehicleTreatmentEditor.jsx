@@ -33,7 +33,6 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
   }, [selectionKey, unknown, busy]);
   const selectedVehicle = vehicles.find(vehicle => vehicle.id === vehicleId) || (vehicles.length === 1 ? vehicles[0] : null);
   const currentMethod = selectedVehicle?.election?.method;
-  const methodLabel = value => value === "actual_expenses" ? "Actual Expenses" : value === "standard_mileage" ? "Standard Mileage" : "Not set";
   const validPercent = percent !== "" && Number.isFinite(Number(percent)) && Number(percent) > 0 && Number(percent) <= 100;
   const methodFieldsValid = ["actual_expenses", "standard_mileage"].includes(method) && ["owned", "leased"].includes(ownershipType) && validPercent;
   const openEditor = () => {
@@ -116,7 +115,6 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
       </div>
     }>
       <p className="mt-2 text-sm text-white/60">This will update your {taxYear} vehicle deduction.</p>
-      <p className="mt-3 rounded-lg border border-emerald-300/20 p-3 text-sm text-emerald-100">Current method: <strong>{methodLabel(currentMethod)}</strong>{currentMethod === "actual_expenses" && selectedVehicle?.election?.businessUsePercent != null ? ` · ${selectedVehicle.election.businessUsePercent}% business use` : ""}</p>
       <fieldset disabled={busy || unknown || readOnly} className="mt-4 grid gap-4 sm:grid-cols-2">
         <TaxProfileSelectField menuZIndex={200100} required label="New method" ariaLabel="New method" value={method} onChange={value => change(setMethod)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"actual_expenses",label:`Actual Expenses${currentMethod === "actual_expenses" ? " (current)" : ""}`},{value:"standard_mileage",label:`Standard Mileage${currentMethod === "standard_mileage" ? " (current)" : ""}`}]} />
         <TaxProfileSelectField menuZIndex={200100} required label="Ownership status" ariaLabel="Ownership status" value={ownershipType} onChange={value => change(setOwnershipType)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"owned",label:"Owned"},{value:"leased",label:"Leased"},{value:"",label:"I’m not sure"}]} />
