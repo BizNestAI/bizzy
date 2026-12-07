@@ -95,11 +95,16 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
         {preview ? <button type="button" disabled={busy || readOnly} onClick={apply} className="rounded-full bg-emerald-200 px-3 py-2 font-semibold text-black disabled:opacity-40">{unknown ? "Retry same confirmation" : "Confirm correction"}</button> : null}
       </div>
     </> : null}
-    {open && methodOnly ? <MileageMethodDialog onClose={() => { if (!busy && !unknown) { setOpen(false); setPreview(null); } }} locked={busy || unknown}>
+    {open && methodOnly ? <MileageMethodDialog onClose={() => { if (!busy && !unknown) { setOpen(false); setPreview(null); } }} locked={busy || unknown} footer={
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" disabled={busy || unknown || readOnly || reason.trim().length < 3 || !confirmYear || !ownershipType} onClick={makePreview} className="rounded-full border border-white/20 px-4 py-2 text-xs disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-emerald-300">Preview change</button>
+        {preview ? <button type="button" disabled={busy || readOnly} onClick={apply} className="rounded-full bg-emerald-200 px-4 py-2 text-xs font-semibold text-black disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-white">{unknown ? "Retry same confirmation" : "Confirm change"}</button> : null}
+      </div>
+    }>
       <p className="mt-2 text-sm text-white/60">This will update your {taxYear} vehicle deduction.</p>
       <fieldset disabled={busy || unknown || readOnly} className="mt-4 grid gap-4 sm:grid-cols-2">
-        <TaxProfileSelectField label="New method" ariaLabel="New method" value={method} onChange={value => change(setMethod)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"actual_expenses",label:"Actual Expenses"},{value:"standard_mileage",label:"Standard Mileage"}]} />
-        <TaxProfileSelectField label="Ownership status" ariaLabel="Ownership status" value={ownershipType} onChange={value => change(setOwnershipType)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"owned",label:"Owned"},{value:"leased",label:"Leased"},{value:"",label:"I’m not sure"}]} />
+        <TaxProfileSelectField menuZIndex={200100} label="New method" ariaLabel="New method" value={method} onChange={value => change(setMethod)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"actual_expenses",label:"Actual Expenses"},{value:"standard_mileage",label:"Standard Mileage"}]} />
+        <TaxProfileSelectField menuZIndex={200100} label="Ownership status" ariaLabel="Ownership status" value={ownershipType} onChange={value => change(setOwnershipType)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"owned",label:"Owned"},{value:"leased",label:"Leased"},{value:"",label:"I’m not sure"}]} />
         {method === "actual_expenses" ? <>
           <label className="text-xs text-white/70">Business-use percentage<input aria-label="Business-use percentage" type="number" min="0.01" max="100" step="0.01" value={percent} onChange={change(setPercent)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/30 p-3 focus-visible:ring-2 focus-visible:ring-emerald-300" /></label>
           {Number(percent) === 100 ? <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={allBusiness} onChange={change(setAllBusiness)} />This vehicle is used only for business.</label> : null}
@@ -121,10 +126,7 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
         {preview.skipped?.length ? <p className="mt-2">{preview.skipped.length} expenses will keep their existing treatment.</p> : null}
         <div className="mt-3 max-h-44 overflow-y-auto">{(preview.rows || []).map(row => <p key={row.transactionId} className="py-1">{row.date ? new Date(`${row.date.slice(0,10)}T00:00:00Z`).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}) : "Date unavailable"} · {row.accountName} · {formatTaxCurrency(row.previousDeductibleAmount)} → {formatTaxCurrency(row.deductibleAmount)}</p>)}</div>
       </section> : null}
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button type="button" disabled={busy || unknown || readOnly || reason.trim().length < 3 || !confirmYear || !ownershipType} onClick={makePreview} className="rounded-full border border-white/20 px-4 py-2 text-xs disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-emerald-300">Preview change</button>
-        {preview ? <button type="button" disabled={busy || readOnly} onClick={apply} className="rounded-full bg-emerald-200 px-4 py-2 text-xs font-semibold text-black disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-white">{unknown ? "Retry same confirmation" : "Confirm change"}</button> : null}
-      </div>
+
     </MileageMethodDialog> : null}
   </section>;
 }
