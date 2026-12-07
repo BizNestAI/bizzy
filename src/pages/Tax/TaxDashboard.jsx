@@ -576,6 +576,14 @@ function resolveOverviewStatus(model, isDemo) {
 }
 
 export function TaxDashboardDeductions({ businessId, year, readOnly = false, questionReadOnly = readOnly, contextPending = false }) {
+  // Brief route-entry feedback also appears when a saved summary is cached.
+  // Requests run underneath it; background refreshes never restart this timer.
+  const [showOpeningAnimation, setShowOpeningAnimation] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShowOpeningAnimation(false), 2_000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const [transactionCategoryEdit, setTransactionCategoryEdit] = useState(null);
   const adminView = useAdminView();
   const [adminConfirmation, setAdminConfirmation] = useState(null);
@@ -876,6 +884,8 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
       return { account, month, cell };
     });
   }, [matrix]);
+
+  if (showOpeningAnimation) return <DeductionsLoadingState year={year} />;
 
   return (
     <div className="relative max-w-full overflow-hidden rounded-[26px] border border-white/[0.09] bg-[linear-gradient(145deg,rgba(255,255,255,0.055),rgba(255,255,255,0.025)_48%,rgba(16,185,129,0.025))] p-4 text-white shadow-[0_22px_70px_rgba(0,0,0,0.38)] sm:p-6">
