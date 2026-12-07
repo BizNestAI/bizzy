@@ -34,7 +34,7 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
   const selectedVehicle = vehicles.find(vehicle => vehicle.id === vehicleId) || (vehicles.length === 1 ? vehicles[0] : null);
   const currentMethod = selectedVehicle?.election?.method;
   const validPercent = percent !== "" && Number.isFinite(Number(percent)) && Number(percent) > 0 && Number(percent) <= 100;
-  const methodFieldsValid = ["actual_expenses", "standard_mileage"].includes(method) && ["owned", "leased"].includes(ownershipType) && validPercent;
+  const methodFieldsValid = ["actual_expenses", "standard_mileage"].includes(method) && ["owned", "leased"].includes(ownershipType) && (method !== "actual_expenses" || validPercent);
   const openEditor = () => {
     if (!open && methodOnly) {
       setMethod(currentMethod || "actual_expenses");
@@ -55,7 +55,7 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
       }) : [];
       const next = await onPreview({ action, vehicleId: vehicleId && !["primary", "new"].includes(vehicleId) ? vehicleId : null,
         primaryVehicle: vehicleId === "primary", newVehicle: vehicleId === "new", transactionIds, method,
-        businessUsePercent: percent, allBusinessConfirmed: allBusiness, ownershipType, eligibility, reason,
+        businessUsePercent: method === "actual_expenses" ? percent : null, allBusinessConfirmed: method === "actual_expenses" && allBusiness, ownershipType, eligibility, reason,
         confirmYearRecalculation: confirmYear, supersedeManual, recordsConfirmed, taxCategory: category, entries,
         signal: request.current.signal });
       key.current = `vehicle-command-${globalThis.crypto.randomUUID()}`;
@@ -118,10 +118,10 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
       <fieldset disabled={busy || unknown || readOnly} className="mt-4 grid gap-4 sm:grid-cols-2">
         <TaxProfileSelectField menuZIndex={200100} required label="New method" ariaLabel="New method" value={method} onChange={value => change(setMethod)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"actual_expenses",label:`Actual Expenses${currentMethod === "actual_expenses" ? " (current)" : ""}`},{value:"standard_mileage",label:`Standard Mileage${currentMethod === "standard_mileage" ? " (current)" : ""}`}]} />
         <TaxProfileSelectField menuZIndex={200100} required label="Ownership status" ariaLabel="Ownership status" value={ownershipType} onChange={value => change(setOwnershipType)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"owned",label:"Owned"},{value:"leased",label:"Leased"},{value:"",label:"I’m not sure"}]} />
-        <>
+        {method === "actual_expenses" ? <>
           <label className="text-xs text-white/70">Business-use percentage (required)<input required aria-label="Business-use percentage" type="number" min="0.01" max="100" step="0.01" value={percent} onChange={change(setPercent)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/30 p-3 focus-visible:ring-2 focus-visible:ring-emerald-300" /></label>
           {Number(percent) === 100 ? <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={allBusiness} onChange={change(setAllBusiness)} />This vehicle is used only for business.</label> : null}
-        </>
+        </> : null}
         {method === "standard_mileage" ? <details className="text-xs text-white/65 sm:col-span-2"><summary className="cursor-pointer focus-visible:ring-2">Confirm standard mileage eligibility</summary><p className="my-2">Check your vehicle records before confirming. If you’re not sure, keep your current method until you can confirm eligibility.</p>{[
           ["ownedOrLeased", "I owned or leased this vehicle."],
           ["firstYearAvailable", "I chose standard mileage in the vehicle’s first business-use year, or used it throughout the lease."],

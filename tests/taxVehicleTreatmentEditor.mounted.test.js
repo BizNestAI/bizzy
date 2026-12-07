@@ -93,6 +93,19 @@ test('Bookkeeping Access can open the method dialog while mileage inputs remain 
     const percent = elements(document.body, n => n.getAttribute('aria-label') === 'Business-use percentage')[0];
     assert.equal(percent.hasAttribute('required'), true);
     assert.equal(percent.value, '75');
+    const chooseMethod = async text => {
+      const control = elements(document.body, n => n.getAttribute('aria-label') === 'New method')[0];
+      await act(async () => control.click());
+      const option = elements(document.body, n => n.getAttribute('role') === 'option' && n.textContent === text)[0];
+      assert.ok(option);
+      await act(async () => option.click());
+    };
+    await chooseMethod('Standard Mileage');
+    assert.equal(elements(document.body, n => n.getAttribute('aria-label') === 'Business-use percentage').length, 0);
+    assert.match(document.body.textContent, /Confirm standard mileage eligibility/);
+    await chooseMethod('Actual Expenses (current)');
+    assert.equal(elements(document.body, n => n.getAttribute('aria-label') === 'Business-use percentage')[0].value, '75');
+
     assert.equal(button(document.body, 'Preview change').hasAttribute('disabled'), true, 'ownership and acknowledgement are still required');
 
     await act(async () => root.render(React.createElement(Panel, { workflows: { vehicles: [vehicle] }, taxYear: 2026, readOnly: true, methodReadOnly: true })));
