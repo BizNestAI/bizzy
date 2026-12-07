@@ -251,8 +251,6 @@ export default function Login() {
                 />
               </a>
               <div className="mt-3 text-[12px] font-light uppercase tracking-[0.5em] text-white/[0.74]">Bizzi</div>
-              <h1 className="mt-4 text-2xl font-semibold tracking-tight text-white">Welcome back</h1>
-              <p className="mt-1 text-sm text-white/60">Sign in to your Bizzi account.</p>
               
             </div>
 
