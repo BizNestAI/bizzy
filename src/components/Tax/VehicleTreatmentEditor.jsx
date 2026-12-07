@@ -88,7 +88,7 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
       {error ? <p role="alert" className="mt-2 text-amber-100">{error}</p> : null}
       {preview ? <div className="mt-3 rounded-lg border border-white/15 p-3" aria-label="Vehicle correction preview"><p>{preview.affectedCount} affected · {preview.label}: {formatTaxCurrency(preview.beforeDeduction)} → {formatTaxCurrency(preview.afterDeduction)}</p>
         {["amend", "correct_mileage"].includes(action) ? <p>Mileage Deduction: {formatTaxCurrency(preview.beforeMileageDeduction || 0)} → {formatTaxCurrency(preview.afterMileageDeduction || 0)}</p> : null}
-        <p>{preview.skipped.length} protected decisions preserved. Review all affected transactions before confirming.</p>
+        <p>{preview.skipped.length} expenses keep their existing treatment. Review all affected transactions before confirming.</p>
         <div className="mt-2 max-h-56 overflow-y-auto">{preview.rows.map((row) => <p key={row.transactionId}>{row.date || "Date unavailable"} · {row.accountName} · {formatTaxCurrency(Math.abs(row.signedAmount))} · {formatTaxCurrency(row.previousDeductibleAmount)} → {formatTaxCurrency(row.deductibleAmount)} · {row.treatment}</p>)}</div>
       </div> : null}
       <div className="mt-3 flex gap-2"><button type="button" disabled={busy || unknown || readOnly || reason.trim().length < 3} onClick={makePreview} className="rounded-full border border-white/20 px-3 py-2 disabled:opacity-40">Preview correction</button>
@@ -113,7 +113,7 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
         <label className="flex gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={confirmYear} onChange={change(setConfirmYear)} />I understand this will recalculate my {taxYear} vehicle deduction.</label>
       </fieldset>
       {!ownershipType ? <p className="mt-3 text-xs text-white/55">Confirm whether you own or lease this vehicle before changing methods. If you’re not sure, check your vehicle records.</p> : null}
-      {error ? <p role="alert" className="mt-3 text-xs text-amber-100">{unknown ? "We couldn’t confirm the save. Retry the same confirmation to check its result." : /eligib|ownership|leased/i.test(error) ? "We need to confirm your ownership and mileage eligibility before changing methods. Check your vehicle records, then try again." : /manual|override|CPA|protected|supersede/i.test(error) ? "Some expenses need a separate review before this method can change. Review them in All transactions and keep your current method for now." : "The change could not be completed. Refresh your deductions and preview the change again."}</p> : null}
+      {error ? <p role="alert" className="mt-3 text-xs text-amber-100">{unknown ? "We couldn’t confirm the save. Retry the same confirmation to check its result." : error}</p> : null}
       {preview ? <section aria-label="Vehicle method preview" className="mt-4 rounded-xl border border-emerald-300/20 p-3 text-xs">
         <h3 className="font-semibold">Review your updated deduction</h3>
         <p className="mt-2">{preview.affectedCount} expenses · {formatTaxCurrency(preview.beforeDeduction)} → {formatTaxCurrency(preview.afterDeduction)}</p>

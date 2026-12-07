@@ -76,7 +76,7 @@ export function vehicleCommandError(error) {
     vehicle_command_evidence_changed: "The projection, membership, method, or tax treatment changed. Refresh and preview again. Nothing was saved.",
     vehicle_projection_stale: "The workspace projection changed. Refresh and preview again.",
   };
-  if (error.code === "42501") return forbiddenBusinessError(messages[code] || "This vehicle scope or decision is not available for this user.");
+  if (error.code === "42501") return forbiddenBusinessError(messages[code] || "This vehicle scope or decision is not available for this user.", { vehicleCommandCode: code });
   if (error.code === "40001" || error.code === "23505") return conflictError(code, messages[code] || "The preview is stale or this request key was already used. Refresh and preview again.");
   return validationError(code, messages[code] || "Check the selected vehicle, dates, business-use percentage, and confirmation fields.");
 }

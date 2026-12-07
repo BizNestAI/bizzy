@@ -24,3 +24,45 @@ test("original grouped 76/70/six path survives the new database method guards", 
     db.check(db.sql(fixture));
   } finally { db.cleanup(); }
 });
+
+test("method switching skips archived assignments outside the matrix and restores saved mileage", { skip: !container }, () => {
+  const db = vehicleDatabase();
+  try {
+    const migration = readFileSync('supabase/migrations/20261207120000_vehicle_amendment_matrix_scope.sql', 'utf8');
+    db.check(db.sql("grant update on public.tax_workspace_projections to service_role;"));
+    let fixture = readFileSync('tests/fixtures/vehicleCommands.assert.sql', 'utf8');
+    fixture = fixture.replace('hist integer;', 'hist integer;outside_id uuid;');
+    const marker = " pr:=public.preview_tax_vehicle_command(b,2026,u,base||jsonb_build_object('action','amend','vehicleId',v,'method','actual_expenses','businessUsePercent',60,'ownershipType','owned','confirmYearRecalculation',true,'supersedeManual',true));";
+    assert.ok(fixture.includes(marker));
+    fixture = fixture.replace(marker, `
+ select c.transaction_id into outside_id from public.transaction_tax_classifications c
+ join public.tax_vehicle_transaction_assignments ta on ta.classification_id=c.id
+ where ta.vehicle_id=v and c.transaction_id not in(cpa_id,manual_id) limit 1;
+ select to_jsonb(c) into prior from public.transaction_tax_classifications c where transaction_id=outside_id;
+ update public.bank_transactions set is_archived=true where id=outside_id;
+ update public.tax_workspace_projections set projection_data=jsonb_set(projection_data,'{identityEvidence,matrixIncluded}',(projection_data->'identityEvidence'->'matrixIncluded')-outside_id::text);
+ begin
+  perform public.preview_tax_vehicle_command(b,2026,u,base||jsonb_build_object('action','exclude','transactionIds',jsonb_build_array(outside_id)));
+  raise exception 'explicit out-of-matrix edit accepted';
+ exception when insufficient_privilege then null;end;
+` + marker);
+    fixture = fixture.replace("jsonb_array_length(pr->'plan'->'skipped')<>1", "jsonb_array_length(pr->'plan'->'skipped')<>2");
+    const after = " update public.transaction_tax_classifications set source='cpa',deductible_amount=10";
+    assert.ok(fixture.includes(after));
+    fixture = fixture.replace(after, `
+ if (select to_jsonb(c) from public.transaction_tax_classifications c where transaction_id=outside_id) is distinct from prior then raise exception 'out-of-matrix record modified';end if;
+ pr:=public.preview_tax_vehicle_command(b,2026,u,base||jsonb_build_object('action','amend','vehicleId',v,'method','standard_mileage','ownershipType','owned','confirmYearRecalculation',true,'eligibility','{"ownedOrLeased":true,"firstYearAvailable":true,"fleetUnderFive":true,"noDisallowedDepreciation":true}'::jsonb));
+ perform public.apply_tax_vehicle_command(b,2026,u,(pr->>'previewId')::uuid,'restore-mileage-command-0001');
+ if not exists(select 1 from public.tax_vehicle_mileage_inputs where vehicle_id=v and status='active' and business_miles=200) then raise exception 'saved mileage not restored';end if;
+ if exists(select 1 from public.transaction_tax_classifications c join public.tax_vehicle_transaction_assignments ta on ta.classification_id=c.id where ta.vehicle_id=v and c.transaction_id<>outside_id and c.deductible_amount<>0) then raise exception 'gas and mileage double counted';end if;
+ pr:=public.preview_tax_vehicle_command(b,2026,u,base||jsonb_build_object('action','amend','vehicleId',v,'method','actual_expenses','businessUsePercent',60,'ownershipType','owned','confirmYearRecalculation',true));
+ perform public.apply_tax_vehicle_command(b,2026,u,(pr->>'previewId')::uuid,'actual-again-command-0001');
+` + after);
+    const baseline = db.sql(fixture);
+    assert.notEqual(baseline.status, 0);
+    assert.match(baseline.stderr, /vehicle_scope_outside_matrix/);
+    db.check(db.sql(migration + migration));
+    const result = db.check(db.sql(fixture));
+    assert.match(result.stderr, /PASS vehicle commands:/);
+  } finally { db.cleanup(); }
+});
