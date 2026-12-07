@@ -49,6 +49,8 @@ function response() {
 
 test("capability allowlist permits only explicit Books Review workflow mutations", () => {
   const permitted = [
+    ["POST", "/api/tax/vehicle-mileage/preview"],
+    ["POST", "/api/tax/vehicle-mileage/apply"],
     ["POST", "/api/bookkeeping/approve"],
     ["POST", "/api/bookkeeping/undo"],
     ["PUT", "/api/bookkeeping/transactions/txn-1/resolution"],

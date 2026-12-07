@@ -11,7 +11,7 @@ const fieldClass = 'mt-1 w-full rounded-lg border border-white/15 bg-black/30 px
 
 export default function BusinessMileagePanel({ workflows, gasContext, projectionKey = '', taxYear, expanded = false, readOnly, methodReadOnly = readOnly, onPreview, onSave, onMethodPreview, onMethodApply }) {
   const vehicles = workflows?.vehicles || [];
-  return <div className="mt-4 space-y-3">
+  return <div data-admin-bookkeeping-tax-vehicle className="mt-4 space-y-3">
     {vehicles.filter(v => v.election?.method === 'standard_mileage').map(vehicle => <MileageVehicle
       key={`${vehicle.id}:${vehicle.election.id}:${JSON.stringify(vehicle.mileage?.periods || [])}`}
       {...{ vehicle, vehicles, gasContext, projectionKey, taxYear: taxYear || workflows?.taxYear || gasContext?.taxYear || Number(vehicle.election.effectiveStart?.slice(0,4) || vehicle.availableRates?.[0]?.effectiveStart?.slice(0,4)), expanded, readOnly, methodReadOnly, onPreview, onSave, onMethodPreview, onMethodApply }} />)}

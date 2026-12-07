@@ -1,3 +1,4 @@
+import { hasAdminBookkeepingWriteCapability } from "../adminBookkeepingAccess.js";
 import { monthlyMileageAllocation } from "./taxVehicleMileagePresentation.js";
 import { createHash, randomUUID } from "node:crypto";
 import { calculateVehicleMileagePeriods } from "./vehicleMileageRates.js";
@@ -49,7 +50,7 @@ export async function createTaxVehicle({ supabase, businessId, actor = {}, input
 }
 
 export async function previewVehicleMileage({ supabase, businessId, taxYear, actor = {}, input = {} } = {}) {
-  requireCustomer(actor);
+  requireMileageActor(actor, businessId);
   const workflow = await requireStandardMileageElection({ supabase, businessId, taxYear, vehicleId: input.vehicleId });
   const rates = workflow.rates.map((rate) => ({ effectiveFrom: rate.effective_start, effectiveTo: rate.effective_end, amountPerMile: Number(rate.amount_per_mile), sourceVersion: rate.source_version }));
   if (!Array.isArray(input.entries) || !input.entries.length) throw validationError("mileage_entries_required", "Enter at least one mileage period.");
@@ -83,7 +84,7 @@ export async function saveVehicleMileage({ supabase, businessId, taxYear, actor 
     finalize: input.finalize === true,
   }));
   if (supabase.store) return saveMileageInStore({ supabase, businessId, taxYear: Number(taxYear), actor, preview, entries });
-  const { data, error } = await supabase.rpc("replace_tax_vehicle_mileage_entries", {
+  const { data, error } = await supabase.rpc(actor.tenantMode === "admin_view" ? "replace_admin_tax_vehicle_mileage_entries" : "replace_tax_vehicle_mileage_entries", {
     p_business_id: businessId, p_tax_year: Number(taxYear), p_vehicle_id: preview.vehicleId,
     p_actor_user_id: actor.userId, p_expected_election_id: preview.electionId, p_entries: entries,
   });
@@ -129,7 +130,7 @@ function saveMileageInStore({ supabase, businessId, taxYear, actor, preview, ent
   if (election?.status === "finalized") throw conflictError("vehicle_election_finalized", "Finalized mileage requires a controlled amendment.");
   for (const row of supabase.store.tax_vehicle_mileage_inputs) if (row.business_id === businessId && String(row.vehicle_id) === String(preview.vehicleId) && Number(row.tax_year) === taxYear && ["active", "inactive"].includes(row.status || "active") && !row.superseded_by) row.status = "superseded";
   const now = new Date().toISOString();
-  const created = entries.map((entry, index) => ({ id: randomUUID(), business_id: businessId, tax_year: taxYear, vehicle_key: preview.vehicleId, vehicle_id: preview.vehicleId, ...entry, source: "user", confirmed_by: actor.userId, confirmed_at: now, status: preview.finalized ? "finalized" : "active", finalized_at: preview.finalized ? now : null, rate_snapshot: [preview.periods[index]], deduction_amount: preview.periods[index].amount, metadata: { snapshot_fingerprint: snapshotFingerprint }, created_at: now, updated_at: now }));
+  const created = entries.map((entry, index) => ({ id: randomUUID(), business_id: businessId, tax_year: taxYear, vehicle_key: preview.vehicleId, vehicle_id: preview.vehicleId, ...entry, source: actor.tenantMode === "admin_view" ? "admin" : "user", confirmed_by: actor.userId, confirmed_at: now, status: preview.finalized ? "finalized" : "active", finalized_at: preview.finalized ? now : null, rate_snapshot: [preview.periods[index]], deduction_amount: preview.periods[index].amount, metadata: { snapshot_fingerprint: snapshotFingerprint }, created_at: now, updated_at: now }));
   supabase.store.tax_vehicle_mileage_inputs.push(...created);
   if (preview.finalized) { election.status = "finalized"; election.finalized_at = now; }
   return { ...preview, saved: true, entryIds: created.map((row) => row.id) };
@@ -157,3 +158,8 @@ function numberOrNull(value) { return value == null ? null : Number(value); }
 function text(value) { return value == null ? "" : String(value).trim(); }
 function roundMoney(value) { return Math.round((Number(value) + Number.EPSILON) * 100) / 100; }
 function mapVehicleError(error) { const value = `${error?.code || ""} ${error?.message || ""}`.toLowerCase(); if (value.includes("vehicle_election_finalized")) return conflictError("vehicle_election_finalized", "Finalized mileage requires a controlled amendment."); if (value.includes("mileage_finalization_requires_records")) return validationError("mileage_finalization_requires_records", "Confirm supported mileage records before finalizing."); if (value.includes("overlap")) return conflictError("duplicate_or_overlapping_mileage", "Mileage periods overlap an existing entry."); if (value.includes("vehicle_election_changed")) return conflictError("vehicle_election_changed", "The vehicle method changed. Refresh before saving mileage."); return error; }
+
+function requireMileageActor(actor, businessId) {
+  if (actor.userId && actor.source === "bizzi_operator" && actor.tenantMode === "admin_view" && actor.businessId === businessId && hasAdminBookkeepingWriteCapability(actor)) return;
+  requireCustomer(actor);
+}

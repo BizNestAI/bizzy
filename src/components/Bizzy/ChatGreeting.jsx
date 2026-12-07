@@ -2,10 +2,29 @@ import React, { useEffect, useMemo, useState } from "react";
 import { getDailyGreeting } from "../../api/greetings/dailyGreeting";
 import { shouldSuppressTabRestoreMotion } from "../../utils/tabVisibilityMotionGuard";
 
+import { useAuth } from "../../context/AuthContext";
+import { useAdminView } from "../../context/AdminViewContext.jsx";
+import { getUserProfile } from "../../services/profileService.js";
+
 const STORAGE_KEY_PREFIX = "bizzy:chatGreeting:";
 const WARM_TEXT = "var(--text)";
 
 export default function ChatGreeting({ className = "", textOverride = null, opacity = 1 }) {
+  const { user } = useAuth() || {};
+  const adminView = useAdminView();
+  const userId = adminView.active ? null : user?.id;
+  const [profile, setProfile] = useState(null);
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    getUserProfile(userId).then(({ data }) => {
+      if (!cancelled) setProfile({ userId, firstName: data?.first_name || "" });
+    }).catch(() => {
+      if (!cancelled) setProfile({ userId, firstName: "" });
+    });
+    return () => { cancelled = true; };
+  }, [userId]);
+  const firstName = userId && profile?.userId === userId ? profile.firstName : "";
   const [today, setToday] = useState(() => {
     const now = new Date();
     return {
@@ -42,8 +61,8 @@ export default function ChatGreeting({ className = "", textOverride = null, opac
 
   const combinedGreeting = useMemo(() => {
     if (textOverride) return textOverride;
-    return getDailyGreeting(today.stamp);
-  }, [today.stamp, textOverride]);
+    return getDailyGreeting(today.stamp, firstName);
+  }, [today.stamp, textOverride, firstName]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

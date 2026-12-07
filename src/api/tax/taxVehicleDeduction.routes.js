@@ -17,10 +17,10 @@ router.post("/vehicles", handle(async ({ supabase, businessId, actor, req }) =>
   createTaxVehicle({ supabase, businessId, actor, input: req.body || {} }), { mutation: true }));
 
 router.post("/vehicle-mileage/preview", handle(async ({ supabase, businessId, taxYear, actor, req }) =>
-  previewVehicleMileage({ supabase, businessId, taxYear, actor, input: req.body || {} })));
+  previewVehicleMileage({ supabase, businessId, taxYear, actor, input: req.body || {} }), { adminMethod: true }));
 
 router.post("/vehicle-mileage/apply", handle(async ({ supabase, businessId, taxYear, actor, req }) =>
-  saveVehicleMileage({ supabase, businessId, taxYear, actor, input: req.body || {} }), { mutation: true }));
+  saveVehicleMileage({ supabase, businessId, taxYear, actor, input: req.body || {} }), { mutation: true, adminMethod: true }));
 
 router.post("/vehicle-commands/preview", handle(async ({ supabase, businessId, taxYear, actor, req }) =>
   previewVehicleCommand({ supabase, businessId, taxYear, actor, input: req.body || {} }), { mutation: true, adminMethod: true }));

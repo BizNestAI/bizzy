@@ -181,3 +181,19 @@ test('monthly snapshots reconcile preview, saved rate amounts, reload, retries, 
   await assert.rejects(saveVehicleMileage({supabase,businessId:'22222222-2222-4222-8222-222222222222',taxYear:2026,actor,input}));
   await assert.rejects(saveVehicleMileage({supabase,businessId:BUSINESS_ID,taxYear:2026,actor:{},input}));assert.equal(JSON.stringify(supabase.store.tax_vehicle_mileage_inputs),before);
 });
+
+test('Bookkeeping Access can save mileage with staff attribution but cannot cross business scope', async () => {
+  const supabase = storeClient();
+  const vehicle = await createTaxVehicle({ supabase, businessId: BUSINESS_ID, actor, input: { displayName: 'Truck' } });
+  const electionId = '33333333-3333-4333-8333-333333333333';
+  supabase.store.tax_vehicle_method_elections.push({ id: electionId, business_id: BUSINESS_ID, vehicle_id: vehicle.id, tax_year: 2026, method: 'standard_mileage', status: 'active' });
+  const staff = { userId: 'staff-user', source: 'bizzi_operator', tenantMode: 'admin_view', businessId: BUSINESS_ID, capabilities: ['admin_bookkeeping_write'] };
+  const args = { supabase, businessId: BUSINESS_ID, taxYear: 2026, actor: staff, input: { vehicleId: vehicle.id, expectedElectionId: electionId, entries: [{ periodStart: '2026-01-01', periodEnd: '2026-06-30', businessMiles: 100 }] } };
+  for (const invalid of [{ ...staff, capabilities: [] }, { ...staff, businessId: 'other-business' }, { ...staff, source: 'user' }]) {
+    await assert.rejects(saveVehicleMileage({ ...args, actor: invalid }), /Customer authorization/);
+  }
+  const result = await saveVehicleMileage(args);
+  assert.equal(result.totalDeduction, 72.5);
+  assert.equal(supabase.store.tax_vehicle_mileage_inputs[0].source, 'admin');
+  assert.equal(supabase.store.tax_vehicle_mileage_inputs[0].confirmed_by, staff.userId);
+});

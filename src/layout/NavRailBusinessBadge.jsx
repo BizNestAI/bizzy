@@ -176,21 +176,19 @@ export default function NavRailBusinessBadge() {
           role="tooltip"
           className="bizzy-business-badge-tooltip"
           ref={tooltipRef}
-          onMouseEnter={openTooltip}
-          onMouseLeave={closeTooltip}
           style={{
             transform: tooltipPos?.transform || "translateY(-8px) translateX(-6px)",
             zIndex: tooltipPos?.zIndex || 100000,
             maxHeight: tooltipPos?.maxHeight || "70vh",
             opacity: open ? 1 : 0,
-            pointerEvents: open ? "auto" : "none",
+            pointerEvents: "none",
             left: tooltipPos?.left,
             top: tooltipPos?.top,
             position: tooltipPos?.position || "fixed",
           }}
         >
         <div
-          className="min-w-[240px] max-w-[280px] rounded-2xl border backdrop-blur-lg shadow-[0_14px_38px_rgba(0,0,0,0.50)] px-3.5 py-3 pointer-events-auto space-y-2.5"
+          className="min-w-[240px] max-w-[280px] rounded-2xl border backdrop-blur-lg shadow-[0_14px_38px_rgba(0,0,0,0.50)] px-3.5 py-3 space-y-2.5"
           style={{
             backgroundColor: "var(--surface-graphite)",
             borderColor: "var(--surface-border)",

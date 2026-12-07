@@ -1048,7 +1048,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
         projectionKey={`${deductions.workspaceProjection?.sourceFingerprint || ""}:${deductions.workspaceProjectionId || ""}`}
         onMethodPreview={(input) => deductions.previewVehicleCommand(input)}
         onMethodApply={(input) => deductions.applyVehicleCommand(input)}
-        readOnly={readOnly}
+        readOnly={readOnly && !canAdminConfirm}
         onPreview={(input) => deductions.previewVehicleMileage(input)}
         onSave={(input) => deductions.saveVehicleMileage(input)}
       />

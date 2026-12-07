@@ -1,38 +1,35 @@
-const FALLBACK = "Morning, legend. Let's make this week count.";
-
 const LINES = [
-  "Hey, legend. Let's make this week count.",
-  "Fresh pot, clear head. Clean slate. Let's get after it.",
-  "Still early enough to change the whole tone of the week.",
-  "Pick the next win, then keep the line moving.",
-  "Today’s the day you tighten every loose screw.",
-  "Stack one more win before the competition wakes up.",
-  "Keep the pipeline warm, keep the cash steady.",
-  "No noise, no drama. Just sharp execution today.",
-  "You already know the lever to pull. Let’s move it.",
-  "Control the controllables. Everything else follows.",
-  "You're closer to your goals than you think.",
+  "Hey{name}",
+  "Hello{name}",
+  "Welcome back{name}",
+  "What do you want to work on today{name}?",
+  "What’s on your mind{name}?",
+  "How can I help today{name}?",
 ];
 
+function personalize(line, firstName) {
+  const name = typeof firstName === "string" ? firstName.trim().split(/\s+/)[0] : "";
+  return line.replace("{name}", name ? `, ${name}` : "");
+}
+
 function seededRandom(seed) {
-  let x = Math.sin(seed) * 10000;
+  const x = Math.sin(seed) * 10000;
   return x - Math.floor(x);
 }
 
-export function getDailyGreeting(date = new Date()) {
+export function getDailyGreeting(date = new Date(), firstName = "") {
   try {
-    const stamp =
-      typeof date === "string" ? date : date?.toISOString?.() || new Date().toISOString();
+    const stamp = typeof date === "string" ? date : date?.toISOString?.() || new Date().toISOString();
     const daySeed = Math.floor(new Date(stamp).setHours(0, 0, 0, 0) / 86400000);
     const idx = Math.floor(seededRandom(daySeed) * LINES.length);
-    return LINES[idx] || FALLBACK;
+    return personalize(LINES[idx] || LINES[0], firstName);
   } catch {
-    return FALLBACK;
+    return personalize(LINES[0], firstName);
   }
 }
 
-export function listDailyGreetings() {
-  return LINES.slice();
+export function listDailyGreetings(firstName = "") {
+  return LINES.map(line => personalize(line, firstName));
 }
 
 export default getDailyGreeting;

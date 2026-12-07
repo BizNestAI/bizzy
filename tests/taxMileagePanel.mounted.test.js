@@ -18,6 +18,7 @@ test('collapsed mileage card, accessible controls, live validated preview, month
  try{
   await act(async()=>root.render(React.createElement(Panel,props)));
   const outer=elements(container,n=>n.tagName==='DETAILS')[0];assert.equal(outer.hasAttribute('open'),false);assert.equal(outer.firstChild.tagName,'SUMMARY');assert.match(outer.firstChild.getAttribute('class'),/focus-visible/);assert.match(outer.firstChild.textContent,/Mileage needed/);
+  assert.ok(elements(container,n=>n.hasAttribute('data-admin-bookkeeping-tax-vehicle')).length, 'mileage controls are scoped for the Bookkeeping Access guard');
   assert.ok(button(container,'Change vehicle method'));assert.equal(button(container,'Preview deduction'),undefined);
   assert.ok(elements(container,n=>n.tagName==='SUMMARY'&&n.textContent==='Year-end options')[0]);
   await change('January–June 2026 business miles','1000');await change('July–December 2026 business miles','12000');
@@ -88,7 +89,9 @@ test('refined mileage copy, exact authoritative context, contextual validation, 
   const trigger=button(container,'Change vehicle method');trigger.focus();await act(async()=>trigger.click());
   const dialog=elements(document.body,n=>n.getAttribute('role')==='dialog')[0];assert.ok(dialog);assert.equal(dialog.getAttribute('aria-modal'),'true');assert.match(dialog.textContent,/This will update your 2026 vehicle deduction\./);
   assert.doesNotMatch(dialog.textContent,/Explicit corrections|CPA|supersede|protected|vehicle\/year|Gas purchases|CorrectionVehicle/);
-  assert.ok(input('New method'));assert.ok(input('Ownership status'));assert.ok(input('Business-use percentage'));assert.ok(input('Reason for change'));
+  assert.ok(input('New method'));assert.ok(input('Ownership status'));assert.equal(input('Business-use percentage'),undefined);
+  await act(async()=>input('New method').click());await act(async()=>elements(document.body,n=>n.getAttribute('role')==='option'&&n.textContent==='Actual Expenses')[0].click());
+  assert.ok(input('Business-use percentage'));assert.ok(input('Reason for change'));
   assert.equal(button(document.body,'Preview change').hasAttribute('disabled'),true);
   await act(async()=>input('Ownership status').click());await act(async()=>elements(document.body,n=>n.getAttribute('role')==='option'&&n.textContent==='Owned')[0].click());
   await change('Business-use percentage','80');await change('Reason for change','Correct this year’s method');
