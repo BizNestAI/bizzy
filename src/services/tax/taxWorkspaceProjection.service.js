@@ -895,7 +895,11 @@ export function publicTaxWorkspaceProjection(payload) {
   if (Array.isArray(safe.ruleCoverage)) safe.ruleCoverage = safe.ruleCoverage.map(({ transactionIds, ...item }) => ({ ...item, transactionCount: transactionIds.length }));
   if (safe.gasContext) {
     const publicSummary = value => { const { transactionIds: _ids, ...summary } = value || {}; return summary; };
-    safe.gasContext = { ...safe.gasContext, total: publicSummary(safe.gasContext.total),
+    const gasTotalIds = new Set(safe.gasContext.total?.transactionIds || []);
+    const assignedGasIds = new Set(Object.values(safe.gasContext.byVehicle || {}).flatMap(value => value.transactionIds || []));
+    const assignmentTransactionIds = [...new Set(safe.gasContext.requiresSeparateConfirmation?.transactionIds || [])]
+      .filter(id => gasTotalIds.has(id) && !assignedGasIds.has(id));
+    safe.gasContext = { ...safe.gasContext, assignmentTransactionIds, total: publicSummary(safe.gasContext.total),
       coveredByStandardMileage: publicSummary(safe.gasContext.coveredByStandardMileage),
       requiresSeparateConfirmation: publicSummary(safe.gasContext.requiresSeparateConfirmation),
       otherConfirmed: publicSummary(safe.gasContext.otherConfirmed),

@@ -5,6 +5,7 @@ import { formatTaxCurrency as money } from './taxCurrency.js';
 
 // Only unresolved identities supplied by the workspace can enter this workflow.
 export function unassignedGasIds(context) {
+  if (Array.isArray(context?.assignmentTransactionIds)) return [...new Set(context.assignmentTransactionIds)];
   const assigned = new Set(Object.values(context?.byVehicle || {}).flatMap(v => v.transactionIds || []));
   const total = new Set(context?.total?.transactionIds || []);
   return [...new Set(context?.requiresSeparateConfirmation?.transactionIds || [])].filter(id => total.has(id) && !assigned.has(id));

@@ -343,3 +343,10 @@ test("Tax errors always include a sanitized request correlation id", () => {
   assert.equal(body.error, "tax_workspace_database_unavailable");
   assert.doesNotMatch(JSON.stringify(body), /ECONNRESET/);
 });
+
+test('public gas summary retains only eligible assignment identities for the mileage action', () => {
+  const result = publicTaxWorkspaceProjection({projectionVersion:TAX_WORKSPACE_PROJECTION_VERSION,gasContext:{total:{transactionIds:['assigned','pending']},byVehicle:{vehicle:{transactionIds:['assigned']}},requiresSeparateConfirmation:{transactionIds:['assigned','pending','pending','outside']},periods:[]}});
+  assert.deepEqual(result.gasContext.assignmentTransactionIds,['pending']);
+  assert.equal(result.gasContext.total.transactionIds,undefined);
+  assert.equal(result.gasContext.byVehicle.vehicle.transactionIds,undefined);
+});
