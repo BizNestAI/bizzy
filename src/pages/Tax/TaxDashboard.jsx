@@ -1337,7 +1337,7 @@ const CLASSIFICATION_TABS = [
   { value: "all", label: "All", note: "All evaluated transactions. Each transaction counts in one tab; the tab totals add up to All." },
   { value: "auto_classified", label: "Estimated", note: "Tax treatments assigned automatically by Bizzi, including supported rule-based estimates. These transactions do not currently need an answer or follow-up." },
   { value: "reviewed", label: "Reviewed", note: "Tax treatments confirmed by you, a Bizzi bookkeeper, or an accountant through question answers or other review flows. Includes confirmed expenses with a $0 deduction." },
-  { value: "needs_answer", label: "Needs your answer", note: "Answer tax questions in Questions for you. For Gas/Fuel, open Vehicle Expense in Deductions overview to assign a vehicle and confirm its treatment; mileage and method settings are in Mileage deduction." },
+  { value: "needs_answer", label: "Needs your answer", note: "Answer tax questions in Questions for you. Business gas purchases use your saved gas method automatically. Manage the method and business miles in Mileage deduction." },
   { value: "follow_up", label: "Needs follow-up", note: "These need bookkeeping, source-data, or professional follow-up. A tax-category selection alone cannot resolve them. If QuickBooks already shows a corrected account, its updated source must sync before Tax can recalculate." },
   { value: "outside_deductions", label: "Outside deductions", note: "Transactions outside the expense deduction calculation, such as income and transfers." },
   { value: "excluded", label: "Explicitly excluded", note: "Transactions explicitly excluded from the deduction calculation. Expenses confirmed as nondeductible remain in Reviewed." },
@@ -1726,7 +1726,7 @@ const DEDUCTION_DEFAULT_SETUP_SPECS = Object.freeze([
     taxTreatment: "vehicle_actual_expense_business_use",
     decisionType: "vehicle_method",
     summary: "Choose how vehicle expenses are calculated.",
-    prompt: "Choose the annual vehicle method. New Gas expenses need vehicle attribution before Bizzi applies a deduction.",
+    prompt: "Choose the annual gas method. It applies automatically to current and future business gas purchases.",
     matches: isVehicleDefaultAccount,
   },
   {

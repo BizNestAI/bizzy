@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { attachVehicleElectionEvidence, hasConfirmedVehicleElection } from '../src/services/tax/taxVehicleAuthority.js';
+import { taxDeductionsLifecycleOutcomeForRow } from '../src/services/tax/taxDeductionsLifecycleProjection.js';
+const vehicle = {id:'v',status:'active',election:{id:'e',status:'active',method:'standard_mileage',businessUsePercent:0,electedBy:'u',electedAt:'2026-01-01',effectiveStart:'2026-01-01',effectiveEnd:'2026-12-31'}};
+const context = {businessId:'b',taxYear:2026,workflows:{vehicles:[vehicle]}};
+const gas = (id,account='Gas') => ({transactionId:id,qboAccountName:account,date:'2026-07-01',signedAmount:-12.18,taxCategory:'vehicle_expense',classificationStatus:'needs_review',requiresReview:true,taxScopeDisposition:'expense_cogs_in_matrix'});
+test('one business method covers 109 unique gas purchases and future fuel without assignment',()=>{
+ const rows = Array.from({length:109},(_,i)=>gas(String(i),i%2?'Auto:Gas':'Gas'));
+ const applied = attachVehicleElectionEvidence(rows,context);
+ assert.equal(new Set(applied.map(r=>r.transactionId)).size,109);
+ assert.ok(applied.every(r=>r.deductibleAmount===0 && hasConfirmedVehicleElection(r,'standard_mileage') && taxDeductionsLifecycleOutcomeForRow(r)==='standard_rule_applied'));
+ const future = attachVehicleElectionEvidence([gas('future')],context)[0];
+ assert.equal(future.metadata.business_gas_default,true);
+ const actual = attachVehicleElectionEvidence(rows,{...context,workflows:{vehicles:[{...vehicle,election:{...vehicle.election,method:'actual_expenses',businessUsePercent:75}}]}});
+ assert.ok(actual.every(r=>r.deductibleAmount===9.14));
+ assert.equal(rows[0].requiresReview,true,'read-side rule does not mutate source decisions');
+});
+test('business gas default preserves manual decisions, non-fuel, dates, and outside scope',()=>{
+ for(const row of [{...gas('manual'),userOverride:true},{...gas('cpa'),classificationStatus:'cpa_confirmed'},gas('utility','Natural Gas'),{...gas('outside'),taxScopeDisposition:'posted_non_expense_outside_deductions'},{...gas('old'),date:'2025-12-31'},{...gas('released'),metadata:{vehicle_scope_released:true}},{...gas('assigned'),vehicleId:'another'}]) {
+  const applied = attachVehicleElectionEvidence([row],context)[0];
+  assert.equal(applied.metadata?.business_gas_default,undefined);
+ }
+ const ambiguous = attachVehicleElectionEvidence([gas('ambiguous')],{...context,workflows:{vehicles:[vehicle,{...vehicle,id:'another'}]}})[0];
+ assert.equal(ambiguous.metadata?.business_gas_default,undefined);
+});

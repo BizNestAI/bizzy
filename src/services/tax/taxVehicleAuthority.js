@@ -38,6 +38,7 @@ export function vehicleTreatmentProvenanceLabel(row = {}) {
   if (requiresReview) return (row.source || row.classificationSource || row.raw?.source) === "rule_engine" ? "Suggested — needs confirmation" : "Needs Input";
   if (vehicleMethodNeedsConfirmation(row)) return "Needs Input";
   const authority = taxDecisionAuthority(row);
+  if (vehicleRowMetadata(row).business_gas_default === true) return "Estimated — business gas setting";
   if (authority.type === "cpa") return "Reviewed — CPA decision";
   const treatment = String(vehicleTaxTreatmentType(row));
   if (treatment.includes("standard_mileage")) return "Reviewed — covered by standard mileage";
@@ -71,6 +72,7 @@ export function vehicleMethodNeedsConfirmation(row = {}) {
 }
 export function attachVehicleElectionEvidence(rows, { businessId, taxYear, workflows } = {}) {
   return rows.map(row => {
+    row = applyBusinessGasDefault(row, { businessId, taxYear, workflows });
     const vehicleId = row.vehicleId || vehicleRowMetadata(row).vehicle_id;
     const vehicle = (workflows?.vehicles || []).find(v => String(v.id) === String(vehicleId));
     const election = vehicle?.status === "active" ? vehicle.election : null;
@@ -78,4 +80,38 @@ export function attachVehicleElectionEvidence(rows, { businessId, taxYear, workf
       ...election, businessId, taxYear, vehicleId: vehicle.id,
     } : null };
   });
+}
+
+// A single saved annual setting is the business gas default. Physical vehicle
+// profiles are optional; conflicting historical settings are never guessed.
+export function applyBusinessGasDefault(row, { businessId, taxYear, workflows } = {}) {
+  if ((workflows?.vehicles || []).filter(v => v.status === 'active').length !== 1) return row;
+  const active = (workflows?.vehicles || []).filter(v => v.status === 'active' &&
+    ['active','finalized'].includes(v.election?.status) && !v.election.supersededBy);
+  if (active.length !== 1) return row;
+  const vehicle = active[0], election = vehicle.election;
+  const metadata = vehicleRowMetadata(row);
+  const scope = row.taxScopeDisposition || row.tax_scope_disposition;
+  const date = row.date || row.transaction_date;
+  if (scope && scope !== 'expense_cogs_in_matrix') return row;
+  if (!date || date < election.effectiveStart || date > election.effectiveEnd || !election.electedBy || !election.electedAt) return row;
+  if (row.vehicleId || metadata.vehicle_id || metadata.vehicle_scope_released || taxDecisionAuthority(row).protected ||
+      ['excluded','needs_tax_review','failed'].includes(row.status || row.classificationStatus || row.classification_status) ||
+      !isVehicleFuelAccount(row.qboAccountName || row.source_qbo_account_name)) return row;
+  const percent = election.method === 'standard_mileage' ? 0 : Number(election.businessUsePercent);
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100 || !['standard_mileage','actual_expenses'].includes(election.method)) return row;
+  const signed = Number(row.signedAmount ?? row.book_amount);
+  if (!Number.isFinite(signed)) return row;
+  const amount = Math.round((Math.round(Math.abs(signed)*100)*percent/100) + 1e-8)/100;
+  const treatment = election.method === 'standard_mileage' ? 'vehicle_standard_mileage_no_separate_gas' : 'vehicle_actual_expense_business_use';
+  return { ...row, businessId, taxYear, vehicleId:vehicle.id,
+    taxCategory:'vehicle_expense', tax_category:'vehicle_expense',
+    deductibleAmount:amount, deductible_amount:amount, deductiblePercent:percent, deductible_percent:percent,
+    nondeductibleAmount:Math.abs(signed)-amount, nondeductible_amount:Math.abs(signed)-amount,
+    taxTreatment:treatment, tax_treatment:treatment,
+    status:'auto_classified', classificationStatus:'auto_classified', classification_status:'auto_classified',
+    requiresReview:false, requires_review:false, source:'system',
+    metadata:{...metadata, vehicle_id:vehicle.id, vehicle_election_id:election.id, vehicle_method:election.method, business_gas_default:true},
+    reason:'Applied the saved business gas setting.', explanation:'Applied the saved business gas setting.',
+  };
 }
