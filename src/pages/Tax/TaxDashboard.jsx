@@ -1,3 +1,4 @@
+import { separateMileageMatrixRows } from "./separateMileageMatrixRows.js";
 import { groupDeductionRules } from "./deductionRulesPresentation.js";
 import { TRANSACTION_TAX_CATEGORY_OPTIONS, transactionCategoryConfirmation } from '../../services/tax/taxTransactionCategoryDecision.js';
 import { GL_CATEGORY_DEFAULT_OPTIONS } from "../../services/tax/taxCategoryResolution.js";
@@ -1104,8 +1105,21 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
               onRetry={() => deductions.reloadDecisionRules()}
               setupOptions={deductionDefaultSetupOptions}
               readOnly={readOnly}
-              onChangeRule={setDecisionRuleEditor}
-              onSetUpRule={setDeductionDefaultSetup}
+              year={year}
+              onPreviewVehicleCommand={deductions.previewVehicleCommand}
+              onApplyVehicleCommand={deductions.applyVehicleCommand}
+              onChangeRule={(rule) => {
+                if (isVehicleDeductionRule(rule)) {
+                  setMileageOpen(true);
+                  requestAnimationFrame(() => document.getElementById("deductions-mileage-panel")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+                } else setDecisionRuleEditor(rule);
+              }}
+              onSetUpRule={(setup) => {
+                if (setup.kind === "vehicle_method") {
+                  setMileageOpen(true);
+                  requestAnimationFrame(() => document.getElementById("deductions-mileage-panel")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+                } else setDeductionDefaultSetup(setup);
+              }}
             />
           </div>
       ) : workspaceView === "needs_attention" ? (
@@ -1383,7 +1397,7 @@ function WorkspaceViewTabs({ value, onChange, questionGroupCount = null, mileage
   );
 }
 
-function DeductionDecisionRulesPanel({ coverage, workspaceRows = [], rules = [], setupOptions = [], vehicles = [], status, error, onRetry, readOnly, onChangeRule, onSetUpRule }) {
+function DeductionDecisionRulesPanel({ year, onPreviewVehicleCommand, onApplyVehicleCommand, coverage, workspaceRows = [], rules = [], setupOptions = [], vehicles = [], status, error, onRetry, readOnly, onChangeRule, onSetUpRule }) {
   const visibleRules = normalizeDecisionRules(rules);
   return (
     <details open className="group mt-4 rounded-2xl border border-emerald-300/14 bg-emerald-300/[0.035] px-3 py-3 sm:px-4" data-tax-rules-defaults>
@@ -1409,14 +1423,25 @@ function DeductionDecisionRulesPanel({ coverage, workspaceRows = [], rules = [],
                   <p className="mt-0.5 text-xs leading-relaxed text-white/48">{setup.summary}</p>
                 </div>
                 <div className="mt-2 text-[11px] text-white/42">{accountLabel}</div>
-                <button
+                {setup.kind === "vehicle_method" && vehicles.some(vehicle => vehicle.election) ? vehicles.filter(vehicle => vehicle.election).map(vehicle => (
+                  <VehicleTreatmentEditor
+                    key={vehicle.id}
+                    vehicles={vehicles}
+                    vehicleId={vehicle.id}
+                    defaultAction="amend"
+                    triggerLabel={vehicles.length > 1 ? `Change ${vehicle.displayName || vehicle.name || "vehicle"} method` : "Change vehicle method"}
+                    compact methodOnly taxYear={year} readOnly={readOnly}
+                    onPreview={onPreviewVehicleCommand}
+                    onApply={onApplyVehicleCommand}
+                  />
+                )) : <button
                   type="button"
                   disabled={readOnly || !setup.accountOptions.length}
                   onClick={() => onSetUpRule?.(setup)}
                   className="mt-2 rounded-full border border-emerald-300/20 bg-emerald-300/[0.08] px-2.5 py-1.5 text-[11px] font-semibold text-emerald-50 transition hover:bg-emerald-300/[0.14] disabled:cursor-not-allowed disabled:opacity-45 focus:outline-none focus:ring-2 focus:ring-emerald-300/30"
                 >
                   {setup.status === "configured" ? "Review" : setup.status === "partial" ? "Edit" : "Manage"}
-                </button>
+                </button>}
               </div>
             );
           })}
@@ -2085,7 +2110,7 @@ function DeductionAccountMatrix({ matrix, loading = false, onSelectCell, onOpenD
                 <tr key={account.key} className="border-b border-white/[0.06] last:border-b-0">
                   <th className="sticky left-0 z-10 bg-[#111614] px-3 py-3 text-left align-middle">
                     <div className="truncate text-sm font-semibold text-white/82">{account.name}</div>
-                    <div className="mt-0.5 truncate text-xs font-normal text-white/42">{account.transactionCount} transactions · {account.sourceLabel}</div>
+                    <div className="mt-0.5 truncate text-xs font-normal text-white/42">{account.mileageOnly ? account.sourceLabel : `${account.transactionCount} transaction${account.transactionCount === 1 ? "" : "s"} · ${account.sourceLabel}`}</div>
                     {account.contributingAccounts?.length ? <div className="mt-1 max-w-[250px] whitespace-normal text-[11px] font-normal text-white/45">Accounts: {account.contributingAccounts.join(", ")}</div> : null}
                   </th>
                   {matrix.months.map((month) => (
@@ -5883,7 +5908,7 @@ function buildPersistedWorkspaceMatrix(workspace, year) {
     const date = new Date(year, index, 1);
     return { key: `${year}-${String(index + 1).padStart(2, "0")}`, shortLabel: date.toLocaleDateString(undefined, { month: "short" }), longLabel: date.toLocaleDateString(undefined, { month: "long", year: "numeric" }) };
   });
-  const accounts = (workspace?.matrix || []).map((category) => {
+  const accounts = separateMileageMatrixRows(workspace?.matrix || [], workspace?.vehicleDeductions?.vehicles || []).map((category) => {
     const monthMap = Object.fromEntries(months.map((month) => {
       let stored = category.months?.[month.key] || {};
       if (isVehicleExpenseRow({ taxCategory: category.categoryKey })) {
@@ -5929,7 +5954,7 @@ function buildPersistedWorkspaceMatrix(workspace, year) {
       mileageUnallocatedDeductionAmount: Number(category.mileageUnallocatedDeductionAmount || 0),
       key: `tax-category:${category.categoryKey}`, id: category.categoryKey, name: category.categoryLabel,
       contributingAccounts: [...new Set((workspace.ruleCoverage || []).filter(item => item.category === category.categoryKey).map(item => item.accountName))],
-      sourceLabel: "Tax category", months: monthMap,
+      sourceLabel: category.mileageOnly ? "Saved business miles" : "Tax category", mileageOnly: category.mileageOnly === true, months: monthMap,
       expenseTotal: values.reduce((sum, item) => sum + item.expenseTotal, 0),
       authoritativeDeductibleTotal: values.reduce((sum, item) => sum + item.authoritativeDeductibleTotal, 0),
       proposedDeductibleTotal: 0, standardRuleDeductibleTotal: values.reduce((sum, item) => sum + item.standardRuleDeductibleTotal, 0),
