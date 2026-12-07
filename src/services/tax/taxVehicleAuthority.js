@@ -95,7 +95,15 @@ export function applyBusinessGasDefault(row, { businessId, taxYear, workflows } 
   const date = row.date || row.transaction_date;
   if (scope && scope !== 'expense_cogs_in_matrix') return row;
   if (!date || date < election.effectiveStart || date > election.effectiveEnd || !election.electedBy || !election.electedAt) return row;
-  if (row.vehicleId || metadata.vehicle_id || metadata.vehicle_scope_released || taxDecisionAuthority(row).protected ||
+  const authority = taxDecisionAuthority(row);
+  const treatmentType = vehicleTaxTreatmentType(row);
+  const category = row.taxCategory || row.tax_category;
+  // Legacy business-purpose confirmations did not save an election reference.
+  // Resolve the missing method without replacing a deliberate manual treatment.
+  const legacyMethodConfirmation = authority.type === 'user' && category === 'vehicle_expense' &&
+    !metadata.manual_vehicle_correction && (treatmentType === 'vehicle_expense' ||
+      treatmentType === 'vehicle_standard_mileage_no_separate_gas' && election.method === 'standard_mileage');
+  if (row.vehicleId || metadata.vehicle_id || metadata.vehicle_scope_released || (authority.protected && !legacyMethodConfirmation) ||
       ['excluded','needs_tax_review','failed'].includes(row.status || row.classificationStatus || row.classification_status) ||
       !isVehicleFuelAccount(row.qboAccountName || row.source_qbo_account_name)) return row;
   const percent = election.method === 'standard_mileage' ? 0 : Number(election.businessUsePercent);
@@ -104,14 +112,20 @@ export function applyBusinessGasDefault(row, { businessId, taxYear, workflows } 
   if (!Number.isFinite(signed)) return row;
   const amount = Math.round((Math.round(Math.abs(signed)*100)*percent/100) + 1e-8)/100;
   const treatment = election.method === 'standard_mileage' ? 'vehicle_standard_mileage_no_separate_gas' : 'vehicle_actual_expense_business_use';
+  const confirmedLegacyMileage = legacyMethodConfirmation && treatmentType === 'vehicle_standard_mileage_no_separate_gas';
+  const effectiveStatus = confirmedLegacyMileage ? 'user_confirmed' : 'auto_classified';
   return { ...row, businessId, taxYear, vehicleId:vehicle.id,
     taxCategory:'vehicle_expense', tax_category:'vehicle_expense',
     deductibleAmount:amount, deductible_amount:amount, deductiblePercent:percent, deductible_percent:percent,
     nondeductibleAmount:Math.abs(signed)-amount, nondeductible_amount:Math.abs(signed)-amount,
     taxTreatment:treatment, tax_treatment:treatment,
-    status:'auto_classified', classificationStatus:'auto_classified', classification_status:'auto_classified',
+    status:effectiveStatus,
+    classificationStatus:effectiveStatus,
+    classification_status:effectiveStatus,
+    userOverride:legacyMethodConfirmation && treatmentType === 'vehicle_expense' ? false : row.userOverride,
+    user_override:legacyMethodConfirmation && treatmentType === 'vehicle_expense' ? false : row.user_override,
     requiresReview:false, requires_review:false, source:'system',
-    metadata:{...metadata, vehicle_id:vehicle.id, vehicle_election_id:election.id, vehicle_method:election.method, business_gas_default:true},
+    metadata:{...metadata, vehicle_id:vehicle.id, vehicle_election_id:election.id, vehicle_method:election.method, business_gas_default:!confirmedLegacyMileage},
     reason:'Applied the saved business gas setting.', explanation:'Applied the saved business gas setting.',
   };
 }

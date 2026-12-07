@@ -24,3 +24,21 @@ test('business gas default preserves manual decisions, non-fuel, dates, and outs
  const ambiguous = attachVehicleElectionEvidence([gas('ambiguous')],{...context,workflows:{vehicles:[vehicle,{...vehicle,id:'another'}]}})[0];
  assert.equal(ambiguous.metadata?.business_gas_default,undefined);
 });
+
+test('legacy gas confirmations use the saved method without another customer answer',()=>{
+ const rows = [
+  {...gas('confirmed'),classificationStatus:'user_confirmed',userOverride:true,taxTreatment:{type:'vehicle_standard_mileage_no_separate_gas'}},
+  {...gas('old-purpose'),userOverride:true,taxTreatment:{type:'vehicle_expense',business_use_required:true}},
+ ];
+ for (const row of attachVehicleElectionEvidence(rows,context)) {
+  assert.equal(hasConfirmedVehicleElection(row,'standard_mileage'),true);
+  assert.notEqual(taxDeductionsLifecycleOutcomeForRow(row),'customer_input_required');
+  assert.equal(row.requiresReview,false);
+  assert.equal(row.deductibleAmount,0);
+ }
+ for (const row of [
+  {...gas('manual-actual'),userOverride:true,taxTreatment:'vehicle_actual_expense_business_use'},
+  {...rows[0],metadata:{manual_vehicle_correction:true}},
+  {...rows[0],cpaOverride:true},
+ ]) assert.equal(attachVehicleElectionEvidence([row],context)[0].metadata?.business_gas_default,undefined);
+});
