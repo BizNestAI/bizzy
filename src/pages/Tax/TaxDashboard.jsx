@@ -716,8 +716,6 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
   const estimatedDeductibleExpenses = Number(
     overviewProjection?.estimatedDeductibleAmount ?? deductions.overview?.totals?.estimatedDeductibleAmount
   );
-  const evaluatedTransactionCount = Number(overviewProjection?.evaluatedTransactionCount);
-  const outsideDeductionsCount = Number(overviewProjection?.outsideDeductionsCount);
   const coverage = buildDeductionCoveragePresentation({
     matrixTransactionCount: overviewProjection?.matrixIncludedCount,
     estimated: overviewProjection?.treatmentCounts?.estimated,
@@ -928,7 +926,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
       ) : null}
       {deductions.updateDelayed && !deductions.refreshError ? (
         <p className="mt-4 text-sm text-white/65" role="status">
-          Deductions are taking longer to update. Showing your last saved view. We’ll keep checking automatically.
+          Updating is taking longer than usual. Showing your saved estimate.
         </p>
       ) : null}
       {deductions.refreshError ? (
@@ -984,13 +982,13 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
               {formatCurrencyLocal(estimatedDeductibleExpenses)}
             </div>
             <p className="mt-3 text-sm font-medium text-white/70">
-              {coverage.denominator ?? "—"} included transactions · {coverage.counts.needsInput ?? "—"} still need input
+              {coverage.denominator ?? "—"} transactions included · {coverage.counts.needsInput === 0 ? "No answers needed." : `${coverage.counts.needsInput ?? "—"} still need input`}
             </p>
-            <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-white/43">
+            {coverage.counts.needsInput !== 0 ? <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-white/43">
               The current estimate excludes transactions that still need information.
-            </p>
+            </p> : null}
             {Number(deductions.workspaceProjection?.vehicleMileageDeductionAmount || 0) > 0 ? <p className="mt-2 text-[11px] leading-relaxed text-white/42">
-              Total = {formatCurrencyLocal(deductions.workspaceProjection?.postedTransactionDeductionAmount || 0)} posted-transaction deductions + {formatCurrencyLocal(deductions.workspaceProjection.vehicleMileageDeductionAmount)} standard-mileage deduction
+              Expenses {formatCurrencyLocal(deductions.workspaceProjection?.postedTransactionDeductionAmount || 0)} + Mileage {formatCurrencyLocal(deductions.workspaceProjection.vehicleMileageDeductionAmount)}.
             </p> : null}
           </div>
 
@@ -1021,20 +1019,6 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
           </div>
         </div>
 
-        <div className="grid grid-cols-1 border-t border-white/[0.07] bg-black/[0.08] min-[390px]:grid-cols-3" aria-label="Tax workspace reconciliation">
-          <div className="px-5 py-3 min-[390px]:px-4 sm:px-6">
-            <span className="text-sm font-semibold tabular-nums text-white/85">{Number.isFinite(evaluatedTransactionCount) ? evaluatedTransactionCount : "—"}</span>
-            <span className="ml-2 text-[10px] uppercase tracking-[0.12em] text-white/38">Evaluated</span>
-          </div>
-          <div className="border-t border-white/[0.055] px-5 py-3 min-[390px]:border-l min-[390px]:border-t-0 min-[390px]:px-4 sm:px-6">
-            <span className="text-sm font-semibold tabular-nums text-white/85">{coverage.denominator ?? "—"}</span>
-            <span className="ml-2 text-[10px] uppercase tracking-[0.12em] text-white/38">Included</span>
-          </div>
-          <div className="border-t border-white/[0.055] px-5 py-3 min-[390px]:border-l min-[390px]:border-t-0 min-[390px]:px-4 sm:px-6" aria-label={`${Number.isFinite(outsideDeductionsCount) ? outsideDeductionsCount : "Unknown"} outside deductions`}>
-            <span className="text-sm font-semibold tabular-nums text-white/85">{Number.isFinite(outsideDeductionsCount) ? outsideDeductionsCount : "—"}</span>
-            <span className="ml-2 text-[10px] uppercase tracking-[0.12em] text-white/38">Outside deductions</span>
-          </div>
-        </div>
         <ClassificationProgressSummary summary={classificationSummary} onViewTransactions={(transactionIds) => {
           setFocusedUpdatingIds(transactionIds);
           setWorkspaceView("all_transactions");
@@ -1181,9 +1165,19 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
             </div>
           </div>
           {CLASSIFICATION_TABS.find((tab) => tab.value === classificationTab)?.note ? (
-            <p className="border-b border-white/[0.08] px-3 py-2 text-xs leading-relaxed text-white/50">
-              {CLASSIFICATION_TABS.find((tab) => tab.value === classificationTab).note}
-            </p>
+            <div className="border-b border-white/[0.08] px-3 py-2 text-xs leading-relaxed text-white/50">
+              <div className="flex items-center gap-2">
+                <span>{CLASSIFICATION_TABS.find((tab) => tab.value === classificationTab).note}</span>
+                {classificationTab === "reviewed" ? <details className="relative">
+                  <summary aria-label="About reviewed expenses" className="flex cursor-pointer list-none rounded-sm text-white/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-300">
+                    <Info size={14} aria-hidden="true" />
+                  </summary>
+                  <p className="absolute left-0 top-6 z-10 w-64 rounded-lg border border-white/10 bg-[#111715] p-3 text-white/75 shadow-lg">
+                    {CLASSIFICATION_TABS.find((tab) => tab.value === classificationTab).detail}
+                  </p>
+                </details> : null}
+              </div>
+            </div>
           ) : null}
           {questionsError && deductions.allTransactions ? <div role="alert" className="px-3 py-3 text-sm text-amber-100">Some transactions could not be loaded. <button type="button" className="underline" disabled={deductions.allTransactionsLoading} onClick={() => deductions.retryQuestions()}>Retry loading transactions</button></div> : deductions.allTransactionsLoading && deductions.allTransactions ? <p role="status" className="px-3 py-2 text-sm text-white/60">Loading remaining transactions…</p> : null}
           {classificationTab === "needs_answer" && filteredWorkspaceRows.some(isVehicleExpenseRow) ? <button type="button" className="mx-3 mb-3 text-xs text-emerald-100 underline" onClick={openVehicleDetails}>Open vehicle details and mileage</button> : null}
@@ -1336,7 +1330,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
 const CLASSIFICATION_TABS = [
   { value: "all", label: "All", note: "All evaluated transactions. Each transaction counts in one tab; the tab totals add up to All." },
   { value: "auto_classified", label: "Estimated", note: "Tax treatments assigned automatically by Bizzi, including supported rule-based estimates. These transactions do not currently need an answer or follow-up." },
-  { value: "reviewed", label: "Reviewed", note: "Tax treatments confirmed by you, a Bizzi bookkeeper, or an accountant through question answers or other review flows. Includes confirmed expenses with a $0 deduction." },
+  { value: "reviewed", label: "Reviewed", note: "Expenses with saved review decisions.", detail: "Tax treatments confirmed by you, the Bizzi team, or an accountant through question answers or other review flows. Includes confirmed expenses with a $0 deduction." },
   { value: "needs_answer", label: "Needs your answer", note: "Answer tax questions in Questions for you. Business gas purchases use your saved gas method automatically. Manage the method and business miles in Mileage deduction." },
   { value: "follow_up", label: "Needs follow-up", note: "These need bookkeeping, source-data, or professional follow-up. A tax-category selection alone cannot resolve them. If QuickBooks already shows a corrected account, its updated source must sync before Tax can recalculate." },
   { value: "outside_deductions", label: "Outside deductions", note: "Transactions outside the expense deduction calculation, such as income and transfers." },
@@ -1954,21 +1948,17 @@ function DeductionsIncludedDisclosure({ transactionCount, populationBridge = nul
   ].filter(([, count]) => count > 0);
   return (
     <div className="mt-4 rounded-xl border border-white/[0.08] bg-black/[0.12] px-3 py-2 text-xs text-white/58" data-tax-included-disclosure>
-      <p className="font-semibold leading-relaxed text-white/74" role="status">
-        {conservationOk
-          ? `${evaluatedCount} posted transactions evaluated · ${matrixIncludedCount} expense transactions included in the deductions matrix · ${outsideMatrixCount} outside deductions`
-          : updating ? "Transaction totals are updating." : "Transaction totals are temporarily unavailable."}
-      </p>
       <p className="sr-only" id="deductions-reconciliation-description">
         Outside deductions means the transaction was evaluated but does not belong in the expense-deduction matrix. Transactions awaiting evaluation are reported separately and are not included in this equation.
         {Number(awaitingEvaluationCount) > 0 ? ` ${awaitingEvaluationCount} transactions are awaiting evaluation.` : ""}
       </p>
-      <details className="group mt-2 border-t border-white/[0.08] pt-2" aria-describedby="deductions-reconciliation-description" aria-label="Detailed deductions population breakdown">
+      <details className="group" aria-describedby="deductions-reconciliation-description" aria-label="Detailed deductions population breakdown">
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 font-semibold text-white/74 focus:outline-none focus:ring-2 focus:ring-emerald-300/35">
         <span>What’s included</span>
         <span className="font-normal text-white/52">View details</span>
       </summary>
       <div className="mt-3 border-t border-white/[0.08] pt-3 leading-relaxed">
+        {!conservationOk ? <p role="status" className="mb-2">{updating ? "Transaction totals are updating." : "Transaction totals are temporarily unavailable."}</p> : null}
         <div className="grid gap-x-5 gap-y-2 sm:grid-cols-3">
           <p><span className="font-semibold text-white/76">Posted transactions evaluated:</span> {evaluatedCount}.</p>
           <p><span className="font-semibold text-white/76">Expense and COGS in the matrix:</span> {matrixIncludedCount}.</p>
@@ -2181,7 +2171,7 @@ function MatrixCell({ account, month, cell, onSelectCell, onOpenDecision, decisi
           title={`${account.name}, ${month.longLabel}, ${cell.reviewedTransactionCount} reviewed transaction${cell.reviewedTransactionCount === 1 ? "" : "s"}`}
         >
           <span className="block">{formatCurrencyLocal(amountProjection.reviewed.display_amount_cents / 100)}</span>
-          <span className="block text-[10px] font-medium">Reviewed deduction</span>
+          <span className="block text-[10px] font-medium">Reviewed</span>
         </button>
       ) : null}
       {cell.standardRuleTransactionCount > 0 ? (
@@ -2192,7 +2182,7 @@ function MatrixCell({ account, month, cell, onSelectCell, onOpenDecision, decisi
           title={`${account.name}, ${month.longLabel}, ${cell.standardRuleTransactionCount} estimated transaction${cell.standardRuleTransactionCount === 1 ? "" : "s"}`}
         >
           <span className="block">{formatCurrencyLocal(amountProjection.estimated.display_amount_cents / 100)}</span>
-          <span className="block text-[10px] font-medium">Estimated deduction</span>
+          <span className="block text-[10px] font-medium">Estimated</span>
         </button>
       ) : null}
       {cell.resolvedZeroTransactionCount > 0 && !cell.reviewedTransactionCount && !cell.standardRuleTransactionCount ? (
@@ -2287,9 +2277,9 @@ function PersistedMatrixCell({ account, month, cell, onOpen }) {
   };
   return (
     <div className="flex flex-col items-stretch gap-1" aria-label={`${account.name}, ${month.longLabel}`}>
-      {Number(cell.mileageDeductionAmount || 0) > 0 ? <div className="rounded-lg border border-sky-300/20 bg-sky-300/[0.06] px-2 py-2 text-right text-xs text-sky-100" aria-label={`${month.longLabel} estimated mileage deduction`}><span className="block font-semibold">{formatCurrencyLocal(cell.mileageDeductionAmount)}</span><span className="block text-[10px]">Estimated mileage deduction</span><span className="sr-only">Separate mileage adjustment; no expense transactions</span></div> : null}
-      {button("reviewed", cell.reviewedTransactionCount, "w-full rounded-lg border border-emerald-300/10 bg-emerald-300/[0.055] px-2 py-1.5 text-right text-[12px] font-semibold tabular-nums text-emerald-50", <><span className="block">{formatCurrencyLocal(cell.reviewedDeductibleTotal)}</span><span className="block text-[10px] font-medium">{matrixAuthorityLabel("reviewed", cell)}</span></>)}
-      {button("standard_rule", cell.standardRuleTransactionCount, "w-full rounded-lg border border-sky-300/10 bg-sky-300/[0.05] px-2 py-1.5 text-right text-[12px] font-semibold tabular-nums text-sky-100", <><span className="block">{formatCurrencyLocal(cell.standardRuleDeductibleTotal)}</span><span className="block text-[10px] font-medium">Estimated deduction</span></>)}
+      {Number(cell.mileageDeductionAmount || 0) > 0 ? <div className="rounded-lg border border-sky-300/20 bg-sky-300/[0.06] px-2 py-2 text-right text-xs text-sky-100" aria-label={`${month.longLabel} estimated mileage deduction`}><span className="block font-semibold">{formatCurrencyLocal(cell.mileageDeductionAmount)}</span><span className="block text-[10px]">Estimated</span><span className="sr-only">Separate mileage adjustment; no expense transactions</span></div> : null}
+      {button("reviewed", cell.reviewedTransactionCount, "w-full rounded-lg border border-emerald-300/10 bg-emerald-300/[0.055] px-2 py-1.5 text-right text-[12px] font-semibold tabular-nums text-emerald-50", <><span className="block">{formatCurrencyLocal(cell.reviewedDeductibleTotal)}</span><span className="block text-[10px] font-medium">Reviewed</span></>)}
+      {button("standard_rule", cell.standardRuleTransactionCount, "w-full rounded-lg border border-sky-300/10 bg-sky-300/[0.05] px-2 py-1.5 text-right text-[12px] font-semibold tabular-nums text-sky-100", <><span className="block">{formatCurrencyLocal(cell.standardRuleDeductibleTotal)}</span><span className="block text-[10px] font-medium">Estimated</span></>)}
       {button("needs_input", cell.customerInputTransactionCount, "w-full rounded-lg border border-amber-300/10 bg-amber-300/[0.055] px-2 py-1.5 text-right text-[12px] font-semibold tabular-nums text-amber-100", <><span className="block">{formatCurrencyLocal(cell.needsInputGrossExpense)}</span><span className="block text-[10px] font-medium">Expenses awaiting input</span></>)}
     </div>
   );
@@ -4213,7 +4203,8 @@ function classificationSourceLabel(row) {
     row.raw?.classification?.rule_code
   ));
   if (row.taxTreatment === "not_determined" || row.taxCategory === "unresolved") return "No matching rule";
-  if (source === "rule_engine" || hasRuleIdentity) return "Expense-category rule";
+  if (["bizzi_operator", "bizzi_operator_confirmed"].includes(source)) return "Bizzi team";
+  if (source === "rule_engine" || hasRuleIdentity) return "Automatic rule";
   if (!source) return classificationBucket(row) === "unclassified" ? "Not classified" : "Rule";
   return formatTaxCategoryLabel(source);
 }
@@ -4221,6 +4212,7 @@ function classificationSourceLabel(row) {
 function confidenceLabel(row) {
   const level = safeText(row.confidenceLevel, "");
   if (!level || level === "unavailable") return "";
+  if (level === "high" && ["user_confirmed", "accountant_confirmed", "bizzi_operator_confirmed"].includes(classificationBucket(row))) return "";
   return `${formatTaxCategoryLabel(level)} confidence`;
 }
 

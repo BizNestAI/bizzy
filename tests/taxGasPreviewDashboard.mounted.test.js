@@ -280,7 +280,7 @@ for (const mode of ["customer", "bookkeeping-admin"]) test(`${mode} dashboard pr
     const persistedAccount = verified.accounts[0];
     assert.equal(persistedAccount.months["2026-06"].standardMileageTransactionCount, 1);
     await act(async () => root.render(React.createElement(internals.PersistedMatrixCell, { account: persistedAccount, month: { key: "2026-06", longLabel: "June 2026" }, cell: persistedAccount.months["2026-06"], onOpen() {} })));
-    assert.match(container.textContent, /Reviewed — covered by standard mileage/);
+    assert.match(container.textContent, /Reviewed/);
     assert.doesNotMatch(container.textContent, /Reviewed deduction/);
     const mileageMatrix = internals.buildPersistedWorkspaceMatrix({ matrixIncludedCount: 0, matrix: [{ categoryKey: "vehicle_expense", categoryLabel: "Vehicle Expense", transactionCount: 0,
       mileageAnnualDeductionAmount: 9845, mileageUnallocatedDeductionAmount: 0,
@@ -290,7 +290,7 @@ for (const mode of ["customer", "bookkeeping-admin"]) test(`${mode} dashboard pr
     assert.equal(Object.values(mileageMatrix.accounts[0].months).reduce((sum, month) => sum + month.mileageDeductionAmount, 0), 9845);
     await act(async () => root.render(React.createElement(internals.PersistedMatrixCell, { account: mileageMatrix.accounts[0], month: { key: "2026-01", longLabel: "January 2026" }, cell: mileageMatrix.accounts[0].months["2026-01"], onOpen() {} })));
     assert.match(container.textContent, /\$725/);
-    assert.match(container.textContent, /Estimated mileage deduction/);
+    assert.match(container.textContent, /Estimated/);
     assert.equal(elements(container, node => node.tagName === "BUTTON").length, 0, "mileage adjustment is not a fake transaction drilldown");
 
   } finally {
