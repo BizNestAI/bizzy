@@ -31,6 +31,20 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
   useEffect(() => {
     if (previousSelection.current !== selectionKey && !unknown && !busy) { previousSelection.current = selectionKey; setPreview(null); }
   }, [selectionKey, unknown, busy]);
+  const selectedVehicle = vehicles.find(vehicle => vehicle.id === vehicleId) || (vehicles.length === 1 ? vehicles[0] : null);
+  const currentMethod = selectedVehicle?.election?.method;
+  const methodLabel = value => value === "actual_expenses" ? "Actual Expenses" : value === "standard_mileage" ? "Standard Mileage" : "Not set";
+  const validPercent = percent !== "" && Number.isFinite(Number(percent)) && Number(percent) > 0 && Number(percent) <= 100;
+  const methodFieldsValid = ["actual_expenses", "standard_mileage"].includes(method) && ["owned", "leased"].includes(ownershipType) && validPercent;
+  const openEditor = () => {
+    if (!open && methodOnly) {
+      setMethod(currentMethod || "actual_expenses");
+      setPercent(selectedVehicle?.election?.businessUsePercent == null ? "" : String(selectedVehicle.election.businessUsePercent));
+      setOwnershipType(selectedVehicle?.ownershipType || "");
+      setPreview(null); setConfirmYear(false); setReason(""); setError("");
+    }
+    setOpen(!open);
+  };
   const change = (setter) => (event) => { setter(event.target.type === "checkbox" ? event.target.checked : event.target.value); setPreview(null); setError(""); };
   const makePreview = async () => {
     setBusy(true); setError(""); setPreview(null); setSaved(false);
@@ -64,7 +78,7 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
     finally { setBusy(false); }
   };
   return <section data-admin-bookkeeping-tax-vehicle={methodOnly || undefined} className={compact ? "my-3 text-xs text-white/70" : "my-3 rounded-xl border border-emerald-300/20 bg-emerald-300/[0.035] p-3 text-xs text-white/70"}>
-    <button type="button" disabled={readOnly || busy || unknown} onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup={methodOnly ? "dialog" : undefined} className={`rounded disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/60 ${methodOnly ? "font-normal text-white/52 hover:text-white/80" : "font-semibold text-emerald-100"}`}>{triggerLabel}</button>
+    <button type="button" disabled={readOnly || busy || unknown} onClick={openEditor} aria-expanded={open} aria-haspopup={methodOnly ? "dialog" : undefined} className={`rounded disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/60 ${methodOnly ? "font-normal text-white/52 hover:text-white/80" : "font-semibold text-emerald-100"}`}>{triggerLabel}</button>
     {saved ? <p role="status" className="mt-2 text-emerald-100">{methodOnly ? "Vehicle method updated." : "Treatment saved with audit history."}</p> : null}
     {open && !methodOnly ? <>
       <p className="mt-2">Explicit corrections can amend earlier user decisions. CPA decisions remain protected. A vehicle method or percentage amendment recalculates the entire vehicle/year.</p>
@@ -97,24 +111,26 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
     </> : null}
     {open && methodOnly ? <MileageMethodDialog onClose={() => { if (!busy && !unknown) { setOpen(false); setPreview(null); } }} locked={busy || unknown} footer={
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" disabled={busy || unknown || readOnly || reason.trim().length < 3 || !confirmYear || !ownershipType} onClick={makePreview} className="rounded-full border border-white/20 px-4 py-2 text-xs disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-emerald-300">Preview change</button>
+        <button type="button" disabled={busy || unknown || readOnly || !methodFieldsValid || !confirmYear || (method === "actual_expenses" && Number(percent) === 100 && !allBusiness)} onClick={makePreview} className="rounded-full border border-white/20 px-4 py-2 text-xs disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-emerald-300">Preview change</button>
         {preview ? <button type="button" disabled={busy || readOnly} onClick={apply} className="rounded-full bg-emerald-200 px-4 py-2 text-xs font-semibold text-black disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-white">{unknown ? "Retry same confirmation" : "Confirm change"}</button> : null}
       </div>
     }>
       <p className="mt-2 text-sm text-white/60">This will update your {taxYear} vehicle deduction.</p>
+      <p className="mt-3 rounded-lg border border-emerald-300/20 p-3 text-sm text-emerald-100">Current method: <strong>{methodLabel(currentMethod)}</strong>{currentMethod === "actual_expenses" && selectedVehicle?.election?.businessUsePercent != null ? ` · ${selectedVehicle.election.businessUsePercent}% business use` : ""}</p>
       <fieldset disabled={busy || unknown || readOnly} className="mt-4 grid gap-4 sm:grid-cols-2">
-        <TaxProfileSelectField menuZIndex={200100} label="New method" ariaLabel="New method" value={method} onChange={value => change(setMethod)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"actual_expenses",label:"Actual Expenses"},{value:"standard_mileage",label:"Standard Mileage"}]} />
-        <TaxProfileSelectField menuZIndex={200100} label="Ownership status" ariaLabel="Ownership status" value={ownershipType} onChange={value => change(setOwnershipType)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"owned",label:"Owned"},{value:"leased",label:"Leased"},{value:"",label:"I’m not sure"}]} />
-        {method === "actual_expenses" ? <>
-          <label className="text-xs text-white/70">Business-use percentage<input aria-label="Business-use percentage" type="number" min="0.01" max="100" step="0.01" value={percent} onChange={change(setPercent)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/30 p-3 focus-visible:ring-2 focus-visible:ring-emerald-300" /></label>
+        <TaxProfileSelectField menuZIndex={200100} required label="New method" ariaLabel="New method" value={method} onChange={value => change(setMethod)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"actual_expenses",label:`Actual Expenses${currentMethod === "actual_expenses" ? " (current)" : ""}`},{value:"standard_mileage",label:`Standard Mileage${currentMethod === "standard_mileage" ? " (current)" : ""}`}]} />
+        <TaxProfileSelectField menuZIndex={200100} required label="Ownership status" ariaLabel="Ownership status" value={ownershipType} onChange={value => change(setOwnershipType)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"owned",label:"Owned"},{value:"leased",label:"Leased"},{value:"",label:"I’m not sure"}]} />
+        <>
+          <label className="text-xs text-white/70">Business-use percentage (required)<input required aria-label="Business-use percentage" type="number" min="0.01" max="100" step="0.01" value={percent} onChange={change(setPercent)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/30 p-3 focus-visible:ring-2 focus-visible:ring-emerald-300" /></label>
           {Number(percent) === 100 ? <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={allBusiness} onChange={change(setAllBusiness)} />This vehicle is used only for business.</label> : null}
-        </> : <details className="text-xs text-white/65 sm:col-span-2"><summary className="cursor-pointer focus-visible:ring-2">Confirm standard mileage eligibility</summary><p className="my-2">Check your vehicle records before confirming. If you’re not sure, keep your current method until you can confirm eligibility.</p>{[
+        </>
+        {method === "standard_mileage" ? <details className="text-xs text-white/65 sm:col-span-2"><summary className="cursor-pointer focus-visible:ring-2">Confirm standard mileage eligibility</summary><p className="my-2">Check your vehicle records before confirming. If you’re not sure, keep your current method until you can confirm eligibility.</p>{[
           ["ownedOrLeased", "I owned or leased this vehicle."],
           ["firstYearAvailable", "I chose standard mileage in the vehicle’s first business-use year, or used it throughout the lease."],
           ["fleetUnderFive", "I used fewer than five business vehicles at the same time."],
           ["noDisallowedDepreciation", "My depreciation history allows standard mileage."],
-        ].map(([name,label]) => <label key={name} className="mt-2 flex gap-2"><input type="checkbox" checked={!!eligibility[name]} onChange={event => {setEligibility(current => ({...current,[name]:event.target.checked}));setPreview(null);}} />{label}</label>)}</details>}
-        <label className="text-xs text-white/70 sm:col-span-2">Reason for change<textarea aria-label="Reason for change" value={reason} onChange={change(setReason)} className="mt-1 min-h-20 w-full rounded-lg border border-white/15 bg-black/30 p-3 focus-visible:ring-2 focus-visible:ring-emerald-300" /></label>
+        ].map(([name,label]) => <label key={name} className="mt-2 flex gap-2"><input type="checkbox" checked={!!eligibility[name]} onChange={event => {setEligibility(current => ({...current,[name]:event.target.checked}));setPreview(null);}} />{label}</label>)}</details> : null}
+        <label className="text-xs text-white/70 sm:col-span-2">Reason for change (optional)<textarea maxLength={1000} aria-label="Reason for change" value={reason} onChange={change(setReason)} className="mt-1 min-h-20 w-full rounded-lg border border-white/15 bg-black/30 p-3 focus-visible:ring-2 focus-visible:ring-emerald-300" /></label>
         <label className="flex gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={confirmYear} onChange={change(setConfirmYear)} />I understand this will recalculate my {taxYear} vehicle deduction.</label>
       </fieldset>
       {!ownershipType ? <p className="mt-3 text-xs text-white/55">Confirm whether you own or lease this vehicle before changing methods. If you’re not sure, check your vehicle records.</p> : null}

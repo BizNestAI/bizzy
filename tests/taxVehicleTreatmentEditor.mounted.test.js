@@ -81,13 +81,29 @@ test('Bookkeeping Access can open the method dialog while mileage inputs remain 
   const vite = await createServer({ configFile: false, plugins: [react()], optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   const { default: Panel } = await vite.ssrLoadModule('/src/components/Tax/BusinessMileagePanel.jsx');
   const root = createRoot(container);
-  const vehicle = { id: 'vehicle', displayName: 'Primary vehicle', election: { id: 'election', method: 'actual_expenses', effectiveStart: '2026-01-01' } };
+  const vehicle = { id: 'vehicle', displayName: 'Primary vehicle', election: { id: 'election', method: 'actual_expenses', businessUsePercent: 75, effectiveStart: '2026-01-01' } };
   try {
     await act(async () => root.render(React.createElement(Panel, { workflows: { vehicles: [vehicle] }, taxYear: 2026, readOnly: true, methodReadOnly: false })));
     assert.equal(button(container, 'Change vehicle method').hasAttribute('disabled'), false);
     await act(async () => button(container, 'Change vehicle method').click());
     assert.ok(elements(document.body, n => n.getAttribute('role') === 'dialog').length);
+    assert.match(document.body.textContent, /Current method: Actual Expenses/);
+    assert.match(document.body.textContent, /75% business use/);
+    assert.match(document.body.textContent, /Reason for change \(optional\)/);
+    const percent = elements(document.body, n => n.getAttribute('aria-label') === 'Business-use percentage')[0];
+    assert.equal(percent.hasAttribute('required'), true);
+    assert.equal(percent.value, '75');
+    assert.equal(button(document.body, 'Preview change').hasAttribute('disabled'), true, 'ownership and acknowledgement are still required');
+
     await act(async () => root.render(React.createElement(Panel, { workflows: { vehicles: [vehicle] }, taxYear: 2026, readOnly: true, methodReadOnly: true })));
     assert.equal(button(container, 'Change vehicle method').hasAttribute('disabled'), true);
   } finally { await act(async () => root.unmount()); await vite.close(); }
+});
+
+test('vehicle amendments accept an optional reason while other corrections require one', async () => {
+  const { normalizeVehicleCommand } = await import('../src/services/tax/taxVehicleCommands.service.js');
+  const input = { action: 'amend', projectionId: '11111111-1111-4111-8111-111111111111', sourceFingerprint: 'a'.repeat(64) };
+  assert.match(normalizeVehicleCommand(input).reason, /Updated vehicle method/);
+  assert.match(normalizeVehicleCommand({ ...input, reason: 'ok' }).reason, /Note: ok/);
+  assert.throws(() => normalizeVehicleCommand({ ...input, action: 'exclude' }), /Enter a reason/);
 });

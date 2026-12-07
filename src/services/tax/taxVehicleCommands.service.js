@@ -13,8 +13,11 @@ function uuid(value, field) {
 }
 export function normalizeVehicleCommand(input = {}) {
   if (!["amend", "assign", "exclude", "recategorize", "correct_mileage"].includes(input.action)) throw validationError("vehicle_command_invalid", "Choose a supported vehicle correction.");
-  const reason = String(input.reason || "").trim();
-  if (reason.length < 3 || reason.length > 1000) throw validationError("vehicle_command_reason_required", "Enter a reason between 3 and 1000 characters.");
+  const suppliedReason = String(input.reason || "").trim();
+  const reason = input.action === "amend" && suppliedReason.length < 3
+    ? `Updated vehicle method or business-use percentage.${suppliedReason ? ` Note: ${suppliedReason}` : ""}`
+    : suppliedReason;
+  if ((input.action !== "amend" && reason.length < 3) || reason.length > 1000) throw validationError("vehicle_command_reason_required", "Enter a reason between 3 and 1000 characters.");
   const transactionIds = input.transactionIds == null ? [] : input.transactionIds;
   if (!Array.isArray(transactionIds) || transactionIds.length > 1000 || new Set(transactionIds).size !== transactionIds.length) throw validationError("vehicle_scope_invalid", "Choose unique transactions in the current business.");
   if (typeof input.sourceFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(input.sourceFingerprint)) throw validationError("vehicle_projection_required", "Refresh the Tax workspace before changing treatment.");
