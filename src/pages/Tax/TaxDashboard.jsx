@@ -1302,6 +1302,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
           <DeductionMonthDetailModal
             key={`${selectedCell.account?.key || "account"}:${selectedCell.month?.key || "month"}:${selectedCell.cell?.selectedAuthority || "all"}`}
             selection={selectedCell}
+            taxYear={year}
             onClose={closeMatrixCell}
             detailLoading={matrixDrilldown.loading}
             detailError={matrixDrilldown.error}
@@ -4239,6 +4240,7 @@ function humanizeTaxField(value) {
 
 function DeductionMonthDetailModal({
   selection,
+  taxYear,
   onClose,
   onAssignTaxClassification,
   onBulkUpdateClassifications,
@@ -4380,7 +4382,7 @@ function DeductionMonthDetailModal({
   const displayedTransactions = showAllTransactions ? matchingTransactions : matchingTransactions.slice(0, 8);
   const totalDeductible = transactions.reduce((sum, row) => sum + (vehicleDetail && needsTaxClassificationReview(row) ? 0 : normalizeMoney(resolveDeductibleAmount(row))), 0);
   const estimatedPercentage = commonDeductiblePercent(transactions);
-  const displayedEstimatedPercentage = isReviewDetail ? null : estimatedPercentage;
+  const displayedEstimatedPercentage = isReviewDetail || aggregateStatus.bucket === "needs_review" ? null : estimatedPercentage;
   const treatmentLabel = aggregateStatus.bucket === "auto_classified" ? "Estimated deduction"
     : ["user_confirmed", "accountant_confirmed", "bizzi_operator_confirmed"].includes(aggregateStatus.bucket) ? "Reviewed deduction" : "Deduction";
   const expenseAmount = cell.expenseTotal ?? transactions.reduce((sum, row) => sum + normalizeMoney(row.amount), 0);
@@ -4642,7 +4644,7 @@ function DeductionMonthDetailModal({
         </header>
 
         <div className="border-b border-white/10 px-5 py-6" aria-live="polite">
-          <div className="text-3xl font-semibold tabular-nums tracking-tight text-white">{detailLoading || detailError ? "—" : isReviewDetail ? "Awaiting review" : formatCurrencyLocal(totalDeductible)}</div>
+          <div className="text-3xl font-semibold tabular-nums tracking-tight text-white">{detailLoading || detailError ? "—" : isReviewDetail || aggregateStatus.bucket === "needs_review" ? "Awaiting review" : formatCurrencyLocal(totalDeductible)}</div>
           <div className="mt-1 text-sm text-white/70">{treatmentLabel}</div>
           <p className="mt-3 text-sm tabular-nums text-white/65">{formatCurrencyLocal(expenseAmount)} in expenses{displayedEstimatedPercentage != null ? ` × ${Math.round(displayedEstimatedPercentage)}% deductible` : " · Individual deductions shown below"}</p>
           {vehicleDetail && transactions.length > 0 && transactions.every(isStandardMileageGasRow) ? <p className="mt-2 text-sm text-white/65">Included in the mileage deduction; no separate gas deduction.</p> : null}
@@ -4667,7 +4669,12 @@ function DeductionMonthDetailModal({
               {assignmentError}
             </div>
           ) : null}
-          {vehicleDetail ? <VehicleTreatmentEditor vehicles={vehicleWorkflows} transactionIds={[...selectedReviewTransactionIds]} readOnly={readOnly} onPreview={onPreviewVehicleCommand} onApply={onApplyVehicleCommand} onSaved={() => onClose?.()} /> : null}
+          {vehicleDetail ? vehicleWorkflows.filter((vehicle) => vehicle.status === "active").map((vehicle) => (
+            <VehicleTreatmentEditor key={vehicle.id} vehicles={vehicleWorkflows} vehicleId={vehicle.id}
+              defaultAction="amend" triggerLabel="Change vehicle method" compact methodOnly taxYear={taxYear}
+              readOnly={readOnly} onPreview={onPreviewVehicleCommand} onApply={onApplyVehicleCommand}
+              onSaved={() => onClose?.()} />
+          )) : null}
           {!showResolutionPanel ? (
             <DetailContextCard
               confirmationSummary={confirmationSummary}
@@ -4750,7 +4757,7 @@ function DeductionMonthDetailModal({
               <table className="w-full min-w-[620px] border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-white/[0.08] text-xs text-white/65">
-                    {isReviewDetail || vehicleDetail ? <th className="w-10 px-3 py-2 text-left font-semibold">Pick</th> : null}
+                    {isReviewDetail && !vehicleDetail ? <th className="w-10 px-3 py-2 text-left font-semibold">Pick</th> : null}
                     <th className="px-3 py-2 text-left font-semibold">Date</th>
                     <th className="px-3 py-2 text-left font-semibold">Vendor</th>
                     <th className="px-3 py-2 text-right font-semibold">Expense</th>
@@ -4765,7 +4772,7 @@ function DeductionMonthDetailModal({
                     const selected = selectedReviewTransactionIds.has(transactionId);
                     return (
                       <tr key={row.id || row.raw?.id || `${row.date}-${index}`} className="border-b border-white/[0.06] transition hover:bg-white/[0.025] last:border-b-0">
-                        {isReviewDetail || vehicleDetail ? (
+                        {isReviewDetail && !vehicleDetail ? (
                           <td className="px-3 py-3">
                             <input
                               type="checkbox"
@@ -4875,14 +4882,15 @@ function DetailPill({ children, tone = "neutral" }) {
 
 function DetailContextCard({ confirmationSummary, accountName, aggregateStatus, canEditConfirmation = false, protectedConfirmedRows = [], onEditConfirmation }) {
   const isEstimated = aggregateStatus?.bucket === "auto_classified";
+  const needsInput = aggregateStatus?.bucket === "needs_review";
   return (
     <div className="mb-5 text-sm">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="mt-1 text-sm leading-relaxed text-white/76">
-            {confirmationSummary?.copy || (isEstimated ? `Estimated automatically using your tax rules and saved settings.${accountName ? ` Based on ${accountName} in QuickBooks.` : ""}` : "These deductions reflect the saved review decisions for these expenses.")}
+            {needsInput ? "These expenses need an updated deduction setting." : confirmationSummary?.copy || (isEstimated ? `Estimated automatically using your tax rules and saved settings.${accountName ? ` Based on ${accountName} in QuickBooks.` : ""}` : "These deductions reflect the saved review decisions for these expenses.")}
           </p>
-          {confirmationSummary ? (
+          {confirmationSummary && !needsInput ? (
             <p className="mt-2 text-xs leading-relaxed text-white/52">
               {confirmationSummary.line}
             </p>
@@ -4892,7 +4900,7 @@ function DetailContextCard({ confirmationSummary, accountName, aggregateStatus, 
               <summary className="cursor-pointer font-semibold text-emerald-100/74">Why this estimate?</summary>
               <p className="mt-1">Estimated means a rule or saved setting was applied automatically, without a human review. Review the transactions if an expense needs a different deduction.</p>
             </details>
-          ) : !confirmationSummary ? <p className="mt-2 text-xs leading-relaxed text-white/52">No action needed.</p> : null}
+          ) : !confirmationSummary && !needsInput ? <p className="mt-2 text-xs leading-relaxed text-white/52">No action needed.</p> : null}
           {protectedConfirmedRows.length ? (
             <p className="mt-2 text-xs leading-relaxed text-white/46">Contact your accountant to change accountant-confirmed tax treatment.</p>
           ) : null}

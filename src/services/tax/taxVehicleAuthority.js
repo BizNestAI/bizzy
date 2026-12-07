@@ -102,7 +102,7 @@ export function applyBusinessGasDefault(row, { businessId, taxYear, workflows } 
   // Resolve the missing method without replacing a deliberate manual treatment.
   const legacyMethodConfirmation = authority.type === 'user' && category === 'vehicle_expense' &&
     !metadata.manual_vehicle_correction && (treatmentType === 'vehicle_expense' ||
-      treatmentType === 'vehicle_standard_mileage_no_separate_gas' && election.method === 'standard_mileage');
+      treatmentType === 'vehicle_standard_mileage_no_separate_gas');
   if (row.vehicleId || metadata.vehicle_id || metadata.vehicle_scope_released || (authority.protected && !legacyMethodConfirmation) ||
       ['excluded','needs_tax_review','failed'].includes(row.status || row.classificationStatus || row.classification_status) ||
       !isVehicleFuelAccount(row.qboAccountName || row.source_qbo_account_name)) return row;
@@ -112,7 +112,7 @@ export function applyBusinessGasDefault(row, { businessId, taxYear, workflows } 
   if (!Number.isFinite(signed)) return row;
   const amount = Math.round((Math.round(Math.abs(signed)*100)*percent/100) + 1e-8)/100;
   const treatment = election.method === 'standard_mileage' ? 'vehicle_standard_mileage_no_separate_gas' : 'vehicle_actual_expense_business_use';
-  const confirmedLegacyMileage = legacyMethodConfirmation && treatmentType === 'vehicle_standard_mileage_no_separate_gas';
+  const confirmedLegacyMileage = legacyMethodConfirmation && treatmentType === 'vehicle_standard_mileage_no_separate_gas' && election.method === 'standard_mileage';
   const effectiveStatus = confirmedLegacyMileage ? 'user_confirmed' : 'auto_classified';
   return { ...row, businessId, taxYear, vehicleId:vehicle.id,
     taxCategory:'vehicle_expense', tax_category:'vehicle_expense',
@@ -122,8 +122,8 @@ export function applyBusinessGasDefault(row, { businessId, taxYear, workflows } 
     status:effectiveStatus,
     classificationStatus:effectiveStatus,
     classification_status:effectiveStatus,
-    userOverride:legacyMethodConfirmation && treatmentType === 'vehicle_expense' ? false : row.userOverride,
-    user_override:legacyMethodConfirmation && treatmentType === 'vehicle_expense' ? false : row.user_override,
+    userOverride:legacyMethodConfirmation && !confirmedLegacyMileage ? false : row.userOverride,
+    user_override:legacyMethodConfirmation && !confirmedLegacyMileage ? false : row.user_override,
     requiresReview:false, requires_review:false, source:'system',
     metadata:{...metadata, vehicle_id:vehicle.id, vehicle_election_id:election.id, vehicle_method:election.method, business_gas_default:!confirmedLegacyMileage},
     reason:'Applied the saved business gas setting.', explanation:'Applied the saved business gas setting.',

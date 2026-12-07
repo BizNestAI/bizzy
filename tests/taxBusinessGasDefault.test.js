@@ -42,3 +42,24 @@ test('legacy gas confirmations use the saved method without another customer ans
   {...rows[0],cpaOverride:true},
  ]) assert.equal(attachVehicleElectionEvidence([row],context)[0].metadata?.business_gas_default,undefined);
 });
+
+test('switching methods covers legacy mileage confirmations at the current business-use percentage',()=>{
+ const rows = Array.from({length:109},(_,i)=>({...gas(String(i),i%2?'Auto:Gas':'Gas'),
+  ...(i<20?{classificationStatus:'user_confirmed',userOverride:true,taxTreatment:{type:'vehicle_standard_mileage_no_separate_gas'}}:{})}));
+ const original = structuredClone(rows);
+ const actualContext = {...context,workflows:{vehicles:[{...vehicle,election:{...vehicle.election,method:'actual_expenses',businessUsePercent:75}}]}};
+ const actual = attachVehicleElectionEvidence(rows,actualContext);
+ assert.equal(new Set(actual.map(row=>row.transactionId)).size,109);
+ for(const row of actual) {
+  assert.equal(row.deductibleAmount,9.14);
+  assert.equal(row.requiresReview,false);
+  assert.equal(hasConfirmedVehicleElection(row,'actual_expenses'),true);
+  assert.notEqual(taxDeductionsLifecycleOutcomeForRow(row),'customer_input_required');
+ }
+ assert.ok(actual.slice(0,20).every(row=>row.userOverride===false));
+ assert.ok(attachVehicleElectionEvidence(rows,context).every(row=>row.deductibleAmount===0 && !row.requiresReview));
+ assert.deepEqual(rows,original);
+ for(const row of [{...rows[0],metadata:{manual_vehicle_correction:true}},{...rows[0],cpaOverride:true}]) {
+  assert.equal(attachVehicleElectionEvidence([row],actualContext)[0].metadata?.business_gas_default,undefined);
+ }
+});
