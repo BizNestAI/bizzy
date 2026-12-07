@@ -103,6 +103,15 @@ test('Bookkeeping Access can open the method dialog while mileage inputs remain 
     await chooseMethod('Standard Mileage');
     assert.equal(elements(document.body, n => n.getAttribute('aria-label') === 'Business-use percentage').length, 0);
     assert.match(document.body.textContent, /Confirm standard mileage eligibility/);
+    assert.doesNotMatch(document.body.textContent, /I owned or leased this vehicle/);
+    assert.match(document.body.textContent, /Section 179, bonus depreciation/);
+    const ownership = elements(document.body, n => n.getAttribute('aria-label') === 'Ownership status')[0];
+    await act(async () => ownership.click());
+    await act(async () => elements(document.body, n => n.getAttribute('role') === 'option' && n.textContent === 'Leased')[0].click());
+    assert.match(document.body.textContent, /throughout this lease, including renewals/);
+    assert.match(document.body.textContent, /actual vehicle expenses for this lease in a prior tax year/);
+    assert.doesNotMatch(document.body.textContent, /Section 179, bonus depreciation/);
+
     await chooseMethod('Actual Expenses (current)');
     assert.equal(elements(document.body, n => n.getAttribute('aria-label') === 'Business-use percentage')[0].value, '75');
 

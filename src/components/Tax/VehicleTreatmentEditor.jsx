@@ -35,6 +35,18 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
   const currentMethod = selectedVehicle?.election?.method;
   const validPercent = percent !== "" && Number.isFinite(Number(percent)) && Number(percent) > 0 && Number(percent) <= 100;
   const methodFieldsValid = ["actual_expenses", "standard_mileage"].includes(method) && ["owned", "leased"].includes(ownershipType) && (method !== "actual_expenses" || validPercent);
+  const eligibilityQuestions = [
+    ["firstYearAvailable", ownershipType === "leased"
+      ? "I have used standard mileage throughout this lease, including renewals, or this is the first year of the lease and I am choosing it now."
+      : "I chose standard mileage in this vehicle’s first business-use year, or this is its first business-use year and I am choosing it now."],
+    ["fleetUnderFive", "I did not use five or more vehicles for business at the same time."],
+    ["noDisallowedDepreciation", ownershipType === "leased"
+      ? "I have not deducted actual vehicle expenses for this lease in a prior tax year."
+      : "I have not claimed Section 179, bonus depreciation, or depreciation other than straight-line for this vehicle."],
+  ];
+  const changeOwnership = value => {
+    setOwnershipType(value); setEligibility({}); setPreview(null); setError("");
+  };
   const openEditor = () => {
     if (!open && methodOnly) {
       setMethod(currentMethod || "actual_expenses");
@@ -55,7 +67,7 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
       }) : [];
       const next = await onPreview({ action, vehicleId: vehicleId && !["primary", "new"].includes(vehicleId) ? vehicleId : null,
         primaryVehicle: vehicleId === "primary", newVehicle: vehicleId === "new", transactionIds, method,
-        businessUsePercent: method === "actual_expenses" ? percent : null, allBusinessConfirmed: method === "actual_expenses" && allBusiness, ownershipType, eligibility, reason,
+        businessUsePercent: method === "actual_expenses" ? percent : null, allBusinessConfirmed: method === "actual_expenses" && allBusiness, ownershipType, eligibility: { ...eligibility, ownedOrLeased: ["owned", "leased"].includes(ownershipType) }, reason,
         confirmYearRecalculation: confirmYear, supersedeManual, recordsConfirmed, taxCategory: category, entries,
         signal: request.current.signal });
       key.current = `vehicle-command-${globalThis.crypto.randomUUID()}`;
@@ -86,11 +98,8 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
         {["assign", "amend", "correct_mileage"].includes(action) ? <TaxProfileSelectField label="Vehicle" ariaLabel="Correction vehicle" value={vehicleId} onChange={value => change(setVehicleId)({ target: { value } })} disabled={busy || unknown || readOnly} options={[{ value: "", label: "Choose a vehicle" }, ...(vehicles.length <= 1 ? [{ value: "primary", label: "One vehicle — reuse Primary vehicle" }] : []), ...vehicles.map(vehicle => ({ value: vehicle.id, label: vehicle.displayName })), ...(action === "assign" ? [{ value: "new", label: "Another vehicle — name optional" }] : [])]} /> : <p className="self-end">{transactionIds.length} selected transaction{transactionIds.length === 1 ? "" : "s"}</p>}
         {action === "amend" ? <>
           <TaxProfileSelectField label="Method" ariaLabel="Amended vehicle method" value={method} onChange={value => change(setMethod)({ target: { value } })} disabled={busy || unknown || readOnly} options={[{"value": "actual_expenses", "label": "Actual Expenses"}, {"value": "standard_mileage", "label": "Standard Mileage"}]} />
-          <TaxProfileSelectField label="Ownership" value={ownershipType} onChange={value => change(setOwnershipType)({ target: { value } })} disabled={busy || unknown || readOnly} options={[{"value": "", "label": "Unconfirmed — method changes will be blocked"}, {"value": "owned", "label": "Owned"}, {"value": "leased", "label": "Leased"}]} />
-          {method === "actual_expenses" ? <><label>Business use %<input aria-label="Amended business use percent" type="number" min="0.01" max="100" step="0.01" value={percent} onChange={change(setPercent)} className="mt-1 w-full rounded-lg bg-black/30 p-2" /></label><label className="flex items-center gap-2"><input type="checkbox" checked={allBusiness} onChange={change(setAllBusiness)} />I explicitly confirm entirely business use if choosing 100%.</label></> : <div className="space-y-2 sm:col-span-2">{[
-            ["ownedOrLeased", "I owned or leased this vehicle."], ["firstYearAvailable", "Standard Mileage was chosen in the owned vehicle’s first business-use year, or used throughout its lease including renewals."],
-            ["fleetUnderFive", "I did not operate five or more vehicles simultaneously."], ["noDisallowedDepreciation", "I have not claimed MACRS, Section 179, special depreciation, or depreciation other than straight-line."]
-          ].map(([name, label]) => <label key={name} className="flex gap-2"><input type="checkbox" checked={!!eligibility[name]} onChange={(event) => { setEligibility((current) => ({ ...current, [name]: event.target.checked })); setPreview(null); }} />{label}</label>)}</div>}
+          <TaxProfileSelectField label="Ownership" value={ownershipType} onChange={changeOwnership} disabled={busy || unknown || readOnly} options={[{"value": "", "label": "Unconfirmed — method changes will be blocked"}, {"value": "owned", "label": "Owned"}, {"value": "leased", "label": "Leased"}]} />
+          {method === "actual_expenses" ? <><label>Business use %<input aria-label="Amended business use percent" type="number" min="0.01" max="100" step="0.01" value={percent} onChange={change(setPercent)} className="mt-1 w-full rounded-lg bg-black/30 p-2" /></label><label className="flex items-center gap-2"><input type="checkbox" checked={allBusiness} onChange={change(setAllBusiness)} />I explicitly confirm entirely business use if choosing 100%.</label></> : <div className="space-y-2 sm:col-span-2">{eligibilityQuestions.map(([name, label]) => <label key={name} className="flex gap-2"><input type="checkbox" checked={!!eligibility[name]} onChange={(event) => { setEligibility((current) => ({ ...current, [name]: event.target.checked })); setPreview(null); }} />{label}</label>)}</div>}
           <label className="flex gap-2 sm:col-span-2"><input type="checkbox" checked={confirmYear} onChange={change(setConfirmYear)} />I understand this changes the entire vehicle/year and replaces its prior method election.</label>
           <label className="flex gap-2 sm:col-span-2"><input type="checkbox" checked={supersedeManual} onChange={change(setSupersedeManual)} />Explicitly supersede earlier user overrides within this vehicle/year. Preserve CPA decisions.</label>
         </> : null}
@@ -117,17 +126,12 @@ export default function VehicleTreatmentEditor({ vehicles = [], vehicleId: initi
       <p className="mt-2 text-sm text-white/60">This will update your {taxYear} vehicle deduction.</p>
       <fieldset disabled={busy || unknown || readOnly} className="mt-4 grid gap-4 sm:grid-cols-2">
         <TaxProfileSelectField menuZIndex={200100} required label="New method" ariaLabel="New method" value={method} onChange={value => change(setMethod)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"actual_expenses",label:`Actual Expenses${currentMethod === "actual_expenses" ? " (current)" : ""}`},{value:"standard_mileage",label:`Standard Mileage${currentMethod === "standard_mileage" ? " (current)" : ""}`}]} />
-        <TaxProfileSelectField menuZIndex={200100} required label="Ownership status" ariaLabel="Ownership status" value={ownershipType} onChange={value => change(setOwnershipType)({target:{value}})} disabled={busy || unknown || readOnly} options={[{value:"owned",label:"Owned"},{value:"leased",label:"Leased"},{value:"",label:"I’m not sure"}]} />
+        <TaxProfileSelectField menuZIndex={200100} required label="Ownership status" ariaLabel="Ownership status" value={ownershipType} onChange={changeOwnership} disabled={busy || unknown || readOnly} options={[{value:"owned",label:"Owned"},{value:"leased",label:"Leased"},{value:"",label:"I’m not sure"}]} />
         {method === "actual_expenses" ? <>
           <label className="text-xs text-white/70">Business-use percentage (required)<input required aria-label="Business-use percentage" type="number" min="0.01" max="100" step="0.01" value={percent} onChange={change(setPercent)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/30 p-3 focus-visible:ring-2 focus-visible:ring-emerald-300" /></label>
           {Number(percent) === 100 ? <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={allBusiness} onChange={change(setAllBusiness)} />This vehicle is used only for business.</label> : null}
         </> : null}
-        {method === "standard_mileage" ? <details className="text-xs text-white/65 sm:col-span-2"><summary className="cursor-pointer focus-visible:ring-2">Confirm standard mileage eligibility</summary><p className="my-2">Check your vehicle records before confirming. If you’re not sure, keep your current method until you can confirm eligibility.</p>{[
-          ["ownedOrLeased", "I owned or leased this vehicle."],
-          ["firstYearAvailable", "I chose standard mileage in the vehicle’s first business-use year, or used it throughout the lease."],
-          ["fleetUnderFive", "I used fewer than five business vehicles at the same time."],
-          ["noDisallowedDepreciation", "My depreciation history allows standard mileage."],
-        ].map(([name,label]) => <label key={name} className="mt-2 flex gap-2"><input type="checkbox" checked={!!eligibility[name]} onChange={event => {setEligibility(current => ({...current,[name]:event.target.checked}));setPreview(null);}} />{label}</label>)}</details> : null}
+        {method === "standard_mileage" ? <details className="text-xs text-white/65 sm:col-span-2"><summary className="cursor-pointer focus-visible:ring-2">Confirm standard mileage eligibility</summary><p className="my-2">Check your vehicle records before confirming. If you’re not sure, keep your current method until you can confirm eligibility.</p>{eligibilityQuestions.map(([name,label]) => <label key={name} className="mt-2 flex gap-2"><input type="checkbox" checked={!!eligibility[name]} onChange={event => {setEligibility(current => ({...current,[name]:event.target.checked}));setPreview(null);}} />{label}</label>)}</details> : null}
         <label className="text-xs text-white/70 sm:col-span-2">Reason for change (optional)<textarea maxLength={1000} aria-label="Reason for change" value={reason} onChange={change(setReason)} className="mt-1 min-h-20 w-full rounded-lg border border-white/15 bg-black/30 p-3 focus-visible:ring-2 focus-visible:ring-emerald-300" /></label>
         <label className="flex gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={confirmYear} onChange={change(setConfirmYear)} />I understand this will recalculate my {taxYear} vehicle deduction.</label>
       </fieldset>
