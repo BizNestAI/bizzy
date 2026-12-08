@@ -554,6 +554,9 @@ const DashboardContent = ({ children }) => {
                   }}
                 >
                   {/* Keep page content visually aligned with the chat width */}
+                  {/* Gate outside the transition: an exiting Outlet can already
+                      resolve to the destination route before its animation ends. */}
+                  <FinancialConnectionsGate enabled={/^(\/dashboard\/(accounting|leads-jobs|tax))(\/|$)/.test(location.pathname)}>
                   <AnimatePresence mode="wait">
                     <MotionDiv
                       key={location.pathname}
@@ -568,13 +571,12 @@ const DashboardContent = ({ children }) => {
                       className="will-change-transform"
                     >
                       <div className="flex flex-col gap-4">
-                        {/^(\/dashboard\/(accounting|leads-jobs|tax))(\/|$)/.test(location.pathname)
-                          ? <FinancialConnectionsGate>{children}</FinancialConnectionsGate>
-                          : children}
+                        {children}
                         {!isMonthlyReviewAdmin ? <div style={{ height: `${spacerHeight}px` }} /> : null}
                       </div>
                     </MotionDiv>
                   </AnimatePresence>
+                  </FinancialConnectionsGate>
                 </div>
               </div>
             </div>

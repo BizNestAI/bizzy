@@ -7,7 +7,7 @@ import { apiUrl, safeFetch } from '../../utils/safeFetch';
 import LiveModePlaceholder from './LiveModePlaceholder.jsx';
 
 // Do not mount financial pages (or their data requests) until connections exist.
-export default function FinancialConnectionsGate({ children }) {
+export default function FinancialConnectionsGate({ children, enabled = true }) {
   const { currentBusiness, businessId: contextId, loading: businessLoading } = useBusiness();
   const adminView = useAdminView();
   useDemoMode();
@@ -19,7 +19,7 @@ export default function FinancialConnectionsGate({ children }) {
   const [state, setState] = useState(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (demo || !businessId) return undefined;
+    if (!enabled || demo || !businessId) return undefined;
     let cancelled = false;
     const load = async () => {
       try {
@@ -37,8 +37,8 @@ export default function FinancialConnectionsGate({ children }) {
     void load();
     const interval = setInterval(load, 30000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [businessId, demo, retry]);
-  if (demo) return children;
+  }, [businessId, demo, retry, enabled]);
+  if (!enabled || demo) return children;
   const connections = !businessLoading && businessId && state?.businessId === businessId ? state : null;
   if (connections?.error) return (
     <LiveModePlaceholder title="Unable to check your connections" message="Please try again to check your QuickBooks and bank connections."
