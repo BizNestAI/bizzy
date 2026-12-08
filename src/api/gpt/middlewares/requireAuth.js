@@ -1,3 +1,5 @@
+/* global process */
+import { assertAccountOpen, assertBusinessOpen } from '../../../services/accountClosureAccess.js';
 // /src/middleware/requireAuth.js
 import cookie from 'cookie';
 import { createClient } from '@supabase/supabase-js';
@@ -156,6 +158,7 @@ export async function requireAuth(req, res, next) {
   try {
     if (req.method === 'OPTIONS') return next();
     if (req.tenantContext?.mode === 'admin_view') {
+      await assertBusinessOpen(req.tenantContext.businessId);
       req.auth ||= {};
       req.auth.tenantMode = 'admin_view';
       req.auth.businessId = req.tenantContext.businessId;
@@ -180,6 +183,7 @@ export async function requireAuth(req, res, next) {
       const claims = await verifySupabaseAccessToken(token);
       const userId = claims.userId || claims.sub || claims.id || null;
       if (!userId) return sendAuthError(res, 'AUTH_INVALID');
+      await (testDeps?.assertAccountOpen || assertAccountOpen)(userId);
 
       req.auth = {
         userId,

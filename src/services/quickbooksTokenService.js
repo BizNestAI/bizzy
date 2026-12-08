@@ -1,3 +1,5 @@
+/* global Buffer */
+import { assertBusinessOpen } from './accountClosureAccess.js';
 // File: /src/services/quickbooksTokenService.js
 import fetch from "node-fetch";
 import { supabase } from "./supabaseAdmin.js";
@@ -25,6 +27,7 @@ export function consumeQuickBooksRefreshMarker(businessId) {
 }
 
 async function getLatestTokenRow(business_id) {
+  await assertBusinessOpen(business_id);
   const { data, error } = await supabase
     .from("quickbooks_tokens")
     .select("*")

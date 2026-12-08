@@ -1,3 +1,4 @@
+import { assertBusinessOpen } from '../../services/accountClosureAccess.js';
 import { supabase as defaultSupabase } from "../../services/supabaseAdmin.js";
 import { requireAuth } from "../gpt/middlewares/requireAuth.js";
 import {
@@ -182,6 +183,7 @@ async function resolveAdminViewBusiness({ req, businessId: explicitBusinessId = 
   }
 
   const sessionBusinessId = context.business_id;
+  await assertBusinessOpen(sessionBusinessId, supabase);
   assertAdminViewBusinessFixity(req, sessionBusinessId, explicitBusinessId);
 
   return {
@@ -241,6 +243,7 @@ export async function resolveAuthorizedBusiness({
     throw new TenantAuthError(TENANT_AUTH_CODES.BUSINESS_NOT_FOUND, "Business was not found.", 404);
   }
 
+  await assertBusinessOpen(requestedBusinessId, supabase);
   const ownerUserId = business.user_id || null;
   const isOwner = ownerUserId && String(ownerUserId) === String(userId);
   const membership = isOwner

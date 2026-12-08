@@ -11,6 +11,12 @@ function billingMode() {
 export async function filterEntitledBusinessIds(businessIds, { db = defaultSupabase, mode = billingMode() } = {}) {
   const ids = [...new Set((businessIds || []).filter(Boolean))];
   if (!ids.length) return [];
+  const { data: businesses, error: businessError } = await db.from("business_profiles")
+    .select("id,account_closed_at").in("id", ids);
+  if (businessError) throw businessError;
+  const open = new Set((businesses || []).filter(row => !row.account_closed_at).map(row => row.id));
+  ids.splice(0, ids.length, ...ids.filter(id => open.has(id)));
+  if (!ids.length) return [];
   const scopedStatus = `subscription_status_${mode}`;
   if (db.store?.business_billing) {
     const eligible = new Set(db.store.business_billing

@@ -266,6 +266,12 @@ export default function Login() {
               </div>
             )}
 
+            {new URLSearchParams(location.search).get('account_deleted') === '1' && (
+              <div role="status" className="mb-4 rounded-lg border border-emerald-300/28 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100">
+                Your account is closed. Subscription cancellation and disconnection will finish automatically. Creating an account again starts fresh.
+              </div>
+            )}
+
             {!!error && (
               <div
                 role="alert"

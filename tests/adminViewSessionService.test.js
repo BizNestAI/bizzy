@@ -225,6 +225,13 @@ test("ordinary customers, inactive staff, and missing businesses cannot mint han
   );
 });
 
+test('closed businesses and closed staff accounts cannot mint Admin View sessions', async () => {
+  await assert.rejects(createAdminViewHandoff({ staffUserId: STAFF_ID, businessId: BUSINESS_ID,
+    db: makeDb({ business_profiles: [{ id: BUSINESS_ID, account_closed_at: NOW.toISOString() }] }), now: NOW }), /account_closed/);
+  await assert.rejects(createAdminViewHandoff({ staffUserId: STAFF_ID, businessId: BUSINESS_ID,
+    db: makeDb({ account_closures: [{ user_id: STAFF_ID }] }), now: NOW }), /account_closed/);
+});
+
 test("handoff redemption is single-use, expiry-bound, and mints a distinct active session token", async () => {
   const db = makeDb();
   const handoff = await createAdminViewHandoff({

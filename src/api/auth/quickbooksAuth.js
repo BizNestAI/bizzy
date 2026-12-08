@@ -1,3 +1,7 @@
+import process from "node:process";
+import { Buffer } from "node:buffer";
+import { setImmediate } from "node:timers";
+import { assertBusinessOpen } from '../../services/accountClosureAccess.js';
 // File: /src/api/auth/quickbooksAuth.js
 
 import express from "express";
@@ -146,7 +150,6 @@ async function fetchCompanyInfoDetails({ access_token, realm_id }) {
 }
 
 const defaultScopes = buildQuickBooksOAuthScopes().join(" ");
-const pad2 = (n) => String(n).padStart(2, "0");
 
 async function revokeQuickBooksToken({ token }) {
   if (!token) return { ok: false, skipped: true };
@@ -182,6 +185,7 @@ async function revokeQuickBooksToken({ token }) {
  *   quickbooks_tokens: { business_id uuid PK, access_token text, refresh_token text, realm_id text, ... }
  */
 export async function getUserAccessTokenAndRealmId(userId = null, businessId = null) {
+  void userId; // Legacy positional argument; business ID is the authority.
   try {
     let query = supabase
       .from("quickbooks_tokens")
@@ -373,6 +377,7 @@ router.get("/callback", async (req, res) => {
 
   try {
     const business_id = oauthState.businessId;
+    await assertBusinessOpen(business_id);
     const user_id = oauthState.userId;
     const callbackRole = await resolveCallbackRole({ businessId: business_id, userId: user_id });
     const callbackEntitlement = await resolveBusinessEntitlement({ businessId: business_id, role: callbackRole });

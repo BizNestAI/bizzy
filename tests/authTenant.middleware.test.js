@@ -69,6 +69,7 @@ test("missing Authorization token fails closed with 401", async () => {
 
 test("invalid Authorization token fails closed with 401", async () => {
   __setRequireAuthTestDeps({
+    assertAccountOpen: async () => {},
     verifyToken: async () => {
       const err = new Error("bad token");
       err.code = "token-invalid";
@@ -89,6 +90,7 @@ test("invalid Authorization token fails closed with 401", async () => {
 
 test("authenticated user identity is canonical and ignores x-user-id", async () => {
   __setRequireAuthTestDeps({
+    assertAccountOpen: async () => {},
     verifyToken: async () => ({ userId: USER_A, email: "a@example.com", role: "authenticated" }),
   });
 
@@ -125,6 +127,20 @@ test("authenticated user can access their own business", async () => {
   assert.equal(req.business.id, BUSINESS_A);
   assert.equal(req.auth.businessId, BUSINESS_A);
   assert.equal(req.user.business_id, BUSINESS_A);
+});
+
+test('valid JWT cannot bypass a closed account or an unavailable closure check', async () => {
+  for (const message of ['account_closed', 'database_unavailable']) {
+    __setRequireAuthTestDeps({
+      verifyToken: async () => ({ userId: USER_A, role: 'authenticated' }),
+      assertAccountOpen: async () => { throw new Error(message); },
+    });
+    const res = makeRes();
+    let allowed = false;
+    await requireAuth(makeReq({ headers: { authorization: 'Bearer valid' } }), res, () => { allowed = true; });
+    assert.equal(allowed, false);
+    assert.equal(res.statusCode, 401);
+  }
 });
 
 test("cross-tenant business_id is denied for authenticated User A", async () => {
@@ -170,6 +186,7 @@ test("x-business-id for another user's business is denied", async () => {
 
 test("x-user-id spoofing does not change authenticated identity or grant business access", async () => {
   __setRequireAuthTestDeps({
+    assertAccountOpen: async () => {},
     verifyToken: async () => ({ userId: USER_A, email: "a@example.com", role: "authenticated" }),
   });
   const req = makeReq({

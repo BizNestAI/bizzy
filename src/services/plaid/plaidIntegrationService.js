@@ -1,3 +1,4 @@
+import { assertBusinessOpen } from '../accountClosureAccess.js';
 import { completePlaidReconnect } from "./plaidReconnectService.js";
 import { getPlaidAccountRecoveryStatus, recoveryWorkerEligibility } from "./plaidAccountRecoveryStatus.js";
 import { businessHasPaidEntitlement } from "../billing/entitledBusinesses.js";
@@ -257,6 +258,7 @@ export async function fetchAndUpsertAccounts({ businessId, plaidItemId, accessTo
 }
 
 export async function exchangePublicToken({ businessId, userId, publicToken, metadata }) {
+  await assertBusinessOpen(businessId);
   const plaid = getPlaidClient();
   if (!plaid) throw new Error("plaid_not_configured");
   const exchange = await plaid.itemPublicTokenExchange({ public_token: publicToken });

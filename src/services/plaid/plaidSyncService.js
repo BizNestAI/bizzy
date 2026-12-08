@@ -1,3 +1,4 @@
+import { assertBusinessOpen } from '../accountClosureAccess.js';
 import { missingStatementPendingSchema, statementPendingRetry } from "../bookkeeping/statementPendingAuthority.js";
 import { registerSettledHandledAdmissions } from "../bookkeeping/autoPostAdmission.js";
 /* global process */
@@ -220,6 +221,7 @@ export async function recoverExpiredPlaidSyncLease({ businessId, plaidItemId, ac
 
 export async function runSyncForItem(plaid, businessId, item, options = {}) {
   const supabase = options.db || defaultSupabase;
+  await assertBusinessOpen(businessId, supabase);
   const resolveToken = options.resolveToken || resolveStoredPlaidAccessToken;
   const itemLockKey = `${businessId}:${item.plaid_item_id}`;
   if (memoryLocks.has(itemLockKey)) {

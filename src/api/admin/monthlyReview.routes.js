@@ -1,3 +1,4 @@
+import { assertBusinessOpen } from '../../services/accountClosureAccess.js';
 import { ensureMonthlyBriefForTarget } from '../../services/accounting/monthlyBriefSchedulerService.js';
 import { buildMonthlyReviewPostingPreview, submitMonthlyReviewPosting } from "../../services/bookkeeping/monthlyReviewPostingPreviewService.js";
 import { reviewHandledDuplicate } from "../../services/bookkeeping/handledDuplicateReviewService.js";
@@ -191,6 +192,12 @@ async function fetchPostingEligibilityHandledScope(run) {
 
 router.use(requireAuth);
 router.use(requireInternalRole(MONTHLY_REVIEW_STAFF_ROLES));
+router.use(async (req, res, next) => {
+  const id = req.query?.business_id || req.body?.business_id || req.body?.businessId;
+  if (!id) return next();
+  try { await assertBusinessOpen(id); return next(); }
+  catch { return res.status(403).json({ error: 'business_unavailable' }); }
+});
 
 router.get("/businesses/:businessId/tax-classification-review", async (req, res) => {
   try {
@@ -365,6 +372,15 @@ router.get("/me", async (req, res) => {
   });
 });
 
+router.param('businessId', async (req, res, next, id) => {
+  try { await assertBusinessOpen(id); return next(); }
+  catch { return res.status(403).json({ error: 'business_unavailable' }); }
+});
+router.param('runId', async (req, res, next, id) => {
+  try { const run = await fetchRun(id); await assertBusinessOpen(run.business_id); return next(); }
+  catch { return res.status(403).json({ error: 'business_unavailable' }); }
+});
+
 router.get("/businesses", async (req, res) => {
   try {
     const month = normalizeMonth(req.query.month);
@@ -372,6 +388,7 @@ router.get("/businesses", async (req, res) => {
     const { data: businesses, error } = await supabase
       .from("business_profiles")
       .select("id,business_name,industry")
+      .is("account_closed_at", null)
       .order("business_name", { ascending: true });
 
     if (error) throw error;
@@ -3140,7 +3157,8 @@ router.post("/bulk/ensure", async (req, res) => {
     const month = normalizeMonth(req.body?.month || req.query.month);
     const { data: businesses, error } = await supabase
       .from("business_profiles")
-      .select("id");
+      .select("id")
+      .is("account_closed_at", null);
     if (error) throw error;
 
     let created = 0;
@@ -3241,6 +3259,7 @@ function parseReviewYearMonth(yearValue, monthValue) {
 }
 
 async function assertMonthlyReviewBusinessExists(businessId) {
+  await assertBusinessOpen(businessId);
   const { data: business, error } = await supabase
     .from("business_profiles")
     .select("id")

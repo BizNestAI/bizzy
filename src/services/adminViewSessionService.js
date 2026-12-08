@@ -1,3 +1,4 @@
+import { assertAccountOpen, assertBusinessOpen } from './accountClosureAccess.js';
 import crypto from "node:crypto";
 /* global process */
 import { supabase as defaultSupabase } from "./supabaseAdmin.js";
@@ -88,6 +89,7 @@ function normalizeStaff(row) {
 }
 
 async function fetchActiveStaff({ db, staffUserId }) {
+  await assertAccountOpen(staffUserId, db);
   const { data, error } = await db
     .from(STAFF_TABLE)
     .select("user_id,role,active")
@@ -118,6 +120,7 @@ async function fetchBusiness({ db, businessId }) {
   if (!data?.id) {
     throw new AdminViewSessionError("admin_view_business_not_found", "Target business was not found.", 404);
   }
+  await assertBusinessOpen(businessId, db);
   return {
     id: data.id,
     businessName: data.business_name || null,

@@ -1,3 +1,5 @@
+import accountClosureRouter from './api/accountClosure.routes.js';
+import { startAccountClosureWorker } from './jobs/accountClosure.cron.js';
 // /src/server.js
 /* global process */
 import "dotenv/config";
@@ -326,6 +328,7 @@ app.use("/api/admin/customer-view", customerViewAdminRouter);
 app.use("/api/admin-view", adminViewRouter);
 
 /* ------------------------------- Billing REST (non-webhook) ------------------------------ */
+app.use("/api/account", accountClosureRouter);
 app.use("/api/billing", express.json(), billingRouter);
 if (process.env.NODE_ENV !== "production") {
   console.log("[billing] rest mounted", {
@@ -364,6 +367,7 @@ app.listen(PORT, () => {
 });
 
 startBackgroundWorkers({ workers: [
+  startAccountClosureWorker,
   startForecastCron,
   startBooksPostingCron,
   startInteractivePostingCommandWorker,

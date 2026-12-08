@@ -1,3 +1,4 @@
+import DeleteAccount from './DeleteAccount.jsx';
 import DisconnectConfirmation from '../../components/Plaid/DisconnectConfirmation.jsx';
 import RecoveryHistoryRow from '../../components/Plaid/RecoveryHistoryRow.jsx';
 import PlaidStatusSummary from '../../components/Plaid/PlaidStatusSummary.jsx';
@@ -585,6 +586,7 @@ useEffect(() => {
                   ) : null}
                   <InlineMsg err={logoutError} className="mt-3" />
                 </div>
+                {!adminView.active && dataMode === "live" && <DeleteAccount />}
               </Section>
             </>
           )}
