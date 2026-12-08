@@ -24,6 +24,8 @@ import { ACCENT_HEX } from "../config/accent";
 import { shouldSuppressTabRestoreMotion } from "../utils/tabVisibilityMotionGuard";
 import { useAdminView } from "../context/AdminViewContext.jsx";
 
+import FinancialConnectionsGate from "../components/common/FinancialConnectionsGate.jsx";
+
 const MotionDiv = motion.div;
 
 const BAR_GAP_PX = 32;
@@ -566,7 +568,9 @@ const DashboardContent = ({ children }) => {
                       className="will-change-transform"
                     >
                       <div className="flex flex-col gap-4">
-                        {children}
+                        {/^(\/dashboard\/(accounting|leads-jobs|tax))(\/|$)/.test(location.pathname)
+                          ? <FinancialConnectionsGate>{children}</FinancialConnectionsGate>
+                          : children}
                         {!isMonthlyReviewAdmin ? <div style={{ height: `${spacerHeight}px` }} /> : null}
                       </div>
                     </MotionDiv>
