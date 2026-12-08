@@ -48,6 +48,17 @@ export function postingLeaseAttention(row = {}, nowMs = Date.now()) {
   const job = row.posting_job || row.bookkeeping_posting_job || {};
   if (row.meta?.ambiguous_provider_outcome === true) return { key: "reconciling", label: "QuickBooks outcome requires reconciliation", tone: "warning", detail: "Resolve the uncertain provider outcome before any retry.", retryable: false };
   if (job.state === "reconciling") return null;
+  // Recovery keeps the historical failed categorization for audit. A matching,
+  // unblocked durable retry job is the current outcome, not another failure.
+  const retryAt = toTime(job.next_attempt_at || job.scheduled_at);
+  const postAfter = toTime(row.post_after);
+  if (job.state === "retry_scheduled" && retryAt !== null && postAfter !== null &&
+      Math.abs(retryAt - postAfter) < 1000 && !row.post_error && !row.meta?.post_error &&
+      !job.blocking_code && !job.last_error_code &&
+      !row.meta?.post_block_reason && !row.meta?.auto_post_block_reason && !row.post_block_reason &&
+      row.meta?.posting_in_progress !== true && row.meta?.qbo_write_may_have_occurred !== true &&
+      row.meta?.posting_reconcile_before_retry !== true) return null;
+
   if ((row.posting_status === "posting_failed" || hasProvenPostingFailure(row)) && row.meta?.posting_in_progress !== true) {
     const failure = classifyPostingFailure(row.post_error || row.meta?.posting_failure_code || job.last_error_code);
     return { key: "failed", label: formatPostingFailureLabel(failure.code), tone: "danger", detail: failure.detail, code: failure.code, retryable: job.state !== "processing" && failure.retryable === true };
@@ -143,8 +154,8 @@ export function deriveQboPostingLifecycle(row = {}, { nowMs = Date.now() } = {})
     };
   }
 
-  if (postingJob.state === "retry_scheduled" && (postingJob.next_attempt_at || row?.meta?.next_post_attempt_at)) {
-    const retryAt = postingJob.next_attempt_at || row.meta.next_post_attempt_at;
+  if (postingJob.state === "retry_scheduled" && (postingJob.next_attempt_at || postingJob.scheduled_at || row?.meta?.next_post_attempt_at)) {
+    const retryAt = postingJob.next_attempt_at || postingJob.scheduled_at || row.meta.next_post_attempt_at;
     return { key: "retry_scheduled", label: `Retry scheduled for ${formatShortDateTime(retryAt)}`, tone: "warning", detail: "A controlled retry is scheduled." };
   }
 

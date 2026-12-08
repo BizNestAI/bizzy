@@ -505,8 +505,8 @@ function buildPostingLifecycleForFeed(row = {}, policy = {}, nowMs = Date.now())
       technical: { blocking_code: row.provider_free_preflight.blocker_code || "posting_preview_unavailable" },
     };
   }
-  if (job.state === "retry_scheduled" && job.next_attempt_at) {
-    return { key: "retry_scheduled", label: `Retry scheduled for ${new Date(job.next_attempt_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`, tone: "warning", detail: "A controlled retry is scheduled.", technical: { job_id: job.id, attempt_count: job.attempt_count, last_error_code: job.last_error_code } };
+  if (job.state === "retry_scheduled" && (job.next_attempt_at || job.scheduled_at)) {
+    return { key: "retry_scheduled", label: `Retry scheduled for ${new Date(job.next_attempt_at || job.scheduled_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`, tone: "warning", detail: "A controlled retry is scheduled.", technical: { job_id: job.id, attempt_count: job.attempt_count, last_error_code: job.last_error_code } };
   }
   const admission=meta.auto_post_admission;
   if(!row.post_after && admission?.version===2 && admission.state==="blocked")return {key:"configuration_blocked",label:`Blocked · ${String(admission.reason||"technical review required").replaceAll("_"," ")}`,tone:"warning",detail:"Resolve the current technical condition before scheduling."};
