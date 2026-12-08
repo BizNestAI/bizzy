@@ -285,6 +285,17 @@ export function deriveQboPostingLifecycle(row = {}, { nowMs = Date.now() } = {})
 export function formatQboPostingSchedule(row = {}, { nowMs = Date.now() } = {}) {
   const lifecycle = deriveQboPostingLifecycle(row, { nowMs });
   if (["scheduling_pending","scheduling_retry","auto_post_paused","posting_attention"].includes(lifecycle.key)) return lifecycle;
+  if (["queued", "retry_scheduled"].includes(lifecycle.key)) {
+    const job = row.posting_job || row.bookkeeping_posting_job || {};
+    const scheduledAt = row.post_after || job.next_attempt_at || job.scheduled_at || row.meta?.next_post_attempt_at;
+    if (toTime(scheduledAt) !== null) return {
+      key: "scheduled",
+      label: formatShortDateTime(scheduledAt),
+      tone: "neutral",
+      detail: "Scheduled to post to QuickBooks after the review window.",
+    };
+  }
+
   if (lifecycle.key === "posted") {
     return {
       key: "posted",

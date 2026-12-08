@@ -1,7 +1,7 @@
 /* global process */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveQboPostingLifecycle, postingLeaseAttention } from '../src/services/bookkeeping/qboPostingLifecycle.js';
+import { deriveQboPostingLifecycle, postingLeaseAttention, formatQboPostingSchedule } from '../src/services/bookkeeping/qboPostingLifecycle.js';
 process.env.SUPABASE_URL ||= 'http://127.0.0.1:1';
 process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'synthetic';
 const due = '2026-12-08T23:45:03.241Z';
@@ -53,4 +53,15 @@ test('the shared customer/admin feed attaches the retry timestamp after duplicat
   assert.equal(feed.rows[0].post_after, due);
   assert.equal(feed.rows[0].qbo_posting_lifecycle.key, 'retry_scheduled');
   assert.match(feed.rows[0].qbo_posting_lifecycle.label, /Dec 8/);
+});
+
+test('retry and ordinary posting schedules have identical badge text and tone in the viewer timezone', () => {
+  const retry = formatQboPostingSchedule(row, { nowMs });
+  const ordinary = formatQboPostingSchedule({ status: 'auto_approved', final_qbo_account_id: 'meals', post_after: due }, { nowMs });
+  assert.deepEqual(retry, ordinary);
+  assert.equal(retry.key, 'scheduled');
+  assert.equal(retry.tone, 'neutral');
+  assert.equal(retry.label, new Date(due).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+  const fromServer = formatQboPostingSchedule({ ...row, qbo_posting_lifecycle: { key: 'retry_scheduled', label: 'Retry scheduled for SERVER TIME', tone: 'warning' } }, { nowMs });
+  assert.deepEqual(fromServer, ordinary, 'server-rendered text cannot change the browser timestamp format');
 });

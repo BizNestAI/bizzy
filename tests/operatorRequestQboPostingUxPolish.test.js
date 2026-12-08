@@ -66,9 +66,10 @@ test("Monthly Review QBO labels distinguish Handled from Posted and scheduled qu
   assert.match(lifecycle, /key:\s*"queued"/);
   assert.match(lifecycle, /label:\s*"Handled · Not posted"/);
   assert.match(lifecycle, /key:\s*"needs_review"/);
-  assert.doesNotMatch(lifecycle, /post_error[\s\S]{0,120}hasQboTxn/);
+  assert.ok(lifecycle.indexOf("if (hasQboTxn)") < lifecycle.indexOf("const leaseAttention ="));
 
-  assert.match(mirrorStatusBody, /return deriveQboPostingLifecycle\(row\)/);
+  assert.match(mirrorStatusBody, /deriveQboPostingLifecycle\(row\)/);
+  assert.match(mirrorStatusBody, /return formatQboPostingSchedule\(row\)/);
 });
 
 test("Operator Request submission removes confirmed rows locally before silent revalidation", () => {

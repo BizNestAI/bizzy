@@ -6,7 +6,7 @@ import { AlertTriangle, Loader2, X } from "lucide-react";
 import { CoaDropdown, CreditCardPaymentMatchControl, IncomingDepositMatchPanel, TransactionResolutionSelector, incomingDepositMatchState } from "./BookkeepingFeed.jsx";
 import SplitTransactionModal, { buildInitialSplitTransactionDraft, buildInitialLoanSplitDraft } from "./SplitTransactionModal.jsx";
 import BookkeepingActionMenu from "./BookkeepingActionMenu.jsx";
-import { deriveQboPostingLifecycle } from "../../services/bookkeeping/qboPostingLifecycle.js";
+import { deriveQboPostingLifecycle, formatQboPostingSchedule } from "../../services/bookkeeping/qboPostingLifecycle.js";
 import { formatPlaidAccountDisplayLabel } from "../../services/bookkeeping/postingTraceDisplay.js";
 import { getProtectedWorkflowReason as getSharedProtectedWorkflowReason } from "../../services/bookkeeping/protectedWorkflow.js";
 import { formatShortCalendarDate } from "../../utils/dateUtils.js";
@@ -913,7 +913,9 @@ function selectedAccountName(accountId, accounts = []) {
 }
 
 export function deriveMirrorQboPostingStatus(row = {}) {
-  return deriveQboPostingLifecycle(row);
+  const lifecycle = deriveQboPostingLifecycle(row);
+  if (["queued", "retry_scheduled"].includes(lifecycle.key)) return formatQboPostingSchedule(row);
+  return lifecycle;
 }
 
 function qboBadgeClass(status) {
