@@ -15,7 +15,7 @@ import { updateBusinessProfile } from "../../services/businessService";
 import { getUserProfile, updateUserProfile } from "../../services/profileService";
 import {
   User, Building2, PlugZap, CreditCard, Mail, Shield, Link as LinkIcon,
-  LogOut, AlertTriangle, ChevronDown, Check, Loader2
+  AlertTriangle, ChevronDown, Check, Loader2
 } from "lucide-react";
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
 import BillingCard from "../../pages/Settings/BillingCard.jsx";
@@ -26,7 +26,6 @@ import { useNavigate } from "react-router-dom";
 import { useSearchParams } from "react-router-dom";
 import useIntegrationManager, { INTEGRATION_META } from "../../hooks/useIntegrationManager";
 import { getDemoMode, setDemoMode, isTestingMode, setTestingMode } from "../../services/demo/demoClient.js";
-import { logout as performLogout } from "../../services/authService";
 import { useBizzyChatContext } from "../../context/BizzyChatContext";
 import {
   getPlaidStatus,
@@ -193,9 +192,6 @@ export default function SettingsHome() {
   const [, setTestingModeState] = useState(() => isTestingMode());
   const [modeUpdating, setModeUpdating] = useState(false);
   const [qbCompanyName, setQbCompanyName] = useState("");
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [logoutError, setLogoutError] = useState("");
 
   // Profile
   const [name, setName] = useState("");
@@ -360,29 +356,6 @@ export default function SettingsHome() {
     setSavingBusiness(false);
   };
 
-  const beginLogout = () => {
-    setLogoutError("");
-    setShowLogoutConfirm(true);
-  };
-
-  const cancelLogout = () => {
-    if (loggingOut) return;
-    setShowLogoutConfirm(false);
-    setLogoutError("");
-  };
-
-  const confirmLogout = async () => {
-    setLoggingOut(true);
-    setLogoutError("");
-    try {
-      await performLogout();
-      navigate("/login");
-    } catch {
-      setLogoutError("Unable to log out. Please try again.");
-      setLoggingOut(false);
-    }
-  };
-
   const integrationManager = useIntegrationManager({ businessId });
 
   useEffect(() => {
@@ -543,49 +516,6 @@ useEffect(() => {
                 </div>
                 <InlineMsg ok={profileSuccess} err={profileError} />
 
-                <div className="mt-5 border-t border-white/[0.07] pt-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <div className="flex items-center gap-2 text-sm font-semibold text-white/85">
-                        <LogOut className="h-4 w-4 text-white/55" />
-                        Account access
-                      </div>
-                      <p className="mt-1 text-xs" style={{ color: TEXT_MUTED }}>
-                        Sign out of this device when you are finished.
-                      </p>
-                    </div>
-                    {!readOnly && !showLogoutConfirm ? (
-                      <GhostButton onClick={beginLogout}>
-                        Sign out
-                      </GhostButton>
-                    ) : !readOnly ? (
-                      <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={confirmLogout}
-                        disabled={loggingOut}
-                          className="rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-60"
-                        style={{
-                          background: "linear-gradient(120deg, rgba(80,82,86,0.95), rgba(45,47,52,0.9))",
-                          color: "white",
-                          boxShadow: "none",
-                        }}
-                      >
-                        {loggingOut ? "Signing out…" : "Confirm sign out"}
-                      </button>
-                        <GhostButton onClick={cancelLogout} disabled={loggingOut}>
-                        Stay signed in
-                      </GhostButton>
-                      </div>
-                    ) : null}
-                  </div>
-                  {showLogoutConfirm ? (
-                    <p className="mt-3 text-xs" style={{ color: TEXT_MUTED }}>
-                      You’ll need to re-enter your credentials to get back into Bizzi.
-                    </p>
-                  ) : null}
-                  <InlineMsg err={logoutError} className="mt-3" />
-                </div>
                 {!adminView.active && dataMode === "live" && <DeleteAccount />}
               </Section>
             </>
