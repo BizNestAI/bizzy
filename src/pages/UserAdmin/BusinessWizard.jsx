@@ -1,7 +1,7 @@
 // src/pages/UserAdmin/BusinessWizard.jsx
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { createInitialBusinessProfile, ensureUserProfile, updateBusinessProfile } from '../../services/businessService';
+import { createInitialBusinessProfile, ensureUserProfile, updateBusinessProfile, saveOnboardingTaxContext } from '../../services/businessService';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabaseClient.js';
 import { ArrowRight, Info } from 'lucide-react';
@@ -19,13 +19,12 @@ import {
 } from '../../components/Tax/Setup/taxProfileFields.js';
 import {
   TAX_PROFILE_EMPTY_VALUES,
-  buildOnboardingTaxProfilePatch,
   getOnboardingTaxYear,
   hasOnboardingTaxProfileAnswers,
   profileToTaxProfileValues,
   validateOnboardingTaxProfile,
 } from '../../components/Tax/Setup/taxProfileFormModel.js';
-import { getTaxProfile, updateTaxProfile } from '../../services/tax/taxApiClient.js';
+import { getTaxProfile } from '../../services/tax/taxApiClient.js';
 
 // ----- Options (expandable later) -----
 const INDUSTRIES = [
@@ -522,9 +521,10 @@ const BusinessWizard = () => {
       }
 
       if (businessId) {
+        // Creation is durable even when the following context save fails.
+        setExistingBusinessId(businessId);
         if (hasOnboardingTaxProfileAnswers(taxFormData)) {
-          const taxPatch = buildOnboardingTaxProfilePatch(taxFormData);
-          await updateTaxProfile({ businessId, year: taxYear, patch: taxPatch });
+          await saveOnboardingTaxContext({ businessId, year: taxYear, values: taxFormData });
         }
         clearDraft(draftStorageKey);
         localStorage.setItem('isProfileComplete', 'true');

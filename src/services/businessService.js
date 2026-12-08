@@ -52,6 +52,11 @@ export const createBusinessProfile = async (profile) => {
 
 export const createInitialBusinessProfile = createBusinessProfile;
 
+export const saveOnboardingTaxContext = ({ businessId, year, values }) =>
+  authenticatedFetch('/api/onboarding/tax-context', {
+    method: 'POST', body: { businessId, year, values },
+  });
+
 export const updateBusinessProfile = async (businessId, updates) => {
   const { data, error } = await supabase
     .from('business_profiles')

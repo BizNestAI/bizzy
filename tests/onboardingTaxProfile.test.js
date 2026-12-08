@@ -131,7 +131,7 @@ test("Tax estimate completeness remains server-derived and separate from onboard
   }), false);
 });
 
-test("BusinessWizard contains canonical Tax setup and saves through the Tax Profile API", async () => {
+test("BusinessWizard saves canonical Tax setup through the subscription-independent onboarding API", async () => {
   const source = await readFile(new URL("../src/pages/UserAdmin/BusinessWizard.jsx", import.meta.url), "utf8");
 
   assert.match(source, /Tax estimate setup/);
@@ -140,7 +140,8 @@ test("BusinessWizard contains canonical Tax setup and saves through the Tax Prof
   assert.match(source, /You can update these answers anytime from the Tax page/);
   assert.match(source, /TaxProfileSelectField/);
   assert.match(source, /getTaxProfile/);
-  assert.match(source, /updateTaxProfile/);
+  assert.match(source, /saveOnboardingTaxContext/);
+  assert.doesNotMatch(source, /await updateTaxProfile/);
   assert.doesNotMatch(source, /profileResultHasMinimumCompleteness/);
   assert.doesNotMatch(source, /These answers are saved to your canonical Tax Profile/);
   assert.doesNotMatch(source, /profile_status\s*:/);

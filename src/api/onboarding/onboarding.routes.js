@@ -4,8 +4,18 @@ import { requireAuth } from "../gpt/middlewares/requireAuth.js";
 import { createInitialBusinessForAuthenticatedUser } from "./onboardingBusiness.service.js";
 import { requireBusinessAccess } from "../_shared/tenantAuth.js";
 import { getCanonicalOnboardingStatus } from "../../services/onboardingStatusService.js";
+import { saveOnboardingTaxContext } from './onboardingTax.service.js';
 
 const router = express.Router();
+
+router.post('/tax-context', requireAuth, async (req, res, next) => {
+  try {
+    await saveOnboardingTaxContext({ db: supabase, userId: req.auth.userId, body: req.body });
+    return res.json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
 
 router.get("/status", requireAuth, requireBusinessAccess(), async (req, res, next) => {
   try {
