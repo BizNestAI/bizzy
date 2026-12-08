@@ -8,11 +8,14 @@ import LiveModePlaceholder from './LiveModePlaceholder.jsx';
 
 // Do not mount financial pages (or their data requests) until connections exist.
 export default function FinancialConnectionsGate({ children }) {
-  const { currentBusiness, businessId: contextId } = useBusiness();
+  const { currentBusiness, businessId: contextId, loading: businessLoading } = useBusiness();
   const adminView = useAdminView();
   useDemoMode();
-  const demo = !adminView.active && shouldUseDemoData(currentBusiness);
-  const businessId = adminView.active ? adminView.businessId : currentBusiness?.id || contextId;
+  const businessId = adminView.active ? adminView.businessId : contextId || currentBusiness?.id;
+  // A previous business or stored demo name must never unlock the new route
+  // while BusinessContext is still hydrating or switching identities.
+  const profileReady = !businessLoading && Boolean(businessId && currentBusiness?.id === businessId);
+  const demo = !adminView.active && profileReady && shouldUseDemoData(currentBusiness);
   const [state, setState] = useState(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -36,15 +39,13 @@ export default function FinancialConnectionsGate({ children }) {
     return () => { cancelled = true; clearInterval(interval); };
   }, [businessId, demo, retry]);
   if (demo) return children;
-  if (!businessId || state?.businessId !== businessId) {
-    return <div className="min-h-[420px] flex items-center justify-center text-white/60" role="status">Checking your account connections…</div>;
-  }
-  if (state.error) return (
+  const connections = !businessLoading && businessId && state?.businessId === businessId ? state : null;
+  if (connections?.error) return (
     <LiveModePlaceholder title="Unable to check your connections" message="Please try again to check your QuickBooks and bank connections."
       cta="Try again" onConnect={() => { setState(null); setRetry(value => value + 1); }} />
   );
-  if (state.qb && state.plaid) return children;
-  const missing = !state.qb && !state.plaid ? 'QuickBooks and your bank accounts' : !state.qb ? 'QuickBooks' : 'your bank accounts';
+  if (connections?.qb && connections?.plaid) return children;
+  const missing = !connections?.qb && !connections?.plaid ? 'QuickBooks and your bank accounts' : !connections?.qb ? 'QuickBooks' : 'your bank accounts';
   return <LiveModePlaceholder title={`Connect ${missing} to get started`}
     message="Connect QuickBooks Online and link your bank or credit card accounts through Plaid. Once connected, Bizzi can sync your financial data for bookkeeping, forecasts, reports, and taxes."
     cta="Connect accounts" />;
