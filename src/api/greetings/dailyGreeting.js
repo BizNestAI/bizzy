@@ -1,7 +1,6 @@
 const LINES = [
-  "Hey{name}",
-  "Hello{name}",
-  "Welcome back{name}",
+  "Hello{name}.",
+  "Welcome back{name}.",
   "What do you want to work on today{name}?",
   "What’s on your mind{name}?",
   "How can I help today{name}?",
