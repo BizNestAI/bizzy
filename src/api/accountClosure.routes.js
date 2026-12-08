@@ -1,11 +1,10 @@
-/* global process */
 import { Router } from 'express';
-import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../services/supabaseAdmin.js';
 import { requireAuth } from './gpt/middlewares/requireAuth.js';
 import { createRateLimiter } from './_shared/rateLimit.js';
 import { requestAccountClosure, processAccountClosure } from '../services/accountClosureService.js';
 import { accountClosureProviders } from '../services/accountClosureProviders.js';
+import { verifyAccountClosurePassword } from '../services/accountClosurePassword.js';
 
 const router = Router();
 router.post('/delete', requireAuth, createRateLimiter({ max: 5, windowMs: 15 * 60_000 }), async (req, res) => {
@@ -15,16 +14,7 @@ router.post('/delete', requireAuth, createRateLimiter({ max: 5, windowMs: 15 * 6
   try {
     const result = await requestAccountClosure({ userId: req.auth.userId,
       password: req.body?.password, confirmation: req.body?.confirmation, db: supabase,
-      verifyPassword: async (email, password, userId) => {
-        const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-        if (!anonKey) throw new Error('password_verification_unavailable');
-        const client = createClient(process.env.SUPABASE_URL, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-        const { data, error } = await client.auth.signInWithPassword({ email, password });
-        if (error || data.user?.id !== userId) return false;
-        // The password check must not leave another refreshable session behind.
-        await client.auth.signOut({ scope: 'local' });
-        return true;
-      },
+      verifyPassword: verifyAccountClosurePassword,
     });
     res.status(202).json(result);
     // Do not keep the browser waiting for external providers. A durable worker

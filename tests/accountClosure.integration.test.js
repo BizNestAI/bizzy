@@ -7,6 +7,7 @@ import { SignJWT } from 'jose';
 import { createClient } from '@supabase/supabase-js';
 import { localPostgrestProxy } from './helpers/localPostgrest.js';
 import { requestAccountClosure, processAccountClosure } from '../src/services/accountClosureService.js';
+import { verifyAccountClosurePassword } from '../src/services/accountClosurePassword.js';
 
 test('account closure preserves history, revokes login/JWT, retries providers and permits fresh signup', { skip: process.env.RUN_ACCOUNT_CLOSURE_DB_TEST !== '1', timeout: 180000 }, async () => {
   const suffix = `${process.pid}-${Date.now()}`, network = `bizzi-closure-${suffix}`;
@@ -80,10 +81,13 @@ test('account closure preserves history, revokes login/JWT, retries providers an
     const oldJwt = signed.data.session.access_token;
     let calls = [], failBilling = true;
     const providers = { cancelBilling: async()=>{calls.push('stripe'); if(failBilling) throw new Error('synthetic-secret-error');}, removePlaid:async()=>calls.push('plaid'), revokeQuickBooks:async()=>calls.push('qbo') };
-    const verifyPassword = async (actualEmail, actualPassword, id) => {
-      const result = await client(anon).auth.signInWithPassword({email:actualEmail,password:actualPassword});
-      return !result.error && result.data.user.id === id;
-    };
+    const verifyPassword = (actualEmail, actualPassword, id) => verifyAccountClosurePassword(actualEmail, actualPassword, id, {
+      env: { SUPABASE_URL: 'http://closure.local', SUPABASE_SERVICE_ROLE_KEY: service },
+      clientFactory: (url, key, options) => createClient(url, key, { ...options, global: { fetch: localFetch } }),
+    });
+    assert.equal(await verifyPassword(email, password, oldId), true);
+    assert.equal((await db.auth.getSession()).data.session, null, 'password verification leaves shared admin client untouched');
+    assert.equal(sql(`select count(*) from auth.sessions where user_id='${oldId}'`), '1', 'temporary verification session is revoked');
     await assert.rejects(requestAccountClosure({userId:oldId,password:'wrong',confirmation:'DELETE',db,verifyPassword,providers}),/verification failed/);
     assert.equal(sql('select count(*) from public.account_closures'),'0');
     const result = await requestAccountClosure({userId:oldId,password,confirmation:'DELETE',db,verifyPassword,providers});
