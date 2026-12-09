@@ -49,7 +49,6 @@ import {
   getAccountMappings,
   updateAccountMapping,
   getQboPaymentAccounts,
-  ensureQboPaymentAccount,
 } from "../../services/bookkeeping/bookkeepingClient";
 import { configureFinancialReporting, getReportingConfigurationStatus } from "../../services/evidence/reportingConfigurationClient.js";
 import {
@@ -1444,49 +1443,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
     if (!businessId || readOnly || !plaidAccountId) return;
     setMappingSaving((prev) => ({ ...prev, [plaidAccountId]: true }));
     try {
-      if (value === "__create__") {
-        const ensured = await ensureQboPaymentAccount(businessId, plaidAccountId);
-        const qboId = ensured?.account?.id || null;
-        if (qboId) {
-          const ensuredAccount = {
-            id: String(qboId),
-            name: ensured?.account?.name || "QuickBooks account",
-            type: ensured?.account?.type || null,
-          };
-          setQboPaymentAccounts((prev) => {
-            const exists = (prev || []).some((opt) => String(opt.id) === String(qboId));
-            return exists ? prev : [...(prev || []), ensuredAccount];
-          });
-          await updateAccountMapping(businessId, {
-            plaid_account_id: plaidAccountId,
-            qbo_account_id: qboId,
-          });
-          setMappingMessages((prev) => ({
-            ...prev,
-            [plaidAccountId]: ensured?.created
-              ? `Created a new QuickBooks account: ${ensuredAccount.name}. You can confirm it in QBO under Chart of accounts.`
-              : `Mapped to existing QuickBooks account: ${ensuredAccount.name}.`,
-          }));
-          setMappingOverrides((prev) => {
-            const next = { ...prev };
-            delete next[plaidAccountId];
-            return next;
-          });
-          setMappingRows((prev) =>
-            prev.map((row) =>
-              row.plaid_account_id === plaidAccountId
-                ? {
-                    ...row,
-                    mapped: true,
-                    qbo_account_id: String(qboId),
-                    qbo_account_name: ensuredAccount.name || row.qbo_account_name || null,
-                    qbo_account_type: ensuredAccount.type || row.qbo_account_type || null,
-                  }
-                : row
-            )
-          );
-        }
-      } else if (value === "__none__" || value === "") {
+      if (value === "__none__" || value === "") {
         await updateAccountMapping(businessId, {
           plaid_account_id: plaidAccountId,
           qbo_account_id: "__none__",
@@ -1996,6 +1953,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
                         {postingCategory !== "NotUsed" ? (
                           <DarkMappingDropdown
                             value={selectedValue}
+                            loading={saving}
                             onChange={(nextValue) => handleMappingChange(acct.plaid_account_id, nextValue)}
                             disabled={readOnly || mappingLoading || saving}
                             placeholder="Select QuickBooks account..."
@@ -2010,8 +1968,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
                                       : ""
                                   }`,
                               })),
-                              { value: "__create__", label: "Find or create matching QuickBooks account..." },
-                            ]}
+                                    ]}
                           />
                         ) : null}
                         {suggested && !mappedFlag && !dismissedFlag ? (
@@ -2155,6 +2112,7 @@ function DarkMappingDropdown({
   options = [],
   placeholder = "Select...",
   disabled = false,
+  loading = false,
   className = "w-[22rem] max-w-full",
 }) {
   const [open, setOpen] = useState(false);
@@ -2180,7 +2138,8 @@ function DarkMappingDropdown({
     <div className={`relative ${className}`} ref={containerRef}>
       <button
         type="button"
-        disabled={disabled}
+        disabled={disabled || loading}
+        aria-busy={loading}
         onClick={() => setOpen((prev) => !prev)}
         className="inline-flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px] text-white/90 transition-all duration-150 ease-out hover:border-white/24 focus:outline-none disabled:opacity-60"
         style={{ background: "var(--input-bg)", borderColor: SOFT_BORDER, boxShadow: "none" }}
@@ -2188,7 +2147,14 @@ function DarkMappingDropdown({
         <span className={`truncate text-left ${selected ? "text-white/90" : "text-white/55"}`}>
           {selected?.label || placeholder}
         </span>
-        <ChevronDown className={`h-4 w-4 shrink-0 text-white/65 transition-transform ${open ? "rotate-180" : ""}`} />
+        {loading ? (
+          <span role="status" className="inline-flex shrink-0">
+            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-emerald-300 motion-reduce:animate-none" />
+            <span className="sr-only">Saving account mapping…</span>
+          </span>
+        ) : (
+          <ChevronDown className={`h-4 w-4 shrink-0 text-white/65 transition-transform ${open ? "rotate-180" : ""}`} />
+        )}
       </button>
 
       <div

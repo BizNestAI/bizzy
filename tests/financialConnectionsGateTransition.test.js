@@ -37,10 +37,15 @@ test('entering financial routes blocks destination mounts while checks are pendi
     await act(async () => { root = create(React.createElement(Gate, { enabled: false }, 'Chat')); });
     await act(async () => { root.update(React.createElement(Gate, { enabled: true }, React.createElement(Books))); });
     assert.equal(bookMounts, 0);
-    assert.equal(root.toJSON().children[0], 'Connect accounts');
+    assert.equal(root.toJSON().props.role, 'status');
+    assert.doesNotMatch(JSON.stringify(root.toJSON()), /Connect accounts/);
     await act(async () => { pending.splice(0).forEach(resolve => resolve({ connected: false, accounts_count: 0 })); });
     assert.equal(bookMounts, 0);
     assert.equal(root.toJSON().children[0], 'Connect accounts');
+    await act(async () => { root.unmount(); root = create(React.createElement(Gate, { enabled: true }, React.createElement(Books))); });
+    assert.doesNotMatch(JSON.stringify(root.toJSON()), /Connect accounts/);
+    await act(async () => { pending.splice(0).forEach(resolve => resolve({ connected: true, accounts_count: 1 })); });
+    assert.equal(root.toJSON().children[0], 'Books content');
     const layout = fs.readFileSync('src/layout/DashboardLayout.jsx', 'utf8');
     assert.ok(layout.indexOf('<FinancialConnectionsGate') < layout.indexOf('<AnimatePresence mode="wait">'));
     assert.ok(layout.indexOf('</FinancialConnectionsGate>') > layout.indexOf('</AnimatePresence>'));

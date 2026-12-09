@@ -40,6 +40,11 @@ export default function FinancialConnectionsGate({ children, enabled = true }) {
   }, [businessId, demo, retry, enabled]);
   if (!enabled || demo) return children;
   const connections = !businessLoading && businessId && state?.businessId === businessId ? state : null;
+  if (!connections) return (
+    <div role="status" aria-live="polite" className="flex min-h-[40vh] items-center justify-center text-sm text-white/55">
+      Loading your workspace…
+    </div>
+  );
   if (connections?.error) return (
     <LiveModePlaceholder title="Unable to check your connections" message="Please try again to check your QuickBooks and bank connections."
       cta="Try again" onConnect={() => { setState(null); setRetry(value => value + 1); }} />

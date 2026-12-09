@@ -3,7 +3,7 @@ const ACTIONS = new Set(['reconnect_securely', 'reconnect_bank_securely', 'revie
 const ATTENTION = new Set(['attention_required', 'reauthentication_required', 'identity_review_required', 'new_item_identity_required', 'new_item_confirmation_required', 'lineage_confirmation_required', 'awaiting_account_selection', 'gap_review_required', 'blocked', 'internal_failure', 'failed']);
 const RECOVERING = new Set(['reconnect_in_progress', 'waiting_for_replay', 'replaying', 'processing', 'updating', 'recovering', 'preview_building', 'importing']);
 const RETRYING = new Set(['temporarily_unavailable', 'institution_unavailable', 'delayed', 'retrying']);
-export const STATUS_LABELS = Object.freeze({ healthy: 'Sync active', attention: 'Needs attention', recovering: 'Recovering', retrying: 'Sync temporarily unavailable', disconnected: 'Disconnected', unknown: 'Status unavailable' });
+export const STATUS_LABELS = Object.freeze({ healthy: 'Synced', attention: 'Needs attention', recovering: 'Recovering', retrying: 'Sync temporarily unavailable', disconnected: 'Disconnected', unknown: 'Status unavailable' });
 export function plaidStatusView(entity = {}, recovery = entity.recovery) {
   const s = entity.recovery_status;
   const bank = s?.bank_connection;
