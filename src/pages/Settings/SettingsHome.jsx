@@ -247,7 +247,7 @@ export default function SettingsHome() {
 
       const { data, error } = await supabase
         .from("business_profiles")
-        .select("id,business_name,industry,team_size,state,bookkeeping_start_date")
+        .select("id,user_id,business_name,industry,team_size,state,bookkeeping_start_date")
         .eq("id", businessId)
         .maybeSingle();
 

@@ -789,7 +789,6 @@ const BusinessWizard = () => {
                   value={taxFormData.entity_type}
                   options={[{ value: '', label: 'Select...' }, ...ENTITY_OPTIONS]}
                   onChange={(value) => setTaxField('entity_type', value)}
-                  helper="Required to finish setup. You can choose “I’m not sure” or “Other / unsupported.” All other tax answers below are optional for setup; estimates unlock once the required Tax Profile answers are complete."
                 />
               </div>
               {taxFormData.entity_type === 'single_member_llc' ? (
