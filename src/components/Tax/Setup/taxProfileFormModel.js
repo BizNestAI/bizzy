@@ -1,5 +1,5 @@
-import { buildTaxProfilePatch, validateTaxSetup } from "./taxSetupValidation.js";
-import { isSoleOrDisregarded } from "./taxProfileFields.js";
+import { buildTaxProfilePatch } from "./taxSetupValidation.js";
+import { ENTITY_OPTIONS, isSoleOrDisregarded } from "./taxProfileFields.js";
 
 export const TAX_PROFILE_EMPTY_VALUES = {
   entity_type: "",
@@ -42,7 +42,13 @@ export function getOnboardingTaxProfileFields(values = {}) {
 }
 
 export function validateOnboardingTaxProfile(values = {}) {
-  return validateTaxSetup(values, { fieldsOverride: ONBOARDING_REQUIRED_TAX_CONTEXT_FIELDS });
+  // Choosing an uncertain/unsupported structure is valid onboarding context.
+  // Estimate readiness continues to use the stricter tax setup validation.
+  if (!values.entity_type) return { entity_type: "Choose a business tax structure." };
+  if (!ENTITY_OPTIONS.some((option) => option.value === values.entity_type)) {
+    return { entity_type: "Choose a valid business tax structure." };
+  }
+  return {};
 }
 
 export function buildOnboardingTaxProfilePatch(values = {}) {

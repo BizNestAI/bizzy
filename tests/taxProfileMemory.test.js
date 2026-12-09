@@ -9,6 +9,39 @@ const BUSINESS_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_BUSINESS_ID = "22222222-2222-4222-8222-222222222222";
 const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
+test("all five onboarding structures save through the owner API without optional tax answers", async () => {
+  const { saveOnboardingTaxContext } = await import("../src/api/onboarding/onboardingTax.service.js");
+  const { ENTITY_OPTIONS } = await import("../src/components/Tax/Setup/taxProfileFields.js");
+  const { computeTaxProfileCompleteness } = await import("../src/services/tax/taxProfile.service.js");
+  const { resolveEntityPath } = await import("../src/services/tax/entity/entityResolver.js");
+  for (const { value } of ENTITY_OPTIONS) {
+    const supabase = makeSupabase({
+      business_profiles: [{ id: BUSINESS_ID, user_id: USER_ID }], tax_profiles: [],
+    });
+    const profile = await saveOnboardingTaxContext({ db: supabase, userId: USER_ID,
+      body: { businessId: BUSINESS_ID, year: 2026, values: { entity_type: value } } });
+    assert.equal(profile.entity_type, value, value);
+    assert.equal(profile.accounting_method, null, value);
+    assert.equal(profile.profile_status, "incomplete", value);
+    assert.equal(computeTaxProfileCompleteness(profile).isCompleteForEstimate, false, value);
+    if (value === "unsupported") assert.equal(resolveEntityPath({ profile }).entityPath, "unsupported");
+    if (value === "unknown") assert.equal(resolveEntityPath({ profile }).isSupported, false);
+  }
+});
+
+test("S-Corp onboarding preserves unanswered accounting method and remains incomplete", async () => {
+  const { upsertTaxProfile, computeTaxProfileCompleteness } = await import("../src/services/tax/taxProfile.service.js");
+  const { buildOnboardingTaxProfilePatch } = await import("../src/components/Tax/Setup/taxProfileFormModel.js");
+  const supabase = makeSupabase({ tax_profiles: [] });
+  const profile = await upsertTaxProfile({ supabase, businessId: BUSINESS_ID, taxYear: 2026,
+    userId: USER_ID, source: "onboarding",
+    input: buildOnboardingTaxProfilePatch({ entity_type: "s_corp" }) });
+  assert.equal(profile.entity_type, "s_corp");
+  assert.equal(profile.accounting_method, null);
+  assert.equal(profile.profile_status, "incomplete");
+  assert.ok(computeTaxProfileCompleteness(profile).missingRequired.includes("accounting_method"));
+});
+
 test("tax profile initializes incomplete profile safely and scopes by business/year", async () => {
   const { getOrInitializeTaxProfile } = await import("../src/services/tax/taxProfile.service.js");
   const supabase = makeSupabase({

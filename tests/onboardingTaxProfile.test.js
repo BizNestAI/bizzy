@@ -44,7 +44,7 @@ test("onboarding can finish without estimate-only personal tax fields", () => {
   }), {});
 
   assert.equal(validateOnboardingTaxProfile({ entity_type: "" }).entity_type, "Choose a business tax structure.");
-  assert.equal(validateOnboardingTaxProfile({ entity_type: "unknown" }).entity_type, "Confirm the entity type before relying on an estimate.");
+  assert.deepEqual(validateOnboardingTaxProfile({ entity_type: "unknown" }), {});
 });
 
 test("partial onboarding Tax Profile patch persists only answered canonical fields", () => {

@@ -5,6 +5,7 @@ const freeze = (value) => Object.freeze(value);
 export const TAX_ENTITY_TYPES = freeze({
   SOLE_PROPRIETOR: "sole_proprietor",
   SINGLE_MEMBER_LLC: "single_member_llc",
+  UNSUPPORTED: "unsupported",
   S_CORP: "s_corp",
   UNKNOWN: "unknown",
 });

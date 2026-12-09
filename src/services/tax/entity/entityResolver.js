@@ -11,6 +11,7 @@ import {
 } from "./entityDomain.js";
 
 const UNSUPPORTED_ALIASES = new Map([
+  ["unsupported", { code: ENTITY_WARNING_CODES.UNSUPPORTED_ENTITY, label: "This entity type is not supported by the estimate engine." }],
   ["partnership", { code: ENTITY_WARNING_CODES.PARTNERSHIP_UNSUPPORTED, label: "Partnerships are not supported by the MVP Entity Engine." }],
   ["multi_member_llc", { code: ENTITY_WARNING_CODES.MULTI_MEMBER_LLC_UNSUPPORTED, label: "Multi-member LLCs are not supported by the MVP Entity Engine." }],
   ["multi member llc", { code: ENTITY_WARNING_CODES.MULTI_MEMBER_LLC_UNSUPPORTED, label: "Multi-member LLCs are not supported by the MVP Entity Engine." }],
