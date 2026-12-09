@@ -163,7 +163,13 @@ export default function SettingsHome() {
     }
     return "Profile";
   }, [searchParams]);
-  const shouldLoadBilling = activeTab === "Billing" && Boolean(businessId);
+  const shouldLoadBilling = ["Billing", "Integrations"].includes(activeTab) && Boolean(businessId);
+  useEffect(() => {
+    if (!shouldLoadBilling) return;
+    const refresh = () => setBillingRefresh((value) => value + 1);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [shouldLoadBilling]);
   useEffect(() => {
     if (!shouldLoadBilling || typeof refreshQuota !== "function" || adminView.active) return;
     refreshQuota({ businessId }).catch(() => {});
@@ -568,7 +574,7 @@ useEffect(() => {
                 subtitle="Connect your books and bank data."
                 icon={PlugZap}
               >
-                <IntegrationRow provider="quickbooks" manager={integrationManager} companyName={qbCompanyName} businessId={businessId} disabled={ownerAdministrationDisabled} />
+                <IntegrationRow provider="quickbooks" manager={integrationManager} companyName={qbCompanyName} businessId={businessId} disabled={ownerAdministrationDisabled} membershipActive={["active", "trialing"].includes(billingStatus?.subscription_status)} onOpenBilling={() => setActiveTab("Billing")} />
                 <FinancialReportingSetup
                   businessId={businessId}
                   businessState={businessForm.state || currentBusiness?.state}
@@ -2271,7 +2277,7 @@ function formatRelative(ts) {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function IntegrationRow({ provider, manager, name, description, companyName = "", disabled = false, businessId = null }) {
+function IntegrationRow({ provider, manager, name, description, companyName = "", disabled = false, businessId = null, membershipActive = false, onOpenBilling }) {
   const readOnly = disabled === true && Boolean(provider);
   const meta = provider ? INTEGRATION_META[provider] : null;
   const label = name || meta?.label || provider;
@@ -2282,6 +2288,11 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
   const awaiting = state === "awaiting";
   const lastSync = status?.lastSync ? formatRelative(status.lastSync) : null;
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [connectionAttempted, setConnectionAttempted] = useState(false);
+  const membershipBlocked = provider === "quickbooks" && status?.error === "entitlement_capability_denied";
+  useEffect(() => {
+    if (membershipActive && membershipBlocked) manager?.markStatus(provider, "disconnected");
+  }, [membershipActive, membershipBlocked, manager, provider]);
   const disconnectLabel =
     provider === "quickbooks"
       ? "QuickBooks"
@@ -2352,15 +2363,20 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
     return "";
   }, [backfillAnchorLabel, backfillStatus]);
 
-  const handleConnect = () => {
+  const handleConnect = async () => {
     if (readOnly) return;
     if (!provider || !manager) return;
-    manager.connect(provider);
+    setConnectionAttempted(true);
+    try {
+      await manager.connect(provider);
+    } catch {
+      // The manager exposes the connection error in this row.
+    }
   };
   const handleForceReconnect = () => {
     if (readOnly) return;
     if (!provider || !manager) return;
-    manager.connect(provider);
+    void handleConnect();
     setShowCompanyMismatch(false);
     mismatchDismissedRef.current = true;
   };
@@ -2476,6 +2492,16 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
         {detail ? (
           <p className="text-xs" style={{ color: TEXT_MUTED }}>
             {detail}
+          </p>
+        ) : null}
+        {membershipBlocked && connectionAttempted && !membershipActive ? (
+          <p role="status" className="text-xs text-amber-200">
+            Purchase a plan on the Billing page before connecting QuickBooks.{" "}
+            <button type="button" onClick={onOpenBilling} className="underline underline-offset-2">Open Billing</button>
+          </p>
+        ) : state === "error" && status?.error && !membershipBlocked ? (
+          <p role="alert" className="text-xs text-rose-200">
+            {status.error}
           </p>
         ) : null}
         {provider === "quickbooks" && (state === "connected" || state === "disconnected") ? (
