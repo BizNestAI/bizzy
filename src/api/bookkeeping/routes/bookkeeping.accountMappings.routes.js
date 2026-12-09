@@ -195,8 +195,6 @@ router.post("/account-mappings", requireAuth, async (req, res) => {
   const body = req.body || {};
   const plaidAccountId = body.plaid_account_id || body.plaidAccountId || null;
   const qboAccountIdRaw = body.qbo_account_id ?? body.qboAccountId ?? null;
-  const qboAccountName = body.qbo_account_name ?? body.qboAccountName ?? null;
-  const qboAccountTypeRaw = body.qbo_account_type ?? body.qboAccountType ?? null;
 
   if (!plaidAccountId) {
     return res.status(400).json({ ok: false, error: "missing_plaid_account_id" });
@@ -247,7 +245,7 @@ router.post("/account-mappings", requireAuth, async (req, res) => {
     return res.status(400).json({ ok: false, error: "invalid_qbo_account" });
   }
 
-  const normalizedType = normalizeType(qboAccountTypeRaw || target.type);
+  const normalizedType = normalizeType(target.type);
   if (!normalizedType) {
     return res.status(400).json({ ok: false, error: "invalid_qbo_account_type" });
   }
@@ -255,12 +253,17 @@ router.post("/account-mappings", requireAuth, async (req, res) => {
     return res.status(400).json({ ok: false, error: "invalid_qbo_account_type" });
   }
 
+  const expectedType = mapRailToPostingCategory(getPlaidPostingRail(plaidAccount.type, plaidAccount.subtype));
+  if (normalizedType !== expectedType) {
+    return res.status(400).json({ ok: false, error: "qbo_account_type_mismatch" });
+  }
+
   try {
     const row = {
       business_id: businessId,
       plaid_account_id: plaidAccountId,
       qbo_account_id: String(target.id),
-      qbo_account_name: qboAccountName || target.name || null,
+      qbo_account_name: target.name || null,
       qbo_account_type: normalizedType,
       source: "manual",
       confidence: "high",

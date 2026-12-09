@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  findStrongPaymentAccountMatch,
   isChartAccountEligible,
   normalizeChartOfAccount,
 } from "../src/services/bookkeeping/qboAccounts.js";
@@ -93,4 +94,17 @@ test("successful account creation invalidates the business-scoped canonical cata
   const creation = read("src/services/bookkeeping/qboManualAccountCreationService.js");
   assert.match(creation, /invalidateChartOfAccountsCache\(businessId\)/);
   assert.ok(creation.indexOf("invalidateChartOfAccountsCache(businessId)") > creation.indexOf("createFn.call"));
+});
+
+
+test("payment matching rejects partial names, wrong rails, and ambiguous masks", () => {
+  const accounts = [
+    { id: "cash", name: "Cash", type: "Bank" },
+    { id: "amex", name: "Blue Cash Everyday 1008", type: "Credit Card" },
+  ];
+  assert.equal(findStrongPaymentAccountMatch(accounts, "Blue Cash Everyday", null, "CreditCard"), null);
+  assert.equal(findStrongPaymentAccountMatch(accounts, "Blue Cash Everyday", "1008", "CreditCard")?.id, "amex");
+  assert.equal(findStrongPaymentAccountMatch(accounts, "Cash", null, "CreditCard"), null);
+  assert.equal(findStrongPaymentAccountMatch([...accounts, { id: "other", name: "Other 1008", type: "CreditCard" }], "Blue Cash Everyday", "1008", "CreditCard"), null);
+  assert.equal(findStrongPaymentAccountMatch(accounts, "Cash", null, "Bank")?.id, "cash");
 });

@@ -1019,6 +1019,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
   const initialCachedStatus = useMemo(() => readPlaidStatusCache(businessId), [businessId]);
   const [loading, setLoading] = useState(() => !initialCachedStatus);
   const [linking, setLinking] = useState(false);
+  const [loadingConnectedAccounts, setLoadingConnectedAccounts] = useState(false);
   const [repairingItem, setRepairingItem] = useState(null);
   const [repairResult, setRepairResult] = useState({});
   const [recoveryByItem, setRecoveryByItem] = useState(() => recoveryMapFromInstitutions(initialCachedStatus?.institutions || []));
@@ -1084,7 +1085,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
     if (!businessId) return;
     if (showLoading) setLoading(true);
     try {
-      const res = await getPlaidStatus(businessId);
+      const res = await getPlaidStatus(businessId, { fresh: true });
       if (res?.ok === false) {
         console.warn("[plaid][status] backend error", res?.error || res?.message);
         setStatusError("Plaid status unavailable. Try syncing again.");
@@ -1131,11 +1132,11 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
     fetchStatus({ showLoading: !readPlaidStatusCache(businessId) });
   }, [businessId, fetchStatus]);
 
-  const refreshMappings = useCallback(async () => {
+  const refreshMappings = useCallback(async ({ force = false } = {}) => {
     if (!businessId || readOnly) return;
     // Mapping is a QuickBooks posting concern and remains visible/manageable
     // when Plaid ingestion is paused for every historical account.
-    if (!counts.accounts) {
+    if (!counts.accounts && !force) {
       setMappingRows([]);
       setQboPaymentAccounts([]);
       setMappingError("");
@@ -1153,7 +1154,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
       setMappingError("");
     } catch (err) {
       console.warn("[plaid][mapping] fetch failed", err?.message || err);
-      setMappingError("Mapping status unavailable.");
+      setMappingError("Could not refresh QuickBooks accounts. Please try again.");
     } finally {
       setMappingLoading(false);
     }
@@ -1204,15 +1205,21 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
         const handler = Plaid.create({
           token: linkToken,
           onSuccess: async (public_token, metadata) => {
+            setLoadingConnectedAccounts(true);
             try {
               await exchangePlaidPublicToken(businessId, public_token, metadata, tokenResp?.link_session);
-              await triggerPlaidSync(businessId);
               await fetchStatus();
-              await refreshMappings();
+              await refreshMappings({ force: true });
+              // Account visibility must not wait for the transaction import.
+              void triggerPlaidSync(businessId).catch((error) => {
+                console.warn("[plaid][sync] failed", error?.message || error);
+              });
               resolve();
             } catch (e) {
+              setStatusError("We couldn’t refresh your connected accounts. Please try again.");
               reject(e);
             } finally {
+              setLoadingConnectedAccounts(false);
               handler?.destroy?.();
             }
           },
@@ -1565,7 +1572,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
         {isConnected ? (
         <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
           <GhostButton onClick={openPlaid} disabled={readOnly || linking} className={INTEGRATION_ACTION_BUTTON_CLASS}>
-            {linking ? "Opening…" : "Add another bank"}
+            {loadingConnectedAccounts ? "Loading accounts…" : linking ? "Opening…" : "Add another bank"}
           </GhostButton>
           {confirmDisconnectAll ? (
             <DisconnectConfirmation name="all listed banks" busy={disconnectingAll}
@@ -1587,22 +1594,34 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
       ) : isDisconnected ? (
         <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
           <AccentButton onClick={openPlaid} disabled={readOnly || linking} className={INTEGRATION_ACTION_BUTTON_CLASS}>
-            {linking ? "Opening…" : "Reconnect Plaid"}
+            {loadingConnectedAccounts ? "Loading accounts…" : linking ? "Opening…" : "Reconnect Plaid"}
           </AccentButton>
         </div>
       ) : (
         <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
           <AccentButton onClick={openPlaid} disabled={readOnly || linking} className={INTEGRATION_ACTION_BUTTON_CLASS}>
-            {linking ? "Opening…" : "Connect Plaid"}
+            {loadingConnectedAccounts ? "Loading accounts…" : linking ? "Opening…" : "Connect Plaid"}
           </AccentButton>
         </div>
       )}
       </div>
+      {loadingConnectedAccounts ? (
+        <div role="status" aria-live="polite" className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-400/20 bg-emerald-500/5 px-3 py-3 text-xs text-emerald-100">
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+          Loading your connected accounts…
+        </div>
+      ) : null}
       {statusError ? (
         <p className="mt-1 text-[11px] text-white/50">{statusError}</p>
       ) : null}
       {mappingError ? (
         <p className="mt-1 text-[11px] text-white/50">{mappingError}</p>
+      ) : null}
+      {counts.accounts > 0 && !readOnly ? (
+        <button type="button" onClick={() => refreshMappings({ force: true })} disabled={mappingLoading}
+          className="mt-2 text-xs text-emerald-200 underline disabled:opacity-50">
+          {mappingLoading ? "Refreshing QuickBooks accounts…" : "Refresh QuickBooks accounts"}
+        </button>
       ) : null}
       {hasMappingNeeds ? (
         <div className="mt-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">

@@ -94,7 +94,7 @@ export async function fetchChartOfAccounts(businessId, opts = {}) {
   if (!qbo) return [];
   try {
     const res = await new Promise((resolve, reject) => {
-      qbo.findAccounts({ Active: true }, (err, data) => {
+      qbo.findAccounts({ Active: true, fetchAll: true }, (err, data) => {
         if (err) return reject(err);
         return resolve(data);
       });
@@ -109,6 +109,7 @@ export async function fetchChartOfAccounts(businessId, opts = {}) {
     return normalized;
   } catch (e) {
     console.warn("[bookkeeping] fetch COA failed", e?.message || e);
+    if (opts.throwOnError) throw e;
     return [];
   }
 }
@@ -121,9 +122,10 @@ function normalizeName(name = "") {
     .trim();
 }
 
-export async function fetchPaymentAccounts(businessId) {
-  const accounts = await fetchChartOfAccounts(businessId);
-  return (accounts || []).filter((account) => isChartAccountEligible(account, "credit_card_payment"));
+export async function fetchPaymentAccounts(businessId, opts = {}) {
+  const accounts = await fetchChartOfAccounts(businessId, opts);
+  return (accounts || []).filter((account) => isChartAccountEligible(account, "credit_card_payment"))
+    .map((account) => ({ ...account, type: normalizeQboPaymentAccountType(account.type) }));
 }
 
 function shapeQboAccount(account = {}) {
@@ -250,20 +252,16 @@ export async function validateBusinessQboPaymentAccountType(businessId, qboAccou
   };
 }
 
-export function findStrongPaymentAccountMatch(accounts = [], plaidName, mask) {
+export function findStrongPaymentAccountMatch(accounts = [], plaidName, mask, qboType) {
   const normPlaid = normalizeName(plaidName);
   const last4 = mask ? String(mask).slice(-4) : "";
-  const candidates = accounts || [];
-
-  for (const acct of candidates) {
-    const name = acct?.name || "";
-    const norm = normalizeName(name);
-    if (last4 && norm.includes(last4)) return acct;
-    if (normPlaid && (norm === normPlaid || norm.includes(normPlaid) || normPlaid.includes(norm))) {
-      return acct;
-    }
-  }
-  return null;
+  const candidates = (accounts || []).filter((account) =>
+    !qboType || normalizeQboPaymentAccountType(account.type) === normalizeQboPaymentAccountType(qboType));
+  const masked = last4 ? candidates.filter((account) => normalizeName(account.name).split(" ").includes(last4)) : [];
+  if (masked.length === 1) return masked[0];
+  if (masked.length > 1) return null;
+  const exact = normPlaid ? candidates.filter((account) => normalizeName(account.name) === normPlaid) : [];
+  return exact.length === 1 ? exact[0] : null;
 }
 
 function buildPaymentAccountName(baseName, mask, existingNames = new Set()) {
@@ -295,8 +293,8 @@ export async function ensurePaymentAccount({
 }) {
   const qbo = await getQBOClient(businessId);
   if (!qbo) throw new Error("qbo_client_unavailable");
-  const accounts = await fetchPaymentAccounts(businessId);
-  const existingMatch = findStrongPaymentAccountMatch(accounts, plaidName, mask);
+  const accounts = await fetchPaymentAccounts(businessId, { forceRefresh: true, throwOnError: true });
+  const existingMatch = findStrongPaymentAccountMatch(accounts, plaidName, mask, qboType);
   if (existingMatch) {
     return {
       account: {
@@ -327,11 +325,12 @@ export async function ensurePaymentAccount({
       resolve({
         id: acct.Id || acct.id,
         name: acct.Name || name,
-        type: acct.AccountType || qboType,
+        type: normalizeQboPaymentAccountType(acct.AccountType || qboType),
         subType: acct.AccountSubType || payload.AccountSubType || null,
       });
     });
   });
+  invalidateChartOfAccountsCache(businessId);
   return { account: created, created: true };
 }
 

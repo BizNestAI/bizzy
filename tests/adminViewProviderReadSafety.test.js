@@ -29,7 +29,7 @@ test("Admin View QBO COA uses verified cache-only scope and blocks explicit prov
 test("Admin View QBO payment accounts GET is blocked before live QuickBooks account fetch", () => {
   const routeStart = paymentAccountsSource.indexOf('router.get("/qbo/payment-accounts"');
   const adminBranch = paymentAccountsSource.indexOf("if (isAdminViewRequest(req))", routeStart);
-  const providerCall = paymentAccountsSource.indexOf("fetchPaymentAccounts(businessId)", routeStart);
+  const providerCall = paymentAccountsSource.indexOf("fetchPaymentAccounts(businessId,", routeStart);
 
   assert.ok(routeStart > 0, "QBO payment accounts GET route must exist");
   assert.ok(adminBranch > routeStart, "QBO payment accounts GET must branch for Admin View");

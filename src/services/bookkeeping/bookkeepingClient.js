@@ -899,7 +899,11 @@ export function prefetchPlaidStatus(businessId) {
   return plaidStatusPrefetches.get(businessId);
 }
 
-export async function getPlaidStatus(businessId) {
+export async function getPlaidStatus(businessId, { fresh = false } = {}) {
+  if (fresh) {
+    plaidStatusPrefetches.delete(businessId);
+    return requestPlaidStatus(businessId);
+  }
   return plaidStatusPrefetches.get(businessId) || requestPlaidStatus(businessId);
 }
 

@@ -6,7 +6,6 @@ import { isAdminViewRequest, sendAdminViewReadOnlyUnavailable } from "../../_sha
 import {
   ensurePaymentAccount,
   fetchPaymentAccounts,
-  findStrongPaymentAccountMatch,
 } from "../../../services/bookkeeping/qboAccounts.js";
 
 const router = Router();
@@ -50,7 +49,7 @@ router.get("/qbo/payment-accounts", requireAuth, async (req, res) => {
   }
 
   try {
-    const accounts = await fetchPaymentAccounts(businessId);
+    const accounts = await fetchPaymentAccounts(businessId, { forceRefresh: true, throwOnError: true });
     return res.json({
       ok: true,
       accounts: (accounts || []).map((acct) => ({
@@ -93,24 +92,6 @@ router.post("/qbo/payment-accounts/ensure", requireAuth, async (req, res) => {
     const qboType = mapPlaidRailToQboType(plaidRail);
     if (!qboType) {
       return res.status(400).json({ ok: false, error: "plaid_account_not_postable" });
-    }
-
-    const accounts = await fetchPaymentAccounts(businessId);
-    const strongMatch = findStrongPaymentAccountMatch(
-      accounts,
-      plaidAccount.name || plaidAccount.official_name,
-      plaidAccount.mask
-    );
-    if (strongMatch) {
-      return res.json({
-        ok: true,
-        created: false,
-        account: {
-          id: strongMatch.id,
-          name: strongMatch.name,
-          type: strongMatch.type,
-        },
-      });
     }
 
     const ensureResult = await ensurePaymentAccount({
