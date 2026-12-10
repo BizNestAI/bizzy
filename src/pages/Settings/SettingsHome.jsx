@@ -2455,11 +2455,17 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
             {backfillError && !historyIncomplete && !historyBusy ? <button type="button" disabled={readOnly} onClick={fetchBackfillStatus} className="text-amber-100 underline underline-offset-4 disabled:opacity-40">Retry status check</button> : null}
             {historyIncomplete && !historyBusy ? <button type="button" disabled={readOnly} onClick={() => startBackfill(false)} className="text-amber-100 underline underline-offset-4 disabled:opacity-40">Retry import</button> : null}
             {historyIncomplete && !historyBusy ? (
-              <p className="w-full max-w-2xl text-[11px] leading-relaxed text-white/50">
+              <details className="basis-full min-w-0 text-[11px] text-white/50 group">
+                <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded py-1 text-white/65 hover:text-white/90 focus-visible:outline focus-visible:outline-emerald-300 [&::-webkit-details-marker]:hidden">
+                  Details
+                  <ChevronDown size={12} aria-hidden="true" className="transition-transform group-open:rotate-180" />
+                </summary>
+                <p className="mt-1 max-w-2xl leading-relaxed">
                 Bizzi hasn’t finished importing the monthly QuickBooks reports used by Health and Forecasts.
                 An import can be interrupted by a temporary connection issue, a report that couldn’t be retrieved, or a problem saving the report.
                 Retry import checks for missing reports while keeping reports already imported. This message doesn’t mean your QuickBooks books are incomplete or that those months had no activity.
-              </p>
+                </p>
+              </details>
             ) : null}
             {historySuccessAt && Number.isFinite(historySuccessAt) ? <span className="text-[11px] text-white/45">Last successful history import {formatRelative(historySuccessAt)}</span> : null}
             {backfillError && historyIncomplete ? <span className="w-full text-[11px] text-amber-200/80">{backfillError}</span> : null}
