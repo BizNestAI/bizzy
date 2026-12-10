@@ -1042,9 +1042,9 @@ export async function createPreferredCanonicalQboAccount(businessId, canonicalKe
   });
 }
 
-export async function getQboPaymentAccounts(businessId) {
-  return safeFetch(apiUrl("/api/bookkeeping/qbo/payment-accounts"), {
-    method: "GET",
+export async function getQboPaymentAccounts(businessId, { refresh = false } = {}) {
+  return safeFetch(apiUrl(`/api/bookkeeping/qbo/payment-accounts${refresh ? "/refresh" : ""}`), {
+    method: refresh ? "POST" : "GET",
     headers: withBizHeaders(businessId),
   });
 }

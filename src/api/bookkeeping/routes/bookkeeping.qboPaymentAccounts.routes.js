@@ -41,10 +41,10 @@ function getQboErrorMessage(err) {
   );
 }
 
-router.get("/qbo/payment-accounts", requireAuth, async (req, res) => {
+async function readPaymentAccounts(req, res) {
   const businessId = ensureBusinessId(req, res);
   if (!businessId) return;
-  if (isAdminViewRequest(req)) {
+  if (isAdminViewRequest(req) && req.adminBookkeepingAccess?.action !== "refresh_payment_accounts") {
     return sendAdminViewReadOnlyUnavailable(res, { error: "admin_view_provider_refresh_blocked", status: 403 });
   }
 
@@ -66,7 +66,10 @@ router.get("/qbo/payment-accounts", requireAuth, async (req, res) => {
       message: err?.message || "failed",
     });
   }
-});
+}
+
+router.get("/qbo/payment-accounts", requireAuth, readPaymentAccounts);
+router.post("/qbo/payment-accounts/refresh", requireAuth, readPaymentAccounts);
 
 router.post("/qbo/payment-accounts/ensure", requireAuth, async (req, res) => {
   const businessId = ensureBusinessId(req, res);

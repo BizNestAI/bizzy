@@ -16,7 +16,7 @@ import { updateBusinessProfile } from "../../services/businessService";
 import { getUserProfile, updateUserProfile } from "../../services/profileService";
 import {
   User, Building2, PlugZap, CreditCard, Mail, Shield, Link as LinkIcon,
-  AlertTriangle, ChevronDown, Check, Loader2
+  AlertTriangle, ChevronDown, Check, Loader2, RefreshCw
 } from "lucide-react";
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
 import BillingCard from "../../pages/Settings/BillingCard.jsx";
@@ -1140,7 +1140,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
     try {
       const [mappingsRes, qboRes] = await Promise.all([
         getAccountMappings(businessId),
-        adminView.active ? getQboCoa(businessId) : getQboPaymentAccounts(businessId),
+        adminView.active && !force ? getQboCoa(businessId) : getQboPaymentAccounts(businessId, { refresh: force }),
       ]);
       setMappingRows(mappingsRes?.accounts || []);
       setQboPaymentAccounts(qboRes?.accounts || []);
@@ -1571,12 +1571,6 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
       ) : null}
       <BookkeepingStartDate key={businessId} businessId={businessId} readOnly={mappingReadOnly} />
 
-      {counts.accounts > 0 && !readOnly ? (
-        <button type="button" onClick={() => refreshMappings({ force: true })} disabled={mappingLoading}
-          className="mt-2 text-xs text-emerald-200 underline disabled:opacity-50">
-          {mappingLoading ? "Refreshing QuickBooks accounts…" : "Refresh QuickBooks accounts"}
-        </button>
-      ) : null}
       {hasMappingNeeds ? (
         <div className="mt-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
           Bizzi can’t post from {unmappedPostableRows.length} postable account{unmappedPostableRows.length === 1 ? "" : "s"} until mapped.
@@ -1952,6 +1946,8 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
                             <DarkMappingDropdown
                               value={selectedValue}
                               loading={saving}
+                              onRefresh={() => refreshMappings({ force: true })}
+                              refreshing={mappingLoading}
                               onChange={(nextValue) => handleMappingChange(acct.plaid_account_id, nextValue)}
                               disabled={mappingReadOnly || mappingLoading || saving}
                               placeholder="Select QuickBooks account..."
@@ -2112,6 +2108,8 @@ function DarkMappingDropdown({
   placeholder = "Select...",
   disabled = false,
   loading = false,
+  onRefresh,
+  refreshing = false,
   className = "w-[22rem] max-w-full",
 }) {
   const [open, setOpen] = useState(false);
@@ -2162,6 +2160,14 @@ function DarkMappingDropdown({
         }`}
         style={{ borderColor: NEUTRAL_BORDER }}
       >
+        {onRefresh ? <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
+          <span className="text-[10px] font-medium uppercase tracking-wider text-white/45">QuickBooks accounts</span>
+          <button type="button" onClick={() => onRefresh()} disabled={disabled || refreshing || loading}
+            aria-label="Refresh QuickBooks accounts" title="Refresh bank and credit card accounts from QuickBooks"
+            aria-busy={refreshing} className="rounded-md p-1.5 text-emerald-200 transition hover:bg-white/10 disabled:opacity-40">
+            <RefreshCw aria-hidden="true" size={14} className={refreshing ? "animate-spin motion-reduce:animate-none" : ""} />
+          </button>
+        </div> : null}
         <div className="max-h-72 overflow-y-auto py-1">
           {(options || []).map((opt) => {
             const active = String(opt.value) === String(value);

@@ -49,6 +49,7 @@ function response() {
 
 test("capability allowlist permits only explicit Books Review workflow mutations", () => {
   const permitted = [
+    ["POST", "/api/bookkeeping/qbo/payment-accounts/refresh"],
     ["POST", "/api/bookkeeping/account-mappings"],
     ["POST", "/api/tax/vehicle-mileage/preview"],
     ["POST", "/api/tax/vehicle-mileage/apply"],
