@@ -49,6 +49,7 @@ function response() {
 
 test("capability allowlist permits only explicit Books Review workflow mutations", () => {
   const permitted = [
+    ["POST", "/api/bookkeeping/account-mappings"],
     ["POST", "/api/tax/vehicle-mileage/preview"],
     ["POST", "/api/tax/vehicle-mileage/apply"],
     ["POST", "/api/bookkeeping/approve"],
@@ -183,4 +184,15 @@ test("Tax workspace refresh permits only Bookkeeping Access while other Tax writ
   }
   assert.equal(matchAdminBookkeepingWrite(request("POST", "/api/tax/workspace/refresh-all")), null);
   assert.equal(matchAdminBookkeepingWrite(request("POST", "/api/tax/classify")), null);
+});
+
+ test("mapping corrections require the verified bookkeeping capability", () => {
+  for (const capabilities of [[], [ADMIN_BOOKKEEPING_WRITE_CAPABILITY]]) {
+    const req = request("POST", "/api/bookkeeping/account-mappings", capabilities);
+    const res = response();
+    let continued = false;
+    rejectAdminViewWrites()(req, res, () => { continued = true; });
+    assert.equal(continued, capabilities.includes(ADMIN_BOOKKEEPING_WRITE_CAPABILITY));
+    if (continued) assert.equal(req.adminBookkeepingAccess.action, "update_account_mapping");
+  }
 });

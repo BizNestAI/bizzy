@@ -5,6 +5,9 @@ import { ensureBusinessId } from "./_bookkeepingRouteUtils.js";
 import { fetchChartOfAccounts } from "../../../services/bookkeeping/qboAccounts.js";
 import { isAdminViewRequest } from "../../_shared/tenantAuth.js";
 
+import { readBookkeepingChartOfAccounts } from "../../../services/bookkeeping/bookkeepingChartOfAccounts.js";
+import { bookkeepingAccountReadScope } from "../../_shared/bookkeepingAccountReadScope.js";
+
 const router = Router();
 
 function normalizeType(val = "") {
@@ -239,7 +242,15 @@ router.post("/account-mappings", requireAuth, async (req, res) => {
     }
   }
 
-  const qboAccounts = await fetchChartOfAccounts(businessId);
+  let qboAccounts;
+  try {
+    if (isAdminViewRequest(req)) {
+      const scope = await bookkeepingAccountReadScope(req, supabase, businessId);
+      qboAccounts = (await readBookkeepingChartOfAccounts({ db: supabase, ...scope })).accounts;
+    } else qboAccounts = await fetchChartOfAccounts(businessId);
+  } catch (err) {
+    return res.status(err.status || 503).json({ ok: false, error: err.code || "coa_unavailable" });
+  }
   const target = (qboAccounts || []).find((a) => String(a.id) === String(qboAccountIdRaw));
   if (!target) {
     return res.status(400).json({ ok: false, error: "invalid_qbo_account" });

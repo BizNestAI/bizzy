@@ -31,6 +31,7 @@ export default function AdminViewReadOnlyGuard() {
   const bookkeepingRoute =
     location.pathname.startsWith("/dashboard/accounting/bookkeeping") ||
     location.pathname.startsWith("/dashboard/leads-jobs/job-costing");
+  const allowAccountMappings = adminView.bookkeepingAccess === true && location.pathname === "/dashboard/settings";
   const allowTaxQuestions = adminView.bookkeepingAccess === true && location.pathname === "/dashboard/tax";
   const allowBookkeepingControls = adminView.bookkeepingAccess === true && bookkeepingRoute;
 
@@ -40,7 +41,7 @@ export default function AdminViewReadOnlyGuard() {
     const disabled = new WeakMap();
     const apply = () => {
       document.querySelectorAll(".bizzy-app-shell main button, .bizzy-app-shell main input[type='button'], .bizzy-app-shell main input[type='submit']").forEach((element) => {
-        if (!isAdminViewMutationControl(element) || (allowTaxQuestions && element.closest?.("[data-admin-bookkeeping-tax-question], [data-admin-bookkeeping-tax-vehicle]"))) return;
+        if ((allowAccountMappings && element.closest?.("[data-admin-bookkeeping-account-mapping], [data-admin-bookkeeping-start-date]")) || !isAdminViewMutationControl(element) || (allowTaxQuestions && element.closest?.("[data-admin-bookkeeping-tax-question], [data-admin-bookkeeping-tax-vehicle]"))) return;
         if (!disabled.has(element)) {
           disabled.set(element, {
             disabled: element.disabled,
@@ -57,7 +58,7 @@ export default function AdminViewReadOnlyGuard() {
     const block = (event) => {
       const target = event.target?.closest?.("button,input[type='button'],input[type='submit']");
       if (!target || !target.matches?.(".bizzy-app-shell main *")) return;
-      if (!isAdminViewMutationControl(target) || (allowTaxQuestions && target.closest?.("[data-admin-bookkeeping-tax-question], [data-admin-bookkeeping-tax-vehicle]"))) return;
+      if ((allowAccountMappings && target.closest?.("[data-admin-bookkeeping-account-mapping], [data-admin-bookkeeping-start-date]")) || !isAdminViewMutationControl(target) || (allowTaxQuestions && target.closest?.("[data-admin-bookkeeping-tax-question], [data-admin-bookkeeping-tax-vehicle]"))) return;
       event.preventDefault();
       event.stopPropagation();
     };
@@ -82,7 +83,7 @@ export default function AdminViewReadOnlyGuard() {
         element.removeAttribute("data-admin-view-read-only");
       });
     };
-  }, [adminView.active, adminView.readOnly, allowBookkeepingControls, allowTaxQuestions]);
+  }, [adminView.active, adminView.readOnly, allowBookkeepingControls, allowTaxQuestions, allowAccountMappings]);
 
   return null;
 }

@@ -37,9 +37,24 @@ export function auditAdminBookkeepingMutation({ db = defaultSupabase } = {}) {
     const ids = transactionIds(req);
     const correlationId = String(req.headers?.["x-correlation-id"] || req.headers?.["x-request-id"] || crypto.randomUUID());
     res.setHeader?.("x-correlation-id", correlationId);
+    const mappingAccountId = access.action === "update_account_mapping"
+      ? req.body?.plaid_account_id || req.body?.plaidAccountId || null : null;
+    const readState = async () => {
+      if (access.action === "update_bookkeeping_start_date") {
+        const { data, error } = await db.from("business_profiles").select("bookkeeping_start_date").eq("id", access.businessId).single();
+        if (error) throw error;
+        return data;
+      }
+      if (access.action !== "update_account_mapping") return snapshot(db, access.businessId, ids);
+      const { data, error } = await db.from("plaid_qbo_account_mappings")
+        .select("plaid_account_id,qbo_account_id,qbo_account_name,qbo_account_type,source")
+        .eq("business_id", access.businessId).eq("plaid_account_id", mappingAccountId).maybeSingle();
+      if (error) throw error;
+      return { plaid_account_id: mappingAccountId, mapping: data || null };
+    };
     let beforeState = {};
     try {
-      beforeState = await snapshot(db, access.businessId, ids);
+      beforeState = await readState();
     } catch (error) {
       console.error("[admin-bookkeeping-audit] before snapshot failed", { correlation_id: correlationId, code: error?.code || null });
       return res.status(503).json({ ok: false, error: "admin_bookkeeping_audit_unavailable", correlation_id: correlationId });
@@ -57,7 +72,7 @@ export function auditAdminBookkeepingMutation({ db = defaultSupabase } = {}) {
       correlation_id: correlationId,
       request_method: access.method,
       request_path: access.path,
-      previous_state: transactionId ? beforeState[transactionId] || {} : {},
+      previous_state: transactionId ? beforeState[transactionId] || {} : beforeState,
     }));
     const { error: auditStartError } = await db.from("internal_admin_bookkeeping_audit_events").insert(auditRows);
     if (auditStartError) {
@@ -74,14 +89,14 @@ export function auditAdminBookkeepingMutation({ db = defaultSupabase } = {}) {
 
     res.once("finish", () => {
       void (async () => {
-        const afterState = await snapshot(db, access.businessId, ids);
+        const afterState = await readState();
         for (const row of auditRows) {
           const { error } = await db
             .from("internal_admin_bookkeeping_audit_events")
             .update({
               succeeded: res.statusCode >= 200 && res.statusCode < 400 && responseBody?.ok !== false,
               response_status: res.statusCode,
-              resulting_state: row.transaction_id ? afterState[row.transaction_id] || {} : {},
+              resulting_state: row.transaction_id ? afterState[row.transaction_id] || {} : afterState,
               response_summary: responseBody && typeof responseBody === "object"
                 ? { ok: responseBody.ok !== false, error: responseBody.error || null }
                 : {},

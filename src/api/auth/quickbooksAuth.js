@@ -18,6 +18,7 @@ import {
   qbSandboxClientId,
 } from "../../utils/qboEnv.js";
 import { runQboSync } from "../accounting/qbo-sync.js";
+import { qboConnectionHistoryWindow } from "../../services/accounting/qboConnectionHistoryWindow.js";
 import {
   createTrackedQboHealthBackfill,
   runQboBackfill,
@@ -518,17 +519,20 @@ router.get("/callback", async (req, res) => {
       qbo_env: qboEnvName || null,
     });
 
-    setImmediate(() => {
-      initializeReportingAfterQboConnection({ db: supabase, businessId: business_id, requestId: randomUUID(), actorUserId: user_id })
-        .catch(() => null);
-    });
+    await initializeReportingAfterQboConnection({ db: supabase, businessId: business_id, requestId: randomUUID(), actorUserId: user_id })
+      .catch(() => null);
 
     const forceBackfill = oauthState.metadata?.forceBackfill === true;
     console.info("[HEALTH SNAPSHOT] queue tracked bootstrap from oauth callback", { business: business_id, env: qboEnvName, forceBackfill });
     try {
+      const { data: reportingConfig, error: reportingError } = await supabase
+        .from("business_financial_reporting_config")
+        .select("reporting_timezone").eq("business_id", business_id).maybeSingle();
+      if (reportingError) throw reportingError;
+      const historyWindow = qboConnectionHistoryWindow({ timezone: reportingConfig?.reporting_timezone });
       const { job, reused } = await createTrackedQboHealthBackfill({
         business_id,
-        months: 12,
+        ...historyWindow,
         source: forceBackfill ? "qbo_connection_force_bootstrap" : "qbo_connection_bootstrap",
         force: forceBackfill,
         started_by: user_id,

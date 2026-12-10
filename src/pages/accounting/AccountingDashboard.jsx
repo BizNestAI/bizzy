@@ -414,7 +414,7 @@ function AccountingDashboard() {
   }
 
   // A pending request is not evidence that this month has no snapshot.
-  const showSyncCta = needsSync && !kpiLoading &&
+  const showSyncCta = needsSync && !showHistoryImportCta && !kpiLoading &&
     snapshotAvailability?.scope === snapshotScope && snapshotAvailability.status === "missing";
 
   const runHealthRefresh = async ({ source = "toolbar" } = {}) => {

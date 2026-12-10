@@ -88,20 +88,20 @@ test("direct tax transaction detail has the same active-scope gate as aggregate 
 });
 
 test("moving bookkeeping start date earlier requires explicit confirmation and does not mutate transactions", () => {
-  const source = readFileSync(join(root, "src/pages/Settings/SettingsHome.jsx"), "utf8");
+  const source = readFileSync(join(root, "src/components/Plaid/BookkeepingStartDate.jsx"), "utf8");
 
-  assert.match(source, /nextStartDate < currentStartDate/);
+  assert.match(source, /draft < state\.date/);
   assert.match(source, /window\.confirm/);
-  assert.match(source, /older imported transactions eligible for active review/);
+  assert.match(source, /older transactions into Books Review/);
   assert.doesNotMatch(source, /transaction_categorizations/);
   assert.doesNotMatch(source, /post_after/);
 });
 
 test("moving bookkeeping start date later remains an immediate narrowing change", () => {
-  const source = readFileSync(join(root, "src/pages/Settings/SettingsHome.jsx"), "utf8");
+  const source = readFileSync(join(root, "src/components/Plaid/BookkeepingStartDate.jsx"), "utf8");
 
-  assert.match(source, /nextStartDate < currentStartDate/);
-  assert.doesNotMatch(source, /nextStartDate > currentStartDate[\s\S]{0,120}window\.confirm/);
+  assert.match(source, /draft < state\.date/);
+  assert.doesNotMatch(source, /draft > state\.date[\s\S]{0,120}window\.confirm/);
 });
 
 test("post-cutoff transactions still pass active categorization and posting guards", () => {

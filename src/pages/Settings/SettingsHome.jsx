@@ -1,3 +1,4 @@
+import BookkeepingStartDate from "../../components/Plaid/BookkeepingStartDate.jsx";
 import DeleteAccount from './DeleteAccount.jsx';
 import DisconnectConfirmation from '../../components/Plaid/DisconnectConfirmation.jsx';
 import RecoveryHistoryRow from '../../components/Plaid/RecoveryHistoryRow.jsx';
@@ -49,6 +50,7 @@ import {
   getAccountMappings,
   updateAccountMapping,
   getQboPaymentAccounts,
+  getQboCoa,
 } from "../../services/bookkeeping/bookkeepingClient";
 import { configureFinancialReporting, getReportingConfigurationStatus } from "../../services/evidence/reportingConfigurationClient.js";
 import {
@@ -336,21 +338,14 @@ export default function SettingsHome() {
       setBizErrorMsg("Business settings changes are unavailable in read-only Admin View.");
       return;
     }
-    const currentStartDate = currentBusiness?.bookkeeping_start_date || "";
-    const nextStartDate = businessForm.bookkeeping_start_date || "";
-    if (currentStartDate && nextStartDate && nextStartDate < currentStartDate) {
-      const confirmed = window.confirm(
-        "Moving the bookkeeping start date earlier will make older imported transactions eligible for active review. Bizzi will not automatically approve or post those transactions. Continue?"
-      );
-      if (!confirmed) return;
-    }
     setSavingBusiness(true);
     setBizSuccessMsg("");
     setBizErrorMsg("");
     const payload = {
-      ...businessForm,
+      business_name: businessForm.business_name,
+      industry: businessForm.industry,
+      state: businessForm.state,
       team_size: businessForm.team_size ? parseInt(businessForm.team_size, 10) : null,
-      bookkeeping_start_date: businessForm.bookkeeping_start_date || null,
     };
     const { data, error } = await updateBusinessProfile(businessId, payload);
     if (error) setBizErrorMsg("Failed to update business settings. Please try again.");
@@ -550,9 +545,6 @@ useEffect(() => {
                   <Field label="Industry"><Input name="industry" value={businessForm.industry} onChange={handleBusinessChange} /></Field>
                   <Field label="Team Size"><Input name="team_size" type="number" value={businessForm.team_size} onChange={handleBusinessChange} /></Field>
                   <Field label="State"><Input name="state" value={businessForm.state} onChange={handleBusinessChange} /></Field>
-                  <Field label="When should Bizzi start managing your books?">
-                    <Input name="bookkeeping_start_date" type="date" value={businessForm.bookkeeping_start_date} onChange={handleBusinessChange} />
-                  </Field>
                 </div>
                 <div className="pt-2">
                   <AccentButton onClick={handleSaveBusiness} disabled={readOnly || savingBusiness} className="focus-visible:outline-none">
@@ -1011,6 +1003,8 @@ function PostingHoldReleaseDialog({ recovery, autoPostEnabled, busy, onCancel, o
 }
 
 function PlaidIntegrationCard({ businessId, readOnly = false }) {
+  const adminView = useAdminView();
+  const mappingReadOnly = readOnly && !adminView.bookkeepingAccess;
   const mappingOverrideStorageKey = useMemo(
     () => (businessId ? `bizzy:plaid-mapping-overrides:${businessId}` : null),
     [businessId]
@@ -1132,7 +1126,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
   }, [businessId, fetchStatus]);
 
   const refreshMappings = useCallback(async ({ force = false } = {}) => {
-    if (!businessId || readOnly) return;
+    if (!businessId || mappingReadOnly) return;
     // Mapping is a QuickBooks posting concern and remains visible/manageable
     // when Plaid ingestion is paused for every historical account.
     if (!counts.accounts && !force) {
@@ -1146,7 +1140,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
     try {
       const [mappingsRes, qboRes] = await Promise.all([
         getAccountMappings(businessId),
-        getQboPaymentAccounts(businessId),
+        adminView.active ? getQboCoa(businessId) : getQboPaymentAccounts(businessId),
       ]);
       setMappingRows(mappingsRes?.accounts || []);
       setQboPaymentAccounts(qboRes?.accounts || []);
@@ -1157,7 +1151,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
     } finally {
       setMappingLoading(false);
     }
-  }, [businessId, counts.accounts, readOnly]);
+  }, [businessId, counts.accounts, mappingReadOnly, adminView.active]);
 
   useEffect(() => {
     refreshMappings();
@@ -1440,7 +1434,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
   const hasMappingNeeds = unmappedPostableRows.length > 0;
 
   const handleMappingChange = useCallback(async (plaidAccountId, value) => {
-    if (!businessId || readOnly || !plaidAccountId) return;
+    if (!businessId || mappingReadOnly || !plaidAccountId) return;
     setMappingSaving((prev) => ({ ...prev, [plaidAccountId]: true }));
     try {
       if (value === "__none__" || value === "") {
@@ -1497,10 +1491,11 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
       await refreshMappings();
     } catch (err) {
       console.warn("[plaid][mapping] update failed", err?.message || err);
+      setMappingMessages((prev) => ({ ...prev, [plaidAccountId]: "Could not save the account mapping. Please try again." }));
     } finally {
       setMappingSaving((prev) => ({ ...prev, [plaidAccountId]: false }));
     }
-  }, [businessId, qboPaymentAccounts, readOnly, refreshMappings]);
+  }, [businessId, qboPaymentAccounts, mappingReadOnly, refreshMappings]);
 
   return (
     <div
@@ -1574,6 +1569,8 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
       {mappingError ? (
         <p className="mt-1 text-[11px] text-white/50">{mappingError}</p>
       ) : null}
+      <BookkeepingStartDate key={businessId} businessId={businessId} readOnly={mappingReadOnly} />
+
       {counts.accounts > 0 && !readOnly ? (
         <button type="button" onClick={() => refreshMappings({ force: true })} disabled={mappingLoading}
           className="mt-2 text-xs text-emerald-200 underline disabled:opacity-50">
@@ -1951,25 +1948,27 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
                           /> : null}
                         </div>
                         {postingCategory !== "NotUsed" ? (
-                          <DarkMappingDropdown
-                            value={selectedValue}
-                            loading={saving}
-                            onChange={(nextValue) => handleMappingChange(acct.plaid_account_id, nextValue)}
-                            disabled={readOnly || mappingLoading || saving}
-                            placeholder="Select QuickBooks account..."
-                            options={[
-                              { value: "__none__", label: "None / remove mapping" },
-                              ...qboOptions.map((opt) => ({
-                                value: String(opt.id),
-                                label:
-                                  `${opt.name}${
-                                    suggested && !mappedFlag && !dismissedFlag && String(suggested.qbo_account_id) === String(opt.id)
-                                      ? " (Suggested)"
-                                      : ""
-                                  }`,
-                              })),
-                                    ]}
-                          />
+                          <div data-admin-bookkeeping-account-mapping>
+                            <DarkMappingDropdown
+                              value={selectedValue}
+                              loading={saving}
+                              onChange={(nextValue) => handleMappingChange(acct.plaid_account_id, nextValue)}
+                              disabled={mappingReadOnly || mappingLoading || saving}
+                              placeholder="Select QuickBooks account..."
+                              options={[
+                                { value: "__none__", label: "None / remove mapping" },
+                                ...qboOptions.map((opt) => ({
+                                  value: String(opt.id),
+                                  label:
+                                    `${opt.name}${
+                                      suggested && !mappedFlag && !dismissedFlag && String(suggested.qbo_account_id) === String(opt.id)
+                                        ? " (Suggested)"
+                                        : ""
+                                    }`,
+                                })),
+                                      ]}
+                            />
+                          </div>
                         ) : null}
                         {suggested && !mappedFlag && !dismissedFlag ? (
                           <div className="max-w-[18rem] text-right text-[10px] text-amber-100/85">

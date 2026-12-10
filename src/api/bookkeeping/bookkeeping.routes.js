@@ -20,7 +20,10 @@ import incomingDepositMatchesRoutes from "./routes/bookkeeping.incomingDepositMa
 import exclusionsRoutes from "./routes/bookkeeping.exclusions.routes.js";
 import pendingResolutionRoutes from "./routes/bookkeeping.pendingResolution.routes.js";
 
+import startDateRoutes from "./routes/bookkeeping.startDate.routes.js";
+
 const router = Router();
+router.use(startDateRoutes);
 
 router.use(accountsRoutes);
 router.use(transactionsRoutes);
