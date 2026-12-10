@@ -16,9 +16,9 @@ import { updateBusinessProfile } from "../../services/businessService";
 import { getUserProfile, updateUserProfile } from "../../services/profileService";
 import {
   User, Building2, PlugZap, CreditCard, Mail, Shield, Link as LinkIcon,
-  AlertTriangle, ChevronDown, Check, Loader2, RefreshCw
+  AlertTriangle, ChevronDown, Check, Loader2, RefreshCw, MoreHorizontal
 } from "lucide-react";
-import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
+import { Menu, MenuButton, MenuItem, MenuItems, Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
 import BillingCard from "../../pages/Settings/BillingCard.jsx";
 import SettingsTabs from "./SettingsTabs.js";
 import { SETTINGS_TABS } from "./settingsTabsConfig.js";
@@ -44,7 +44,6 @@ import {
   releasePlaidRecoveryHold,
   exchangePlaidPublicToken,
   triggerPlaidSync,
-  disconnectPlaid,
   disconnectPlaidAccount,
   reconnectPlaidAccount,
   getAccountMappings,
@@ -1024,8 +1023,6 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
   const [holdReleaseConfirmation, setHoldReleaseConfirmation] = useState(null);
   const [changingAccountConnection, setChangingAccountConnection] = useState(null);
   const [accountConnectionMessages, setAccountConnectionMessages] = useState({});
-  const [disconnectingAll, setDisconnectingAll] = useState(false);
-  const [confirmDisconnectAll, setConfirmDisconnectAll] = useState(false);
   const [confirmDisconnectByAccount, setConfirmDisconnectByAccount] = useState({});
   const [institutions, setInstitutions] = useState(() => initialCachedStatus?.institutions || []);
   const [counts, setCounts] = useState(() => initialCachedStatus?.counts || { institutions: 0, accounts: 0 });
@@ -1325,36 +1322,6 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
     }
   }, [businessId, recoveryByItem, refreshRecoveryStatus]);
 
-  const handleDisconnectAll = useCallback(async () => {
-    if (!businessId || readOnly) return;
-    setDisconnectingAll(true);
-    try {
-      await disconnectPlaid(businessId);
-      try {
-        window.localStorage.setItem("bizzy:plaid_connected", "false");
-        window.dispatchEvent(new Event("bizzy:onboarding-flags-updated"));
-      } catch {
-        /* ignore */
-      }
-      clearPlaidStatusCache(businessId);
-      setInstitutions([]);
-      setCounts({ institutions: 0, accounts: 0 });
-      setHasDisconnected(true);
-      writePlaidStatusCache(businessId, {
-        institutions: [],
-        counts: { institutions: 0, accounts: 0 },
-        hasDisconnected: true,
-      });
-      setConfirmDisconnectAll(false);
-      await fetchStatus();
-      await refreshMappings();
-    } catch (err) {
-      console.warn("[plaid][disconnect] failed", err);
-    } finally {
-      setDisconnectingAll(false);
-    }
-  }, [businessId, fetchStatus, readOnly, refreshMappings]);
-
   const toggleDisconnectConfirm = useCallback((acctId) => {
     if (typeof document !== "undefined") window.requestAnimationFrame(() => {
       const row = Array.from(document.querySelectorAll("[data-plaid-account-id]"))
@@ -1526,22 +1493,7 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
           <GhostButton onClick={openPlaid} disabled={readOnly || linking} className={INTEGRATION_ACTION_BUTTON_CLASS}>
             {loadingConnectedAccounts ? "Loading accounts…" : linking ? "Opening…" : "Add another bank"}
           </GhostButton>
-          {confirmDisconnectAll ? (
-            <DisconnectConfirmation name="all listed banks" busy={disconnectingAll}
-              onConfirm={handleDisconnectAll}
-              onCancel={() => { setConfirmDisconnectAll(false); window.requestAnimationFrame(() => document.getElementById("plaid-disconnect-all")?.focus()); }} />
-          ) : (
-            <GhostButton
-              onClick={() => {
-                if (!readOnly) setConfirmDisconnectAll(true);
-              }}
-              id="plaid-disconnect-all"
-              disabled={readOnly}
-              className="self-end px-2 py-1 text-[11px] text-rose-200/70 hover:text-rose-100"
-            >
-              Disconnect Plaid
-            </GhostButton>
-          )}
+
         </div>
       ) : isDisconnected ? (
         <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
@@ -2316,42 +2268,12 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
   const mismatchDismissedRef = useRef(false);
   const [backfillStatus, setBackfillStatus] = useState(null);
   const [backfillLoading, setBackfillLoading] = useState(false);
-  const backfillTimestamp = useMemo(() => {
-    if (!backfillStatus) return null;
-    const ts = backfillStatus?.finished_at || backfillStatus?.started_at || null;
-    if (!ts) return null;
-    const parsed = Date.parse(ts);
-    return Number.isFinite(parsed) ? parsed : null;
-  }, [backfillStatus]);
-  const backfillAgo = useMemo(
-    () => (backfillTimestamp ? formatRelative(backfillTimestamp) : null),
-    [backfillTimestamp]
-  );
-  const backfillAnchorLabel = useMemo(() => {
-    const anchorYear = Number(backfillStatus?.anchor?.year || backfillStatus?.anchor_year || new Date().getFullYear());
-    const anchorMonth = Number(backfillStatus?.anchor?.month || backfillStatus?.anchor_month || new Date().getMonth() + 1);
-    if (!Number.isInteger(anchorYear) || !Number.isInteger(anchorMonth)) return "the selected month";
-    return new Date(anchorYear, anchorMonth - 1, 1).toLocaleString(undefined, { month: "short", year: "numeric" });
-  }, [backfillStatus]);
-  const backfillSummary = useMemo(() => {
-    if (!backfillStatus || backfillStatus.status === "idle") return "";
-    const total = Number(backfillStatus.months_total || 12);
-    const coverage = Number(backfillStatus.snapshot_coverage_count ?? (Number(backfillStatus.months_succeeded || 0) + Number(backfillStatus.months_skipped || 0)));
-    const failed = Number(backfillStatus.months_failed || 0);
-    if (["queued", "running"].includes(backfillStatus.status)) {
-      return `Importing ${coverage} of ${total} months${backfillStatus.current_month ? ` • ${backfillStatus.current_month}` : ""}`;
-    }
-    if (backfillStatus.status === "completed") {
-      return `Imported ${coverage} of ${total} months through ${backfillAnchorLabel}`;
-    }
-    if (backfillStatus.status === "partial") {
-      return `Imported ${coverage} of ${total} months · ${failed} need retry`;
-    }
-    if (backfillStatus.status === "failed") {
-      return "Historical import failed · Retry";
-    }
-    return "";
-  }, [backfillAnchorLabel, backfillStatus]);
+  const [backfillError, setBackfillError] = useState("");
+  const historyBusy = backfillLoading || ["queued", "running"].includes(backfillStatus?.status);
+  const historyIncomplete = ["failed", "partial", "canceled", "cancelled", "idle"].includes(backfillStatus?.status);
+  const historyComplete = backfillStatus?.status === "completed";
+  const historySuccessAt = historyComplete && backfillStatus?.finished_at
+    ? Date.parse(backfillStatus.finished_at) : null;
 
   const handleConnect = async () => {
     if (readOnly) return;
@@ -2410,8 +2332,9 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
     try {
       const res = await safeFetch(apiUrl(`/api/qbo/backfill/status?business_id=${encodeURIComponent(businessId)}`));
       setBackfillStatus(res || null);
+      setBackfillError("");
     } catch {
-      setBackfillStatus(null);
+      setBackfillError("Unable to check history import status.");
     }
   }, [businessId, provider]);
 
@@ -2432,6 +2355,8 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
     if (readOnly) return;
     if (!businessId) return;
     const anchor = new Date();
+    anchor.setDate(1);
+    anchor.setMonth(anchor.getMonth() - 1);
     const anchorYear = anchor.getFullYear();
     const anchorMonth = anchor.getMonth() + 1;
     if (force) {
@@ -2441,6 +2366,7 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
       if (confirmed === false) return;
     }
     setBackfillLoading(true);
+    setBackfillError("");
     try {
       const res = await safeFetch(apiUrl("/api/qbo/backfill/start"), {
         method: "POST",
@@ -2457,6 +2383,7 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
       setBackfillStatus(res || { status: "queued", months_done: 0, months_total: 12 });
     } catch (e) {
       console.warn("[backfill] start failed", e?.message || e);
+      setBackfillError("Could not start the history import. Please try again.");
     } finally {
       setBackfillLoading(false);
     }
@@ -2494,11 +2421,6 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
             {status.error}
           </p>
         ) : null}
-        {provider === "quickbooks" && (state === "connected" || state === "disconnected") ? (
-          <p className="text-[11px]" style={{ color: "rgba(255,255,255,0.55)" }}>
-            Status: {state === "connected" ? "Connected" : "Disconnected"}
-          </p>
-        ) : null}
         {provider === "quickbooks" && state === "connected" && qbCompanyFile ? (
           <p className="text-[11px]" style={{ color: "rgba(255,255,255,0.55)" }}>
             Company file: {qbCompanyFile}
@@ -2521,46 +2443,41 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
               "That QuickBooks company is already connected to another Bizzi business. Disconnect it there first, or choose a different QuickBooks sandbox company."}
           </p>
         ) : null}
-        {provider === "quickbooks" && state === "connected" ? (
-          <p className="text-[11px]" style={{ color: "rgba(255,255,255,0.55)" }}>
-            Disconnect pauses posting to QuickBooks. Bizzi keeps your historical transactions, categorizations, and audit trail.
-          </p>
-        ) : null}
-        {lastSync && state === "connected" ? (
+        {lastSync && state === "connected" && provider !== "quickbooks" ? (
           <p className="text-[11px] text-white/50">Last synced {lastSync}</p>
         ) : null}
         {provider === "quickbooks" && state === "connected" ? (
-          <div className="flex flex-col gap-2 mt-2">
-            <div className="flex gap-2 flex-wrap">
-              <AccentButton onClick={() => startBackfill(false)} disabled={readOnly || backfillLoading}>
-                {backfillLoading ? "Starting..." : "Import missing history"}
-              </AccentButton>
-              <GhostButton
-                onClick={() => startBackfill(true)}
-                disabled={readOnly || backfillLoading}
-                className="border-rose-500/50 text-rose-200 hover:border-rose-400/80"
-              >
-                Re-import 12 months
-              </GhostButton>
-            </div>
-            <span className="text-[11px] text-white/50">
-              Imports missing monthly reports from QuickBooks for the 12-month period ending {backfillAnchorLabel}.
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" role="status">
+            <span className={`inline-flex items-center gap-2 ${historyIncomplete || backfillError ? "text-amber-200" : historyComplete ? "text-emerald-200" : "text-white/60"}`}>
+              {historyBusy ? <Loader2 size={13} className="animate-spin" /> : historyIncomplete || backfillError ? <AlertTriangle size={13} /> : historyComplete ? <Check size={13} /> : null}
+              {historyBusy ? `Importing history… ${backfillStatus?.snapshot_coverage_count ?? backfillStatus?.months_done ?? 0}/${backfillStatus?.months_total || 12} months` : backfillError ? backfillError : historyIncomplete ? "History import incomplete" : historyComplete ? "History up to date" : "Checking history import…"}
             </span>
-            {backfillSummary ? (
-              <span className="text-[11px] text-white/70">
-                {backfillSummary}
-              </span>
-            ) : null}
-            {backfillAgo && backfillStatus?.status === "completed" ? (
-              <span className="text-[11px] text-white/50">
-                Full history imported {backfillAgo}
-              </span>
-            ) : null}
+            {backfillError && !historyIncomplete && !historyBusy ? <button type="button" disabled={readOnly} onClick={fetchBackfillStatus} className="text-amber-100 underline underline-offset-4 disabled:opacity-40">Retry status check</button> : null}
+            {historyIncomplete && !historyBusy ? <button type="button" disabled={readOnly} onClick={() => startBackfill(false)} className="text-amber-100 underline underline-offset-4 disabled:opacity-40">Retry import</button> : null}
+            {historySuccessAt && Number.isFinite(historySuccessAt) ? <span className="text-[11px] text-white/45">Last successful history import {formatRelative(historySuccessAt)}</span> : null}
+            {backfillError && historyIncomplete ? <span className="w-full text-[11px] text-amber-200/80">{backfillError}</span> : null}
           </div>
         ) : null}
       </div>
       <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
-        {disabled ? (
+        {provider === "quickbooks" && state === "connected" ? (
+          <div className="relative">
+            <Menu>
+              <MenuButton aria-label="QuickBooks options" className="rounded-lg border border-white/10 p-2 text-white/60 hover:bg-white/5"><MoreHorizontal size={18} /></MenuButton>
+              <MenuItems anchor="bottom end" className="z-50 mt-2 w-56 rounded-xl border border-white/10 bg-[#111713] p-1.5 text-xs text-white/80 shadow-xl focus:outline-none">
+                <div className="px-2 py-1.5 text-[10px] uppercase tracking-wider text-white/40">Troubleshooting</div>
+                <MenuItem><button type="button" disabled={readOnly || historyBusy} onClick={() => startBackfill(true)} className="w-full rounded-lg px-2 py-2 text-left data-[focus]:bg-white/5 disabled:opacity-40">Re-import history</button></MenuItem>
+                <div className="my-1 border-t border-white/10" />
+                <MenuItem><button type="button" disabled={readOnly} onClick={() => setConfirmDisconnect(true)} className="w-full rounded-lg px-2 py-2 text-left text-rose-200 data-[focus]:bg-white/5 disabled:opacity-40">Disconnect QuickBooks</button></MenuItem>
+              </MenuItems>
+            </Menu>
+            {confirmDisconnect ? <div role="dialog" aria-label="Disconnect QuickBooks" className="absolute right-0 z-50 mt-2 w-64 rounded-xl border border-white/10 bg-[#111713] p-4 text-xs text-white/75 shadow-xl">
+              <p className="font-medium text-white">Disconnect QuickBooks?</p>
+              <p className="mt-2">Disconnect pauses posting to QuickBooks. Bizzi keeps your historical transactions, categorizations, and audit trail.</p>
+              <div className="mt-3 flex justify-end gap-3"><button type="button" onClick={() => setConfirmDisconnect(false)}>Cancel</button><button type="button" disabled={readOnly} onClick={handleDisconnect} className="text-rose-200">Disconnect</button></div>
+            </div> : null}
+          </div>
+        ) : disabled ? (
           <GhostButton disabled className={INTEGRATION_ACTION_BUTTON_CLASS}>{readOnly ? "Read Only" : "Coming soon"}</GhostButton>
         ) : state === "connected" ? (
           <div className="relative">

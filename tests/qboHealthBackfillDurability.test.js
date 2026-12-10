@@ -117,11 +117,11 @@ test("job service stores Cash progress metadata and active job lookup", () => {
 });
 
 test("Settings UI uses recovery-oriented labels and truthful progress", () => {
-  assert.match(settings, /Import missing history/);
-  assert.match(settings, /Re-import 12 months/);
-  assert.match(settings, /Imports missing monthly reports from QuickBooks/);
+  assert.match(settings, /Retry import/);
+  assert.match(settings, /Re-import history/);
+  assert.match(settings, /History import incomplete/);
   assert.match(settings, /snapshot_coverage_count/);
-  assert.match(settings, /Imported \$\{coverage\} of \$\{total\}/);
+  assert.match(settings, /Last successful history import/);
   assert.doesNotMatch(settings, /Backfill last 12 months/);
   assert.doesNotMatch(settings, /Force re-sync/);
 });
