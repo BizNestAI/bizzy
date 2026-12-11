@@ -1,0 +1,176 @@
+{
+  "backend_deployment": "91e4c6cb-40a3-48cb-9dfa-0da21d268ab1",
+  "frontend_deployment": "dpl_H6HFo36SCNfpbCtvEXJLqfxF1HgE",
+  "frontend_url": "https://app.bizzios.com",
+  "live_frontend_bundle": "/assets/index-DmAtBLs6.js",
+  "changes": [
+    "Parallel read-only bank, approval-event, account-validation and bookkeeping-scope checks; original validation error precedence retained",
+    "Superseded module reads carry a distinct reason",
+    "Bounded quiet refresh retry; preserve confirmed rows and genuine errors"
+  ],
+  "targeted_tests_passed": 44,
+  "frontend_build_passed": true,
+  "preexisting_baseline_failures": [
+    "moduleLoading.mounted: cold Books cached rows",
+    "moduleLoading.mounted: cold Jobs cached snapshot",
+    "moduleLoading.mounted: Financial KPI cached scope"
+  ],
+  "previous_release_live_service_timings": [
+    {
+      "rows": 1,
+      "precommit_ms": 799,
+      "commit_ms": 240,
+      "total_ms": 1039,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 974,
+      "commit_ms": 279,
+      "total_ms": 1253,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 876,
+      "commit_ms": 240,
+      "total_ms": 1116,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 893,
+      "commit_ms": 250,
+      "total_ms": 1143,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 2265,
+      "commit_ms": 276,
+      "total_ms": 2541,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 865,
+      "commit_ms": 298,
+      "total_ms": 1163,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 850,
+      "commit_ms": 292,
+      "total_ms": 1142,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 874,
+      "commit_ms": 272,
+      "total_ms": 1146,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 863,
+      "commit_ms": 288,
+      "total_ms": 1151,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 885,
+      "commit_ms": 519,
+      "total_ms": 1404,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 868,
+      "commit_ms": 366,
+      "total_ms": 1234,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 2241,
+      "commit_ms": 302,
+      "total_ms": 2543,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 920,
+      "commit_ms": 329,
+      "total_ms": 1249,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 897,
+      "commit_ms": 267,
+      "total_ms": 1164,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 896,
+      "commit_ms": 460,
+      "total_ms": 1356,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 997,
+      "commit_ms": 350,
+      "total_ms": 1347,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 2344,
+      "commit_ms": 372,
+      "total_ms": 2716,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 868,
+      "commit_ms": 297,
+      "total_ms": 1165,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 876,
+      "commit_ms": 259,
+      "total_ms": 1135,
+      "follow_ups": "durable_queue"
+    },
+    {
+      "rows": 1,
+      "precommit_ms": 2345,
+      "commit_ms": 259,
+      "total_ms": 2604,
+      "follow_ups": "durable_queue"
+    }
+  ],
+  "post_deployment_click_to_handled_ms": null,
+  "note": "Published bundle and backend health verified. No customer transaction was approved to benchmark timing.",
+  "hashes": [
+    {
+      "file": "src/services/bookkeeping/bookkeepingApprovalService.js",
+      "sha256": "bbb6aca3ba4215d33d99540dd1b142085d4d26d61a407b6d06f4c67c082f94c1"
+    },
+    {
+      "file": "src/services/modules/moduleSessionCache.js",
+      "sha256": "903118ec3dd2906d8094b18bb46e1a27682776389a91ccb05d1324f44c674c57"
+    },
+    {
+      "file": "src/pages/accounting/BookkeepingCleanup.jsx",
+      "sha256": "36b5cf5436f0b357f933bb9319e694d16f053b0b8378be9d9b73612d1329b497"
+    }
+  ]
+}

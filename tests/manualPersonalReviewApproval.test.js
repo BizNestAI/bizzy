@@ -131,3 +131,16 @@ test('slow summary work does not extend the deferred approval response', async (
   assert.ok(inline>=240);assert.ok(deferred<inline-150,JSON.stringify({inline,deferred}));
   console.info('Synthetic follow-up latency comparison',JSON.stringify({inline_ms:Math.round(inline),deferred_ms:Math.round(deferred)}));
 });
+
+test('account validation overlaps the bank read instead of waiting for it', {timeout:2000}, async () => {
+  const {db,options}=fixture();
+  let validationStarted;
+  const gate=new Promise(resolve=>{validationStarted=resolve;});
+  const from=db.from.bind(db);
+  db.from=table=>{const query=from(table);if(table==='bank_transactions'){
+    const then=query.then.bind(query);query.then=(resolve,reject)=>gate.then(()=>then(resolve,reject));
+  }return query;};
+  const validate=options.validateSelectedAccountsFn;
+  const result=await approveBookkeepingTransactions({...options,deferFollowUps:true,validateSelectedAccountsFn:async args=>{validationStarted();return validate(args);}});
+  assert.equal(result.updated,1);
+});

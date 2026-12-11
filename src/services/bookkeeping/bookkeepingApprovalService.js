@@ -337,11 +337,28 @@ export async function approveBookkeepingTransactions({
         statement_pending_review_epoch: existingMetaMap[txnIdFromItem(item)]?.statement_pending_review_epoch || 0 },
     },
   }));
-  const { data: priorApprovalEvents, error: priorApprovalError } = await db
+  const explicitFinalByTxn = {};
+  for (const item of items) {
+    const id = finalIdFromItem(item) || suggestedIdMap[txnIdFromItem(item)];
+    if (id) explicitFinalByTxn[txnIdFromItem(item)] = id;
+  }
+  const reads = await Promise.allSettled([
+    db
     .from("bookkeeping_approval_events")
     .select("idempotency_key")
     .eq("business_id", businessId)
-    .in("idempotency_key", requestedIdempotencyKeys);
+    .in("idempotency_key", requestedIdempotencyKeys),
+    db
+    .from("bank_transactions")
+    .select("id,updated_at,date,name,merchant_name,counterparty_name,transaction_type,check_number,merchant_entity_id,qbo_entity_type,qbo_entity_id,amount,direction,category_primary,personal_finance_category,plaid_account_id,pending,pending_resolution_state,pending_resolution_payload,pending_resolved_at,pending_resolved_by,accounting_review_required,accounting_review_reason,accounting_review_payload")
+    .eq("business_id", businessId)
+    .eq("is_archived", false)
+    .in("id", txnIds),
+    prevalidatedAccounts || validateSelectedAccountsFn({ businessId, items, explicitFinalByTxn }),
+    getBookkeepingStartDate(db, businessId),
+  ]);
+  const readValue = index => { if (reads[index].status === "rejected") throw reads[index].reason; return reads[index].value; };
+  const { data: priorApprovalEvents, error: priorApprovalError } = readValue(0);
   if (priorApprovalError) throw new BookkeepingApprovalError("approval_idempotency_check_failed", 500, { message: priorApprovalError.message });
   const priorKeys = new Set((priorApprovalEvents || []).map((row) => row.idempotency_key));
   if (requestedIdempotencyKeys.length > 0 && requestedIdempotencyKeys.every((key) => priorKeys.has(key))) {
@@ -379,12 +396,7 @@ export async function approveBookkeepingTransactions({
 
   const warnings = [];
 
-  const { data: bankTxns, error: bankErr } = await db
-    .from("bank_transactions")
-    .select("id,updated_at,date,name,merchant_name,counterparty_name,transaction_type,check_number,merchant_entity_id,qbo_entity_type,qbo_entity_id,amount,direction,category_primary,personal_finance_category,plaid_account_id,pending,pending_resolution_state,pending_resolution_payload,pending_resolved_at,pending_resolved_by,accounting_review_required,accounting_review_reason,accounting_review_payload")
-    .eq("business_id", businessId)
-    .eq("is_archived", false)
-    .in("id", txnIds);
+  const { data: bankTxns, error: bankErr } = readValue(1);
   if (bankErr) throw new BookkeepingApprovalError("bank_fetch_failed", 500, { message: bankErr.message });
 
   for (const row of bankTxns || []) Object.assign(row, statementPendingWorkflowRow(row, { forApproval: true }));
@@ -422,12 +434,7 @@ export async function approveBookkeepingTransactions({
     throw new BookkeepingApprovalError("pending_transaction_not_postable", 400, { transactions: pendingIds });
   }
 
-  const explicitFinalByTxn = {};
-  for (const item of items) {
-    const id = finalIdFromItem(item) || suggestedIdMap[txnIdFromItem(item)];
-    if (id) explicitFinalByTxn[txnIdFromItem(item)] = id;
-  }
-  const selectedAccounts = prevalidatedAccounts || await validateSelectedAccountsFn({ businessId, items, explicitFinalByTxn });
+  const selectedAccounts = readValue(2);
   const refundTreatments = new Map();
   items = items.map((item) => {
     const txnId = txnIdFromItem(item);
@@ -539,7 +546,7 @@ export async function approveBookkeepingTransactions({
     });
   }
 
-  const bookkeepingStartDate = await getBookkeepingStartDate(db, businessId);
+  const bookkeepingStartDate = readValue(3);
   const preCutoffIds = getTransactionsOutsideActiveBookkeepingScope(bankTxns || [], bookkeepingStartDate).map((row) => row.id);
   if (preCutoffIds.length) {
     throw new BookkeepingApprovalError("transaction_before_bookkeeping_start_date", 400, {

@@ -229,4 +229,16 @@ for (const admin of [false, true]) {
     await resolveRows([row("private-b")]);
     assert.deepEqual(h.feed.transactions.map(row => row.id), ["private-b"]);
   });
+  test(`${admin ? "Admin View" : "customer"}: mutation-superseded refresh retries quietly and retains the committed approval`, async t => {
+    const { h, row, resolveRows } = await setup(t, admin);
+    await resolveRows([row("one"),row("two")]);
+    await act(async()=>{void h.feed.onApprove("one","expense");});
+    await act(async()=>h.approvals[0].resolve({rows:[{transaction_id:"one",status:"approved"}]}));
+    await act(async()=>h.rows.at(-1).reject(Object.assign(new Error("superseded"),{code:"module_scope_invalidated"})));
+    assert.deepEqual(h.feed.transactions.map(row=>row.id),["two"]);
+    assert.equal(h.events.some(event=>event.detail?.title==="Transactions couldn't refresh"),false);
+    await resolveRows([row("two")],1);
+    assert.deepEqual(h.feed.transactions.map(row=>row.id),["two"]);
+  });
+
 }

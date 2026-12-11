@@ -25,7 +25,7 @@ export function invalidateModuleSnapshots(module, businessId) {
     owners.add(ownerKey(module, entry.scope)); snapshots.delete(key);
   }
   for (const [key, entry] of pending) if (entry.module === module && (!businessId || entry.scope.businessId === businessId)) {
-    owners.add(ownerKey(module, entry.scope)); entry.controller.abort(); pending.delete(key);
+    owners.add(ownerKey(module, entry.scope)); entry.controller.abort(staleError()); pending.delete(key);
   }
   for (const owner of owners) versions.set(owner, (versions.get(owner) || 0) + 1);
 }
@@ -66,6 +66,9 @@ export function dedupeModuleRead(module, scope, load, { signal, timeoutMs = 2000
   entry.promise = Promise.race([Promise.resolve().then(() => load(controller.signal)), timeout]).then(value => {
     if (epoch !== generation || version !== (versions.get(owner) || 0)) throw staleError();
     return value;
+  }).catch(error => {
+    if (controller.signal.aborted && controller.signal.reason?.code === 'module_scope_invalidated') throw controller.signal.reason;
+    throw error;
   }).finally(() => { clearTimeout(timer); if (pending.get(key) === entry) pending.delete(key); });
   pending.set(key, entry);
   return observeModuleRead(entry.promise, signal);

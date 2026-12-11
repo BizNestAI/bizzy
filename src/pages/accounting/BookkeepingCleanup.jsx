@@ -3275,7 +3275,7 @@ function BookkeepingCleanup() {
     loadQboAccountTypes();
   }, [loadQboAccountTypes]);
 
-  const reloadTransactions = useCallback(async ({ showBackgroundRefresh = true, refreshCounts = true } = {}) => {
+  const reloadTransactions = useCallback(async ({ showBackgroundRefresh = true, refreshCounts = true, supersededRetry = false } = {}) => {
     if (usingDemo || !businessId) return;
     const requestSeq = transactionReloadSeqRef.current + 1;
     transactionReloadSeqRef.current = requestSeq;
@@ -3510,6 +3510,16 @@ function BookkeepingCleanup() {
       return true;
     } catch (e) {
       if (!isLatestRequest()) return;
+      if (e?.code === "module_scope_invalidated") {
+        // A successful mutation superseded this read. Keep the visible page and
+        // retry once; this is not a network or authorization failure.
+        if (!supersededRetry) queueMicrotask(() => {
+          if (mountedRef.current && isLatestRequest()) void reloadTransactionsRef.current?.({
+            showBackgroundRefresh: true, refreshCounts, supersededRetry: true,
+          });
+        });
+        return;
+      }
       if (unsafeModuleError(e)) {
         window.sessionStorage?.removeItem(cacheKey);
         lastSuccessfulTransactionPagesRef.current.delete(cacheKey);
