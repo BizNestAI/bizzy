@@ -1,4 +1,5 @@
-import { getPlaidAccountRecoveryStatus } from "../../../services/plaid/plaidAccountRecoveryStatus.js";
+import { businessHasPaidEntitlement } from "../../../services/billing/entitledBusinesses.js";
+import { getPlaidAccountRecoveryStatus, recoveryWorkerEligibility } from "../../../services/plaid/plaidAccountRecoveryStatus.js";
 import { plaidEnvName } from "../../../services/plaid/plaidClient.js";
 import { Router } from "express";
 import { supabase } from "../../../services/supabaseAdmin.js";
@@ -52,7 +53,8 @@ router.get("/accounts", requireAuth, async (req, res) => {
       .limit(1)
       .maybeSingle();
 
-    const recovery = await getPlaidAccountRecoveryStatus({ db: supabase, businessId, plaidEnv: plaidEnvName });
+    const eligibility = recoveryWorkerEligibility(await businessHasPaidEntitlement(businessId, { db: supabase }));
+    const recovery = await getPlaidAccountRecoveryStatus({ db: supabase, businessId, plaidEnv: plaidEnvName, eligibility });
     const transactionStats = Object.fromEntries(recovery.accounts.map(a => [a.id, {
       first_imported_transaction_date: a.recovery_status.transaction_import.first_active_transaction_date,
       latest_imported_transaction_date: a.recovery_status.transaction_import.latest_active_transaction_date,

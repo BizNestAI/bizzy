@@ -137,6 +137,7 @@ router.post("/approve", requireAuth, async (req, res) => {
       actorType: req.tenantContext?.mode === "admin_view" ? "admin" : "user",
       source: req.tenantContext?.mode === "admin_view" ? "admin_customer_app" : "books_review",
       requireNeedsReview: true,
+      deferFollowUps: true,
       db: supabase,
     });
     return res.json({ ok: true, updated: result.updated, rows: result.rows, warnings: result.warnings, vendor_rule_results: result.vendor_rule_results || [] });

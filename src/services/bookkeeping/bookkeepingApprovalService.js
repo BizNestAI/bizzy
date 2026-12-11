@@ -245,21 +245,27 @@ export async function approveBookkeepingTransactions({
   db = defaultSupabase,
   validateSelectedAccountsFn = validateSelectedAccounts,
   evaluateIncomingDepositPostingGuard = defaultIncomingDepositPostingGuard,
+  deferFollowUps = false,
 } = {}) {
   if (!businessId) throw new BookkeepingApprovalError("missing_business_id", 400);
   if (!Array.isArray(items) || !items.length) throw new BookkeepingApprovalError("missing_items", 400);
   if (!actorId) throw new BookkeepingApprovalError("missing_approval_actor", 401);
 
-  const nowIso = new Date().toISOString();
-  const { autoPostEnabled, postAfter } = await resolveBookkeepingPostAfter({ db, businessId, graceHours: 24, nowMs: Date.parse(nowIso) });
+  const approvalStartedAt = Date.now();
+  const nowIso = new Date(approvalStartedAt).toISOString();
   const txnIds = items.map(txnIdFromItem).filter(Boolean);
   if (!txnIds.length) throw new BookkeepingApprovalError("missing_items", 400);
 
-  const { data: existingMetaRows, error: catFetchErr } = await db
+  const [postPolicy, categoryResult] = await Promise.all([
+    resolveBookkeepingPostAfter({ db, businessId, graceHours: 24, nowMs: approvalStartedAt }),
+    db
     .from("transaction_categorizations")
     .select("transaction_id,status,review_reopened_at,qbo_txn_id,posted_at,reconciled_at,posting_hold_batch_id,meta,suggested_qbo_account_id,suggested_qbo_account_name,suggested_canonical_account_key")
     .eq("business_id", businessId)
-    .in("transaction_id", txnIds);
+    .in("transaction_id", txnIds),
+  ]);
+  const { autoPostEnabled, postAfter } = postPolicy;
+  const { data: existingMetaRows, error: catFetchErr } = categoryResult;
   if (catFetchErr) throw new BookkeepingApprovalError("categorization_fetch_failed", 500, { message: catFetchErr.message });
 
   let prevalidatedAccounts;
@@ -985,13 +991,19 @@ export async function approveBookkeepingTransactions({
       updated_at: nowIso,
       post_after: item.post_after === undefined ? postAfter : item.post_after,
       post_error: item.post_error || null,
-      meta: { ...(mergedMeta || {}), approval_idempotency_key: idempotencyKey },
+      meta: { ...(mergedMeta || {}), approval_idempotency_key: idempotencyKey,
+        ...(deferFollowUps ? { approval_follow_up: {
+          version: 1, approval_key: idempotencyKey, actor_id: actorId, actor_type: actorType,
+          only_this_transaction: item.only_this_transaction === true || item.learn_reusable_rule === false,
+        } } : {}),
+      },
       approval_idempotency_key: idempotencyKey,
     };
   });
 
   const atomicPayload = payload.map(({ approval_idempotency_key, ...row }) => ({ ...row, approval_idempotency_key }));
   let data;
+  const commitStartedAt = Date.now();
   try {
     const finalRows = atomicPayload.filter((row) => row.final_qbo_account_id && row.final_qbo_account_name);
     const workflowRows = atomicPayload.filter((row) => !row.final_qbo_account_id || !row.final_qbo_account_name);
@@ -1030,8 +1042,23 @@ export async function approveBookkeepingTransactions({
     throw new BookkeepingApprovalError("approve_failed", 500, { message: error.message });
   }
 
+  const commitFinishedAt = Date.now();
   for (const pair of confirmedCcPairs.values()) {
     await linkCategorizationToCreditCardPair({ db, businessId, pair });
+  }
+
+  // The trigger queues these follow-ups in the same transaction as approval.
+  // Do not return a successful approval if the durable enqueue failed.
+  if (deferFollowUps) {
+    console.info("[bookkeeping][approve] timing", JSON.stringify({
+      rows: data?.length || 0, precommit_ms: commitStartedAt - approvalStartedAt,
+      commit_ms: commitFinishedAt - commitStartedAt, total_ms: Date.now() - approvalStartedAt,
+      follow_ups: "durable_queue",
+    }));
+    return { ok: true, updated: data?.length || 0, rows: data || [], warnings,
+      auto_post_enabled: autoPostEnabled === true,
+      vendor_rule_results: (data || []).map(row => ({ transaction_id: row.transaction_id, ok: true, queued: true })),
+    };
   }
 
   const vendorRuleResults = [];

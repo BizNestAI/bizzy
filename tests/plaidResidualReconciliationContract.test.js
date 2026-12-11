@@ -65,3 +65,21 @@ test("reconciliation errors discard raw database details and return only safe ch
     return true;
   });
 });
+
+test("pending-bank guards stay distinct from posting failures while real blockers remain visible", () => {
+  const f = facts();
+  Object.assign(f, { auto_post_enabled: true, mapped_to_qbo: true, qbo_token_status: 'active', qbo_token_active: true });
+  Object.assign(f.metrics, { posting_hold_count: 0, receipt_reconciliation_count: 0, pending_bank_posting_count: 3 });
+  const eligibility = { paid_entitlement: true, posting_worker_enabled: true };
+  let posting = projectPlaidAccountRecoveryStatus(f, { eligibility }).quickbooks_posting;
+  assert.equal(posting.state, 'active');assert.equal(posting.pending_bank_count, 3);
+  f.metrics.posting_failed_count = 1;
+  posting = projectPlaidAccountRecoveryStatus(f, { eligibility }).quickbooks_posting;
+  assert.equal(posting.reason_code, 'qbo_posting_failed');
+  f.metrics.posting_failed_count = 0;
+  posting = projectPlaidAccountRecoveryStatus(f, { eligibility: {...eligibility,posting_worker_enabled:false} }).quickbooks_posting;
+  assert.equal(posting.reason_code, 'posting_worker_not_confirmed');
+  f.qbo_token_status='reauth_required';
+  posting = projectPlaidAccountRecoveryStatus(f, { eligibility }).quickbooks_posting;
+  assert.equal(posting.reason_code,'qbo_authentication_failure');
+});

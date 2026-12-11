@@ -129,6 +129,7 @@ export function projectPlaidAccountRecoveryStatus(facts, { observedAt = new Date
     posting = dimension(m.receipt_reconciliation_count > 0 ? "reconciling" : "held", "recovery_posting_hold",
       "reconcile_recovery_cohort", "QuickBooks posting held for reconciliation", postTimes, m.posting_hold_count);
   }
+  posting.pending_bank_count = m.pending_bank_posting_count || 0;
   posting.held_count = m.posting_hold_count;
   posting.receipt_reconciliation_count = m.receipt_reconciliation_count;
   posting.blockers = { qbo_authentication_failure: authFailureCurrent || facts.qbo_token_status === "reauth_required", auto_post_disabled: !facts.auto_post_enabled, recovery_holds: m.posting_hold_count,

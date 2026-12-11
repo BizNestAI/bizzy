@@ -1,0 +1,25 @@
+{
+  "deployment_id": "9d2f3d05-3e2d-41ea-a9e0-c4330a80fe41",
+  "healthy": true,
+  "baseline_server_ms": [
+    4903.031,
+    3456.455,
+    4812.281
+  ],
+  "changes": [
+    "Atomic durable follow-up enqueue with approval",
+    "Merchant learning and summary refresh off the request path",
+    "Parallel independent initial reads",
+    "Claim recovery after worker crashes",
+    "Timing instrumentation for real approval latency"
+  ],
+  "tests": {
+    "regression_passed": 48,
+    "postgres_passed": 1
+  },
+  "migration": "supabase/migrations/20261211100000_atomic_approval_follow_ups.sql",
+  "migration_sha256": "857b2de902663438de15ce0a5e04912794e9f1f7bf6fb7c6b05921a07cc7354c",
+  "installed_function_bodies_match": true,
+  "actual_post_deploy_approval_latency_ms": null,
+  "limitation": "No test customer approvals performed; live two-second target needs real approval measurements."
+}

@@ -97,3 +97,37 @@ test('automatic final-categorization persistence never resolves generic protecti
 test('a new independent protection cannot be cleared by resolving the stored generic reason',async()=>{
  const {options}=fixture();options.extraMetaByTransactionId={expense:{protected_review_required:true,protected_review_reason:'independent_explicit_hold'}};const r=await approveBookkeepingTransactions(options);assert.equal(r.rows[0].meta.protected_review_reason,'independent_explicit_hold');assert.equal(r.rows[0].meta.manual_protection_resolution,undefined);
 });
+
+test('deferred approval returns committed rows without waiting for follow-up RPCs', async () => {
+  const {db,options}=fixture();
+  const rpc=db.rpc.bind(db);
+  db.rpc=async(name,args)=>{assert.notEqual(name,'refresh_operator_request_summary');return rpc(name,args);};
+  const result=await approveBookkeepingTransactions({...options,deferFollowUps:true});
+  assert.equal(result.updated,1);
+  assert.equal(result.rows[0].meta.approval_follow_up.approval_key,result.rows[0].meta.approval_idempotency_key);
+  assert.equal(result.rows[0].meta.approval_follow_up.only_this_transaction,true);
+  assert.equal(result.rows[0].meta.approval_follow_up.actor_id,'owner');
+  assert.deepEqual(result.vendor_rule_results,[{transaction_id:'expense',ok:true,queued:true}]);
+  assert.equal(db.calls.includes('refresh_operator_request_summary'),false);
+  assert.equal(db.state.vendor_rules.length,0);
+});
+
+test('follow-up enqueue failure cannot acknowledge a successful deferred approval', async () => {
+  const {db,options}=fixture();
+  const rpc=db.rpc.bind(db);
+  db.rpc=async(name,args)=>name==='approve_bookkeeping_with_admission'?{data:null,error:{code:'23514',message:'synthetic_follow_up_enqueue_failure'}}:rpc(name,args);
+  await assert.rejects(approveBookkeepingTransactions({...options,deferFollowUps:true}),/approve_failed/);
+  assert.equal(db.state.transaction_categorizations[0].status,'needs_review');
+});
+
+test('slow summary work does not extend the deferred approval response', async () => {
+  const {performance}=await import('node:perf_hooks');
+  async function timed(deferFollowUps) {
+    const {db,options}=fixture();const rpc=db.rpc.bind(db);
+    db.rpc=async(name,args)=>{if(name==='refresh_operator_request_summary')await new Promise(resolve=>setTimeout(resolve,250));return rpc(name,args);};
+    const started=performance.now();await approveBookkeepingTransactions({...options,deferFollowUps});return performance.now()-started;
+  }
+  const inline=await timed(false),deferred=await timed(true);
+  assert.ok(inline>=240);assert.ok(deferred<inline-150,JSON.stringify({inline,deferred}));
+  console.info('Synthetic follow-up latency comparison',JSON.stringify({inline_ms:Math.round(inline),deferred_ms:Math.round(deferred)}));
+});
