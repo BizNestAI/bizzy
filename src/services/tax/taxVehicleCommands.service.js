@@ -80,6 +80,6 @@ export function vehicleCommandError(error) {
     vehicle_projection_stale: "The workspace projection changed. Refresh and preview again.",
   };
   if (error.code === "42501") return forbiddenBusinessError(messages[code] || "This vehicle scope or decision is not available for this user.", { vehicleCommandCode: code });
-  if (error.code === "40001" || error.code === "23505") return conflictError(code, messages[code] || "The preview is stale or this request key was already used. Refresh and preview again.");
+  if (["40001", "PT409"].includes(error.code) || error.code === "23505") return conflictError(code, messages[code] || "The preview is stale or this request key was already used. Refresh and preview again.");
   return validationError(code, messages[code] || "Check the selected vehicle, dates, business-use percentage, and confirmation fields.");
 }

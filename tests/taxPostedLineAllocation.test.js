@@ -31,7 +31,7 @@ function fixture() {
       insert(row) { inserted = row; return this; }, async maybeSingle() { const r = await this; return { ...r, data: r.data[0] || null }; },
       then(resolve,reject) { if (inserted) { (store[table] ||= []).push(inserted); inserted = null; } return Promise.resolve({ data: (store[table] || []).filter(r => filters.every(fn => fn(r))), error: null }).then(resolve,reject); } };
     return query;
-  }, async rpc(name,params) { rpcCalls.push({name,params}); return {data:{applied_count:params.p_items.length,classifications:params.p_items},error:null}; } };
+  }, async rpc(name,params) { if (name === "read_tax_posting_evidence") return { data: { catRows: store.transaction_categorizations.filter(row => row.business_id === params.p_business_id && params.p_ids.includes(row.transaction_id)), qboRows: store.qbo_posted_transactions.filter(row => row.business_id === params.p_business_id && params.p_ids.includes(row.transaction_id)) }, error: null }; rpcCalls.push({name,params}); return {data:{applied_count:params.p_items.length,classifications:params.p_items},error:null}; } };
   return { db, store, rpcCalls };
 }
 async function classifySources(db, rules = buildTaxGlAliasDeductionRules()) {

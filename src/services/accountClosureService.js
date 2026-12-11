@@ -4,8 +4,9 @@ export async function processAccountClosure(userId, { db, providers, now = () =>
   const check = (result) => { if (result.error) throw result.error; return result.data; };
   const at = now().toISOString();
   const lease = new Date(now().getTime() + 10 * 60_000).toISOString();
-  const claimed = check(await db.from('account_closures').update({ lease_until: lease, last_attempt_at: at })
-    .eq('user_id', userId).eq('state', 'closing').or(`lease_until.is.null,lease_until.lt.${at}`).select('user_id'));
+  const claimed = check(await db.rpc('claim_account_closure_lease', {
+    p_user_id: userId, p_now: at, p_lease_until: lease,
+  }));
   if (!claimed?.length) return false;
   try {
     // Soft deletion removes login credentials/identities, retaining FK-linked data.

@@ -52,6 +52,7 @@ test('account closure preserves history, revokes login/JWT, retries providers an
       grant all on all tables in schema public to service_role;
       grant select on public.business_profiles to authenticated;`);
     sql(readFileSync('supabase/migrations/20261208010000_account_closure.sql','utf8'));
+    sql(readFileSync('supabase/migrations/20261210202000_account_closure_atomic_claim.sql','utf8'));
     docker(['run','--pull=never','-d','--name',rest,'--network',network,'-p','127.0.0.1::3000',
       '-e',`PGRST_DB_URI=postgres://authenticator:local-only@${pg}:5432/postgres`,'-e','PGRST_DB_SCHEMAS=public','-e','PGRST_DB_ANON_ROLE=anon','-e',`PGRST_JWT_SECRET=${secret}`,
       'public.ecr.aws/supabase/postgrest:v16.4']);

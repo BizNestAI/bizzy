@@ -71,7 +71,7 @@ export async function confirmAdminTaxTreatment({ supabase, businessId, taxYear, 
     p_expected_population_transaction_ids: [transactionId], p_items: [item], p_rule: {},
   });
   if (error) {
-    if (error.code === "40001") throw conflictError("tax_treatment_preview_stale", "This treatment changed. Reload its preview before confirming.");
+    if (["40001", "PT409"].includes(error.code)) throw conflictError("tax_treatment_preview_stale", "This treatment changed. Reload its preview before confirming.");
     throw mapOverrideRpcError(error, { transactionId, taxYear });
   }
   emitTaxDataChanged({ businessId, taxYear, changeType: TAX_CHANGE_TYPES.CLASSIFICATION_OVERRIDDEN, entityId: transactionId, userId: actor.userId });

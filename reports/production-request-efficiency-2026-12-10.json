@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-10",
+  "deployment_id": "dcae9dd4-a1d3-4b3a-8f8c-f4328656d867",
+  "production_health": "healthy",
+  "baseline_window_utc": [
+    "2026-12-10T20:14:00Z",
+    "2026-12-10T20:16:00Z"
+  ],
+  "after_window_utc": [
+    "2026-12-10T20:34:00Z",
+    "2026-12-10T20:36:00Z"
+  ],
+  "api_requests_before": 554,
+  "api_requests_after": 244,
+  "reduction_percent": 56.0,
+  "endpoint_counts": {
+    "/rest/v1/transaction_categorizations": {
+      "before": 178,
+      "after": 22
+    },
+    "/rest/v1/qbo_posted_transactions": {
+      "before": 150,
+      "after": 2
+    },
+    "/rest/v1/rpc/read_tax_posting_evidence": {
+      "before": 0,
+      "after": 18
+    },
+    "/rest/v1/bank_transactions": {
+      "before": 55,
+      "after": 52
+    },
+    "/rest/v1/qbo_expense_transactions": {
+      "before": 40,
+      "after": 38
+    },
+    "/rest/v1/business_profiles": {
+      "before": 22,
+      "after": 18
+    }
+  },
+  "postgres_errors_after": [],
+  "definition_verification": {
+    "functions_compared": 28,
+    "changes_beyond_error_codes": 0
+  },
+  "live_rpc_comparison": {
+    "transaction_count": 250,
+    "categorization_count": 250,
+    "receipt_count": 250,
+    "identical_to_original_rest_reads": true
+  },
+  "tests": {
+    "targeted_regressions_passed": 105,
+    "postgres_conflict_migration": "passed",
+    "account_closure_postgresql_postgrest_auth_integration": "passed",
+    "postgres_evidence_batch_permissions_scope_and_bounds": "passed",
+    "preexisting_source_assertion_failures_unchanged_on_clean_baseline": 2
+  },
+  "limitations": [
+    "Short matched observational windows; not a full-day measurement.",
+    "Background schedules and product eligibility rules were not changed.",
+    "An existing tax bookkeeping outbox missing-RPC configuration warning remains on its existing 15-minute cooldown."
+  ]
+}

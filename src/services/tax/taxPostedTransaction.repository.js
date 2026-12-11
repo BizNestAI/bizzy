@@ -1,6 +1,6 @@
 import { isVehicleFuelAccount } from "./taxVehicleAuthority.js";
 import { boundedIdChunks, boundedTaxQuery } from "./boundedPostgrestIds.js";
-import { taxSourceRead } from "./taxSourceReadScope.js";
+import { taxSourceRead, taxSourceRows, withTaxSourceReadScope } from "./taxSourceReadScope.js";
 // /src/services/tax/taxPostedTransaction.repository.js
 import { normalizeTaxYear } from "./taxDomain.js";
 import { dataUnavailableError, notFoundError, validationError } from "./taxErrors.js";
@@ -48,6 +48,7 @@ const QBO_ACCOUNT_CACHE_SELECT = [
   "business_id", "qbo_env", "realm_id", "qbo_account_id", "name", "account_type", "account_subtype", "active",
 ].join(",");
 
+const CAT_SCAN_SELECT = "transaction_id,business_id,status,qbo_txn_id,qbo_txn_type,post_error,posted_at,decided_at,txn_name,final_qbo_account_id,final_qbo_account_name,suggested_qbo_account_id,suggested_qbo_account_name,taxonomy_type:meta->>taxonomy_type";
 const BANK_INDEX_SELECT = "id,business_id,date,amount,signed_amount,direction,merchant_entity_id,pending,is_archived,archived_at,duplicate_fingerprint,created_at";
 const CLASSIFICATION_META_KEYS = ["tax_classification_stale", "classification_engine_version", "transaction_source_fingerprint", "neutralized_at", "superseded_at", "fallback", "tax_treatment_type", "is_holding", "tax_review_holding", "source_qbo_account_name", "source_qbo_account_id", "source_qbo_account_type", "source_qbo_account_subtype", "bookkeeping_category", "normalized_qbo_account_name", "normalized_qbo_account_type", "normalized_qbo_account_subtype", "taxonomy_type", "source_qbo_txn_type"];
 const CLASSIFICATION_INDEX_SELECT = ["transaction_id", "business_id", "tax_year", "classification_status", "tax_category", "deductibility_status", "deductible_percent", "book_amount", "deductible_amount", "nondeductible_amount", "capitalizable_amount", "source", "rule_id", "rule_code", "transaction_date", "source_qbo_account_id", "source_qbo_account_name", "source_qbo_txn_type", "created_at", "updated_at", "tax_treatment_kind:tax_treatment->>type",
@@ -95,16 +96,9 @@ export async function getPostedTransactionsForTaxByIds({ supabase, businessId, t
     bankRows.push(...(data || []));
   }
   const catRows = [], qboRows = [];
-  for (const chunk of chunks(ids, CHUNK_SIZE)) {
-    const [cat, receipt] = await Promise.all([
-      boundedTaxQuery(supabase.from("transaction_categorizations").select("transaction_id,business_id,status,qbo_txn_id,post_error,posted_at,decided_at").eq("business_id", businessId).in("transaction_id", chunk)),
-      boundedTaxQuery(supabase.from("qbo_posted_transactions").select("transaction_id,business_id,status,qbo_txn_id,posted_at").eq("business_id", businessId).in("transaction_id", chunk)),
-    ]);
-    if (cat.error) throw cat.error;
-    if (receipt.error) throw receipt.error;
-    assertRowsBelongToBusiness(cat.data || [], businessId, "transaction_categorizations");
-    assertRowsBelongToBusiness(receipt.data || [], businessId, "qbo_posted_transactions");
-    catRows.push(...(cat.data || [])); qboRows.push(...(receipt.data || []));
+  for (const chunk of evidenceChunks(ids)) {
+    const batch = await readTaxPostingEvidence({ supabase, businessId, ids: chunk });
+    catRows.push(...batch.catRows); qboRows.push(...batch.qboRows);
   }
   const cats = latestByTransaction(catRows), receipts = latestByTransaction(qboRows);
   return new Map(bankRows.map((bank) => {
@@ -151,7 +145,10 @@ export async function getPostedTransactionForTax({ supabase, businessId, transac
   return row;
 }
 
-export async function listPostedTransactionsForTax({
+export function listPostedTransactionsForTax(options = {}) {
+  return withTaxSourceReadScope(() => readPostedTransactionsForTax(options));
+}
+async function readPostedTransactionsForTax({
   supabase,
   businessId,
   taxYear,
@@ -317,7 +314,7 @@ async function listAllEligiblePostedRows({ supabase, businessId, taxYear }) {
 }
 
 export function getTaxClassificationSourceSnapshot(options = {}) {
-  return taxSourceRead(options.supabase, `snapshot:${options.businessId}:${options.taxYear}`, () => readTaxClassificationSourceSnapshot(options));
+  return withTaxSourceReadScope(() => taxSourceRead(options.supabase, `snapshot:${options.businessId}:${options.taxYear}`, () => readTaxClassificationSourceSnapshot(options)));
 }
 async function readTaxClassificationSourceSnapshot({ supabase, businessId, taxYear } = {}) {
   const year = requireTaxYear(taxYear);
@@ -452,17 +449,10 @@ async function fetchBankRowsUncached({ supabase, businessId, range, accountId, d
 
 async function scanTaxListPopulation({ supabase, businessId, bankRows, indexOnly = false }) {
   const cats = [], receipts = [];
-  const projection = "transaction_id,business_id,status,qbo_txn_id,qbo_txn_type,post_error,posted_at,decided_at,txn_name,final_qbo_account_id,final_qbo_account_name,suggested_qbo_account_id,suggested_qbo_account_name,taxonomy_type:meta->>taxonomy_type";
-  for (const ids of chunks(bankRows.map((row) => row.id), CHUNK_SIZE)) {
-    const [cat, qbo] = await Promise.all([
-      boundedTaxQuery(supabase.from("transaction_categorizations").select(projection).eq("business_id", businessId).in("transaction_id", ids)),
-      boundedTaxQuery(supabase.from("qbo_posted_transactions").select(QBO_SCAN_SELECT).eq("business_id", businessId).in("transaction_id", ids)),
-    ]);
-    if (cat.error) throw cat.error;
-    if (qbo.error) throw qbo.error;
-    assertRowsBelongToBusiness(cat.data || [], businessId, "transaction_categorizations");
-    assertRowsBelongToBusiness(qbo.data || [], businessId, "qbo_posted_transactions");
-    cats.push(...(cat.data || []).map((row) => ({ ...row, meta: row.meta || { taxonomy_type: row.taxonomy_type } }))); receipts.push(...(qbo.data || []).map(receiptAccountRefs));
+  for (const ids of evidenceChunks(bankRows.map((row) => row.id))) {
+    const batch = await readTaxPostingEvidence({ supabase, businessId, ids });
+    cats.push(...batch.catRows.map(row => ({ ...row, meta: row.meta || { taxonomy_type: row.taxonomy_type } })));
+    receipts.push(...batch.qboRows.map(receiptAccountRefs));
   }
   await attachCurrentExpenseSnapshots({ supabase, businessId, receipts });
   const catMap = latestByTransaction(cats), qboMap = latestByTransaction(receipts);
@@ -538,7 +528,7 @@ async function readRelatedChunkWithRetry({ supabase, businessId, chunk, chunkInd
 async function fetchRelatedChunk({ supabase, businessId, chunk }) {
   const [catRes, qboRes] = await Promise.all([
     boundedTaxQuery(supabase.from("transaction_categorizations").select(CAT_SELECT).eq("business_id", businessId).in("transaction_id", chunk)),
-    boundedTaxQuery(supabase.from("qbo_posted_transactions").select(QBO_SCAN_SELECT).eq("business_id", businessId).in("transaction_id", chunk)),
+    readTaxRowsByIds({ supabase, businessId, table: "qbo_posted_transactions", projection: QBO_SCAN_SELECT, column: "transaction_id", ids: chunk }).then(data => ({ data })),
   ]);
   if (catRes.error) throw catRes.error;
   if (qboRes.error) throw qboRes.error;
@@ -557,8 +547,8 @@ async function fetchQboAccountMap({ supabase, businessId, catRows = [], qboRows 
   if (!accountIds.length) return new Map();
   const rows = [];
   for (const chunk of chunks(accountIds, CHUNK_SIZE)) {
-    const { data, error } = await taxSourceRead(supabase, `accounts:${businessId}:${JSON.stringify([...chunk].sort())}`, () => boundedTaxQuery(supabase
-      .from("qbo_accounts_cache").select(QBO_ACCOUNT_CACHE_SELECT).eq("business_id", businessId).in("qbo_account_id", chunk)));
+    const { data, error } = await readTaxRowsByIds({ supabase, businessId, table: "qbo_accounts_cache", projection: QBO_ACCOUNT_CACHE_SELECT, column: "qbo_account_id", ids: chunk })
+      .then(data => ({ data }), error => ({ error }));
     if (error) {
       // A missing optional cache is compatible with older isolated test
       // fixtures. A missing *column* is not: treating it as an empty cache
@@ -684,9 +674,10 @@ async function attachCurrentExpenseSnapshots({ supabase, businessId, receipts })
   const purchases = receipts.filter(row => row.qbo_txn_type === 'Purchase' && row.qbo_txn_id && row.realm_id && row.qbo_env);
   const snapshots = [];
   for (const ids of chunks([...new Set(purchases.map(row => String(row.qbo_txn_id)))], CHUNK_SIZE)) {
-    const { data, error } = await taxSourceRead(supabase, `qbo-expense-snapshots:${businessId}:${JSON.stringify(ids.sort())}`, () => boundedTaxQuery(
-      supabase.from('qbo_expense_transactions').select('business_id,realm_id,qbo_env,qbo_entity_type,qbo_entity_id,status,source_updated_at,source_snapshot_at,source_snapshot')
-        .eq('business_id', businessId).eq('qbo_entity_type', 'Purchase').in('qbo_entity_id', ids)));
+    const { data, error } = await readTaxRowsByIds({ supabase, businessId, table: 'qbo_expense_transactions',
+      projection: 'business_id,realm_id,qbo_env,qbo_entity_type,qbo_entity_id,status,source_updated_at,source_snapshot_at,source_snapshot',
+      column: 'qbo_entity_id', ids, filters: [['qbo_entity_type', 'Purchase']] })
+      .then(data => ({ data }), error => ({ error }));
     if (error) { if (error.code === '42P01') continue; throw error; }
     assertRowsBelongToBusiness(data || [], businessId, 'qbo_expense_transactions');
     snapshots.push(...(data || []));
@@ -764,4 +755,70 @@ function compareTaxRows(a, b) {
     String(b.transactionDate || "").localeCompare(String(a.transactionDate || "")) ||
     String(b.rawRefs?.bankTransactionId || "").localeCompare(String(a.rawRefs?.bankTransactionId || ""))
   );
+}
+
+// A scoped identity cache shares the same evidence across overlapping pages and
+// hydration batches, without reusing a narrow projection as a complete record.
+function readTaxRowsByIds({ supabase, businessId, table, projection, column, ids, filters = [] }) {
+  const namespace = JSON.stringify([businessId, table, projection, column, filters]);
+  return taxSourceRows(supabase, namespace, ids, row => row[column], async missing => {
+    let query = supabase.from(table).select(projection).eq("business_id", businessId).in(column, missing);
+    for (const [key, value] of filters) query = query.eq(key, value);
+    const { data, error } = await boundedTaxQuery(query);
+    if (error) throw error;
+    assertRowsBelongToBusiness(data || [], businessId, table);
+    return data || [];
+  });
+}
+
+async function readTaxPostingEvidence({ supabase, businessId, ids }) {
+  let pending;
+  const read = () => pending ||= (async () => {
+    if (typeof supabase.rpc === "function") {
+      const { data, error } = await boundedTaxQuery(supabase.rpc("read_tax_posting_evidence", { p_business_id: businessId, p_ids: ids }));
+      if (!error && Array.isArray(data?.catRows) && Array.isArray(data?.qboRows)) {
+        assertRowsBelongToBusiness(data.catRows, businessId, "transaction_categorizations");
+        assertRowsBelongToBusiness(data.qboRows, businessId, "qbo_posted_transactions");
+        return data;
+      }
+      // Support rolling deployment before the additive read RPC is installed.
+      if (error && !["PGRST202", "42883"].includes(error.code)) throw error;
+      if (!error) throw dataUnavailableError("Invalid tax posting evidence response.");
+    }
+    const fallback = async (table, projection, chunk) => {
+      if (typeof supabase.rpc !== "function") return readTaxRowsByIds({ supabase, businessId, table, projection, column: "transaction_id", ids: chunk });
+      const { data, error } = await boundedTaxQuery(supabase.from(table).select(projection).eq("business_id", businessId).in("transaction_id", chunk));
+      if (error) throw error;
+      assertRowsBelongToBusiness(data || [], businessId, table);
+      return data || [];
+    };
+    const catRows = [], qboRows = [];
+    for (const chunk of chunks(ids, CHUNK_SIZE)) {
+      const [cat, receipt] = await Promise.all([
+        fallback("transaction_categorizations", CAT_SCAN_SELECT, chunk),
+        fallback("qbo_posted_transactions", QBO_SCAN_SELECT, chunk),
+      ]);
+      catRows.push(...cat); qboRows.push(...receipt);
+    }
+    return { catRows, qboRows };
+  })();
+  if (typeof supabase.rpc !== "function") return read();
+  const rows = (table, projection, field) => taxSourceRows(supabase,
+    JSON.stringify([businessId, table, projection, "transaction_id", []]), ids, row => row.transaction_id,
+    async missing => {
+      const wanted = new Set(missing);
+      return (await read())[field].filter(row => wanted.has(String(row.transaction_id)));
+    });
+  const [catRows, qboRows] = await Promise.all([
+    rows("transaction_categorizations", CAT_SCAN_SELECT, "catRows"),
+    rows("qbo_posted_transactions", QBO_SCAN_SELECT, "qboRows"),
+  ]);
+  return { catRows, qboRows };
+}
+
+// RPC IDs travel in a bounded JSON body, avoiding REST URL limits.
+function evidenceChunks(ids) {
+  const batches = [];
+  for (let offset = 0; offset < ids.length; offset += 500) batches.push(ids.slice(offset, offset + 500));
+  return batches;
 }

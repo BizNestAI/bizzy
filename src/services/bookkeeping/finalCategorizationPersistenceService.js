@@ -105,7 +105,7 @@ export async function persistAuthoritativeFinalCategorizations({
       p_approvals: atomicRows,
       p_require_needs_review: requireNeedsReview === true,
     }));
-    if(!error || !["40001","40P01","55P03","57014"].includes(error.code))break;
+    if(!error || !["40001","PT409","40P01","55P03","57014"].includes(error.code))break;
   }
   if (error) throw error;
   const persisted = [...released, ...(Array.isArray(data) ? data : data?.rows || [])];

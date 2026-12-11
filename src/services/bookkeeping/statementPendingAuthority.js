@@ -20,7 +20,7 @@ export async function statementPendingRetry(operation, { sleep = ms => new Promi
     result = await operation();
     // A returned SQL error is known aborted. A transport exception may have
     // committed, so callers preserve the persistent key and surface it.
-    if (!result?.error || !["40001", "40P01", "55P03", "57014"].includes(result.error.code)) return result;
+    if (!result?.error || !["40001","PT409", "40P01", "55P03", "57014"].includes(result.error.code)) return result;
     if (attempt < 2) await sleep(25 * (attempt + 1));
   }
   return result;

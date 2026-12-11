@@ -505,6 +505,7 @@ test("actual SDK requests obey ID-filter and complete-URL budgets for UUIDs and 
   let activeIds = [];
   const client = createClient("http://127.0.0.1:54321", "fixture", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: async (input) => {
     const url = new URL(String(input));
+    if (url.pathname.includes("/rpc/")) return new Response(JSON.stringify({ code: "PGRST202", message: "RPC not installed in compatibility fixture" }), { status: 404, headers: { "content-type": "application/json" } });
     maximum = Math.max(maximum, url.href.length);
     assert.ok(url.href.length <= TAX_URL_BYTES);
     for (const [key, value] of url.searchParams) if (value.startsWith("in.(")) {
@@ -555,4 +556,60 @@ test("narrow classification aliases preserve freshness, holding and unresolved m
   assert.equal(row.metadata.transaction_source_fingerprint, "original fingerprint");
   assert.equal(row.metadata.tax_review_holding, true);
   assert.equal(row.tax_treatment.type, "unclassified");
+});
+
+test("shared tax read scope reduces receipt and account reloads without changing paged tax results", async () => {
+  const { withTaxSourceReadScope } = await import("../src/services/tax/taxSourceReadScope.js");
+  const tables = { business_profiles: [{ id: BUSINESS_ID }],
+    bank_transactions: [bankTxn({ id: "shared-a" }), bankTxn({ id: "shared-b" })],
+    transaction_categorizations: [cat({ transaction_id: "shared-a" }), cat({ transaction_id: "shared-b" })],
+    qbo_posted_transactions: [qbo({ transaction_id: "shared-a" }), qbo({ transaction_id: "shared-b" })] };
+  const uncachedCalls = [], cachedCalls = [];
+  const plain = makeSupabase(tables, uncachedCalls), shared = makeSupabase(tables, cachedCalls);
+  const load = db => listPostedTransactionsForTax({ supabase: db, businessId: BUSINESS_ID, taxYear: 2026, limit: 1 });
+  const expected = [await load(plain), await load(plain)];
+  const actual = await withTaxSourceReadScope(async () => [await load(shared), await load(shared)]);
+  assert.deepEqual(actual, expected);
+  const reads = calls => calls.filter(call => call.table === "qbo_posted_transactions").length;
+  assert.ok(reads(cachedCalls) < reads(uncachedCalls), `${reads(cachedCalls)} cached vs ${reads(uncachedCalls)} uncached receipt batches`);
+});
+
+test("recovery eligibility and forecast-source tax snapshots share the same categorization and receipt batches", async () => {
+  const { withTaxSourceReadScope } = await import("../src/services/tax/taxSourceReadScope.js");
+  const { getPostedTransactionsForTaxByIds, getTaxClassificationSourceSnapshot } = await import("../src/services/tax/taxPostedTransaction.repository.js");
+  const tables = { business_profiles: [{ id: BUSINESS_ID }], bank_transactions: [bankTxn({ id: "recovery-a" })],
+    transaction_categorizations: [cat({ transaction_id: "recovery-a" })], qbo_posted_transactions: [qbo({ transaction_id: "recovery-a" })] };
+  const baselineCalls = [], sharedCalls = [];
+  const baseline = makeSupabase(tables, baselineCalls), shared = makeSupabase(tables, sharedCalls);
+  const read = async db => ({
+    eligibility: await getPostedTransactionsForTaxByIds({ supabase: db, businessId: BUSINESS_ID, transactionIds: ["recovery-a"] }),
+    snapshot: await getTaxClassificationSourceSnapshot({ supabase: db, businessId: BUSINESS_ID, taxYear: 2026 }),
+  });
+  const expected = await read(baseline);
+  const actual = await withTaxSourceReadScope(() => read(shared));
+  assert.deepEqual(actual, expected);
+  for (const table of ["transaction_categorizations", "qbo_posted_transactions"]) {
+    const count = calls => calls.filter(call => call.table === table).length;
+    assert.ok(count(sharedCalls) < count(baselineCalls), `${table}: ${count(sharedCalls)} shared vs ${count(baselineCalls)} baseline`);
+  }
+});
+
+test("server batch RPC preserves tax source output while combining 250 receipt/categorization reads into one call", async () => {
+  const ids = Array.from({ length: 250 }, (_, index) => `bulk-${index}`);
+  const tables = { business_profiles: [{ id: BUSINESS_ID }], bank_transactions: ids.map(id => bankTxn({ id })),
+    transaction_categorizations: ids.map(id => cat({ transaction_id: id })), qbo_posted_transactions: ids.map(id => qbo({ transaction_id: id })) };
+  const rpcCalls = [], fallbackCalls = [], fastCalls = [];
+  const baseline = makeSupabase(tables, fallbackCalls), fast = makeSupabase(tables, fastCalls);
+  fast.rpc = async (name, args) => {
+    assert.equal(name, 'read_tax_posting_evidence');
+    rpcCalls.push(args);
+    return { data: { catRows: tables.transaction_categorizations.filter(row => args.p_ids.includes(row.transaction_id)),
+      qboRows: tables.qbo_posted_transactions.filter(row => args.p_ids.includes(row.transaction_id)) } };
+  };
+  const load = db => listPostedTransactionsForTax({ supabase: db, businessId: BUSINESS_ID, taxYear: 2026, limit: 10 });
+  assert.deepEqual(await load(fast), await load(baseline));
+  assert.equal(rpcCalls.length, 1);
+  assert.equal(rpcCalls[0].p_ids.length, 250);
+  assert.equal(fastCalls.filter(call => call.table === 'qbo_posted_transactions').length, 0);
+  assert.ok(fallbackCalls.filter(call => call.table === 'qbo_posted_transactions').length >= 5);
 });

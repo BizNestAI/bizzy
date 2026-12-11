@@ -32,7 +32,7 @@ export function mapTransactionExclusionDatabaseError(error = {}, correlationId =
   else if (raw.includes("transaction_already_posted")) code = "TRANSACTION_ALREADY_POSTED";
   else if (raw.includes("transaction_already_matched")) code = "TRANSACTION_ALREADY_MATCHED";
   else if (raw.includes("transaction_not_handled")) code = "TRANSACTION_NOT_HANDLED";
-  else if (["40001", "55P03", "57014"].includes(error?.code)) code = "EXCLUSION_BUSY";
+  else if (["40001", "PT409", "55P03", "57014"].includes(error?.code)) code = "EXCLUSION_BUSY";
   else if (raw.includes("posting_in_progress")) code = "POSTING_IN_PROGRESS";
   else if (error?.code === "23514" || error?.code === "PGRST202" || raw.includes("transaction_categorizations_status_check")) code = "EXCLUSION_SCHEMA_NOT_READY";
   const [status, message] = ERROR_DEFINITIONS[code];
