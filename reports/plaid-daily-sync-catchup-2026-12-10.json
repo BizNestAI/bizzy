@@ -1,0 +1,102 @@
+{
+  "observed_at": "2026-12-11T01:49:49.258Z",
+  "cause": "Preferred-hour-only scheduler plus 20-hour minimum age skipped first morning after afternoon onboarding. No catch-up outside preferred hour.",
+  "predates_latest_database_repairs": true,
+  "deployment_id": "d7abdb89-e0ea-4ff0-afa5-878cc5edfea0",
+  "tests": {
+    "passed": 42,
+    "failed": 0
+  },
+  "fix": [
+    "24-hour catch-up at existing 15-minute interval",
+    "Immediate due-work check on startup",
+    "Prevent overlapping scheduler sweeps"
+  ],
+  "files": [
+    {
+      "file": "src/cron/plaidSync.cron.js",
+      "sha256": "174e90843f4ea241cb7cecb9678c8f885577be857cfe07c02376da42d75fd72b"
+    },
+    {
+      "file": "src/services/plaid/plaidSyncSchedule.js",
+      "sha256": "0d42cbf52fd1efb8df5182491ed9539a32f0c1c773a8e26a506d7fcc99518d66"
+    },
+    {
+      "file": "tests/plaidSyncSchedule.test.js",
+      "sha256": "3044a248c55d2da703690ca188ff252470508a63fd6973a68d54c7937f880e6b"
+    }
+  ],
+  "accounts_after": [
+    {
+      "institution_name": "American Express",
+      "status": "connected",
+      "last_success_at": "2026-12-11 01:47:50.919+00",
+      "last_sync_at": "2026-12-11 01:47:50.919+00",
+      "error_code": null,
+      "sync_in_progress": false
+    },
+    {
+      "institution_name": "Capital One",
+      "status": "connected",
+      "last_success_at": "2026-12-11 01:47:56.379+00",
+      "last_sync_at": "2026-12-11 01:47:56.379+00",
+      "error_code": null,
+      "sync_in_progress": false
+    },
+    {
+      "institution_name": "Chase",
+      "status": "connected",
+      "last_success_at": "2026-12-11 01:47:53.955+00",
+      "last_sync_at": "2026-12-11 01:47:53.955+00",
+      "error_code": null,
+      "sync_in_progress": false
+    },
+    {
+      "institution_name": "Truist",
+      "status": "connected",
+      "last_success_at": "2026-12-11 01:47:48.182+00",
+      "last_sync_at": "2026-12-11 01:47:48.182+00",
+      "error_code": null,
+      "sync_in_progress": false
+    }
+  ],
+  "runs": [
+    {
+      "started_at": "2026-12-11 01:47:47.28+00",
+      "finished_at": "2026-12-11 01:47:48.182+00",
+      "status": "completed",
+      "added_count": 1,
+      "modified_count": 0,
+      "removed_count": 1,
+      "failure_code": null
+    },
+    {
+      "started_at": "2026-12-11 01:47:50.257+00",
+      "finished_at": "2026-12-11 01:47:50.919+00",
+      "status": "completed",
+      "added_count": 1,
+      "modified_count": 0,
+      "removed_count": 1,
+      "failure_code": null
+    },
+    {
+      "started_at": "2026-12-11 01:47:53.296+00",
+      "finished_at": "2026-12-11 01:47:53.955+00",
+      "status": "completed",
+      "added_count": 1,
+      "modified_count": 0,
+      "removed_count": 0,
+      "failure_code": null
+    },
+    {
+      "started_at": "2026-12-11 01:47:55.779+00",
+      "finished_at": "2026-12-11 01:47:56.379+00",
+      "status": "completed",
+      "added_count": 1,
+      "modified_count": 0,
+      "removed_count": 0,
+      "failure_code": null
+    }
+  ],
+  "limits": "Provider availability and connection/entitlement safeguards still apply; no guarantee of new bank activity every day."
+}

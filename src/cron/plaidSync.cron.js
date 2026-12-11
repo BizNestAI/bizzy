@@ -2,6 +2,7 @@
 import { supabase } from "../services/supabaseAdmin.js";
 import { isPlaidItemEligibleForScheduledSync, runPlaidSyncForItemForBusiness } from "../services/plaid/plaidSyncService.js";
 import { runReconciliationOnceForBusiness } from "./reconciliation.cron.js";
+import { isPlaidSyncDue } from "../services/plaid/plaidSyncSchedule.js";
 import { filterEntitledBusinessIds } from "../services/billing/entitledBusinesses.js";
 
 const CRON_DISABLED = String(process.env.DISABLE_PLAID_SYNC_CRON || "").toLowerCase() === "true";
@@ -10,34 +11,8 @@ const SYNC_HOUR = Number(process.env.PLAID_SYNC_HOUR_LOCAL || 5);
 const STALE_HOURS = Number(process.env.PLAID_SYNC_STALE_HOURS || 20);
 const MAX_ITEMS_PER_TICK = Number(process.env.PLAID_SYNC_MAX_ITEMS || 25);
 
-function getHourInZone(timezone) {
-  if (!timezone) return new Date().getHours();
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      hour: "numeric",
-      hour12: false,
-      timeZone: timezone,
-    }).formatToParts(new Date());
-    const hourPart = parts.find((p) => p.type === "hour");
-    return hourPart ? Number(hourPart.value) : new Date().getHours();
-  } catch {
-    return new Date().getHours();
-  }
-}
-
-function hoursSince(lastIso) {
-  if (!lastIso) return Number.POSITIVE_INFINITY;
-  const last = new Date(lastIso);
-  if (Number.isNaN(last.getTime())) return Number.POSITIVE_INFINITY;
-  const diffMs = Date.now() - last.getTime();
-  return diffMs / (1000 * 60 * 60);
-}
-
 function shouldSyncNow(timezone, lastSyncAt) {
-  const hour = getHourInZone(timezone);
-  if (hour !== SYNC_HOUR) return false;
-  const diff = hoursSince(lastSyncAt);
-  return diff >= STALE_HOURS;
+  return isPlaidSyncDue({ timezone, lastSyncAt, syncHour: SYNC_HOUR, staleHours: STALE_HOURS });
 }
 
 export function startPlaidDailySyncCron() {
@@ -47,9 +22,17 @@ export function startPlaidDailySyncCron() {
   }
   const intervalMs = Math.max(1, CRON_INTERVAL_MINUTES) * 60 * 1000;
   console.info("[plaid-sync-cron] started, interval mins:", CRON_INTERVAL_MINUTES, "hour:", SYNC_HOUR);
-  setInterval(() => {
-    tick().catch((err) => console.error("[plaid-sync-cron] tick failed", err?.message || err));
-  }, intervalMs);
+  let running = false;
+  const runTick = async () => {
+    if (running) return;
+    running = true;
+    try { await tick(); }
+    catch (err) { console.error("[plaid-sync-cron] tick failed", err?.message || err); }
+    finally { running = false; }
+  };
+  // Recover overdue work immediately after a restart, then use normal polling.
+  void runTick();
+  setInterval(runTick, intervalMs);
 }
 
 async function tick() {
