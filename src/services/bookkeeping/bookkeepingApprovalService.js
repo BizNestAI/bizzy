@@ -959,8 +959,8 @@ export async function approveBookkeepingTransactions({
     if (["user", "admin"].includes(actorType) && actorId && (item.status || "approved") === "approved" &&
         bankTxn?.pending === false && Number(bankTxn.amount) < 0 && bankTxn.direction === "OUTFLOW" &&
         [true, "true"].includes(protection.protected_review_required) &&
-        protection.protected_review_reason === "personal_or_owner_review" &&
-        mergedMeta.protected_review_reason === "personal_or_owner_review" &&
+        ["personal_or_owner_review", "business_personal_ambiguity"].includes(protection.protected_review_reason) &&
+        mergedMeta.protected_review_reason === protection.protected_review_reason &&
         [true, "true"].includes(mergedMeta.protected_review_required) &&
         !protection.taxonomy_type && !protection.protected_workflow && !isProtectedPostingWorkflow(protection) &&
         !hasAuthoritativeQuickBooksMatch(stored) && !stored.qbo_txn_id && !stored.posted_at &&
@@ -971,7 +971,7 @@ export async function approveBookkeepingTransactions({
       delete mergedMeta.protected_review_required;
       delete mergedMeta.protected_review_reason;
       mergedMeta.manual_protection_resolution = {
-        reason: "personal_or_owner_review", prior_required: protection.protected_review_required,
+        reason: protection.protected_review_reason, prior_required: protection.protected_review_required,
         business_id: businessId, transaction_id: item.transaction_id,
         actor_id: actorId, actor_type: actorType, selected_qbo_account_id: String(selectedAccount.id),
         resolved_at: nowIso, source, approval_idempotency_key: idempotencyKey,

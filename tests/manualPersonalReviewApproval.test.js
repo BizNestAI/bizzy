@@ -144,3 +144,17 @@ test('account validation overlaps the bank read instead of waiting for it', {tim
   const result=await approveBookkeepingTransactions({...options,deferFollowUps:true,validateSelectedAccountsFn:async args=>{validationStarted();return validate(args);}});
   assert.equal(result.updated,1);
 });
+
+for (const name of ['The Sloan At Los', 'The Exchange Uptown', 'Short Stop Vending', 'Target', 'Walgreens']) {
+ test(`manual categorization resolves business/personal uncertainty for ${name} without a vendor rule`, async () => {
+  const {db,options}=fixture({bank:{name},category:{meta:{protected_review_required:true,protected_review_reason:'business_personal_ambiguity'}}});
+  const result=await approveBookkeepingTransactions(options);
+  const row=result.rows[0];
+  assert.equal(row.meta.protected_review_required,undefined);
+  assert.equal(row.meta.protected_review_reason,undefined);
+  assert.equal(row.meta.manual_protection_resolution.reason,'business_personal_ambiguity');
+  assert.equal(row.final_qbo_account_id,'expense');
+  assert.equal(row.status,'approved');
+  assert.equal(db.state.vendor_rules.length,0);
+ });
+}

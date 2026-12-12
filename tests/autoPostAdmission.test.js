@@ -9,7 +9,7 @@ import { admissionNotice, shouldRefreshAdmission, admissionRefreshDelay, ADMISSI
 import { matchAdminBookkeepingWrite } from "../src/services/adminBookkeepingAccess.js";
 import { persistAuthoritativeFinalCategorizations } from "../src/services/bookkeeping/finalCategorizationPersistenceService.js";
 const read=f=>fs.readFileSync(f,'utf8');
-function chain(data,error=null){const q={then:resolve=>Promise.resolve(resolve({data,error})),select:()=>q,eq:()=>q,in:()=>q,is:()=>q,order:()=>q,limit:()=>q,maybeSingle:()=>q};return q;}
+function chain(data,error=null){const q={then:resolve=>Promise.resolve(resolve({data,error})),select:()=>q,eq:()=>q,in:()=>q,or:()=>q,is:()=>q,order:()=>q,limit:()=>q,maybeSingle:()=>q};return q;}
 test('provider-free bounded RPC returns all counts, business identity and exact manifest',async()=>{
  const result=await admitHandledAutoPost({businessId:'business',enabled:true,transactionIds:['id'],previewHash:'hash',previewAt:'time',db:{rpc:async(name,args)=>{
   assert.equal(name,'admit_handled_auto_post');assert.equal(args.p_business_id,'business');assert.equal(args.p_limit,2000);assert.equal(args.p_enabled,true);assert.equal(args.p_grace_hours,24);assert.equal(args.p_preview_hash,'hash');assert.deepEqual(args.p_ids,['id']);
@@ -135,4 +135,24 @@ test('mounted Admin View and staff checks reject customers/inactive staff; previ
   const res=response();await requireInternalRole(MONTHLY_REVIEW_STAFF_ROLES,{supabase:{from:()=>chain(staff)}})(preview,res,()=>assert.fail('customer/inactive allowed'));assert.equal(res.statusCode,403);
  }
  let staffPassed=false;await requireInternalRole(MONTHLY_REVIEW_STAFF_ROLES,{supabase:{from:()=>chain({user_id:'staff',role:'operator',active:true})}})(preview,response(),()=>{staffPassed=true;});assert.equal(staffPassed,true);
+});
+
+test('fallback rechecks enrolled generic-review and stale-account failures through the full admission RPC', async () => {
+ const rows = [
+  {transaction_id:'manual',business_id:'b',meta:{auto_post_admission:{version:2,state:'blocked',reason:'protected_review_required'}}},
+  {transaction_id:'cache',business_id:'b',meta:{auto_post_admission:{version:2,state:'blocked',reason:'invalid_final_qbo_account'}}},
+  {transaction_id:'duplicate',business_id:'b',meta:{auto_post_admission:{version:2,state:'blocked',reason:'confirmed_duplicate'}}},
+  {transaction_id:'old',business_id:'b',meta:{}},
+ ];
+ const q=chain(rows); let filter;
+ q.or=value=>{filter=value;return q;};
+ const result=await continueAutoPostAdmissions({from:()=>q,rpc:async(name,args)=>{
+  assert.equal(name,'admit_handled_auto_post');
+  assert.deepEqual(args.p_ids,['manual','cache']);
+  assert.equal(args.p_source,'handled');
+  return {data:{ok:true,scheduled:1,technically_blocked:1}};
+ }});
+ assert.match(filter,/state.eq.blocked/);
+ assert.equal(result[0].scheduled,1);
+ assert.equal(result[0].technically_blocked,1);
 });

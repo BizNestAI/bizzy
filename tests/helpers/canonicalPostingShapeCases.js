@@ -5,6 +5,26 @@ import { buildSplitTransactionQboPayload } from '../../src/services/bookkeeping/
 
 export async function canonicalPostingShapeCases({ t, sql, fixture, row, rpc, cat, scope, concurrent, lockIdentity, container, network }) {
  const decision = (id, phase='schedule') => JSON.parse(sql(`select public.canonical_posting_eligibility('${scope().bid}','${id}','production','${phase}')`));
+ await t.test('legacy manually approved expenses resolve generic uncertainty using their bound identity',()=>{
+  for(const reason of ['business_personal_ambiguity','personal_or_owner_review']) {
+   fixture();const id=row({status:'approved'}),actor=randomUUID(),at=new Date().toISOString();
+   sql(`update public.transaction_categorizations set decided_by='user',decided_at='${at}',meta='${JSON.stringify({protected_review_required:true,protected_review_reason:reason,final_categorization:{source:'customer_manual',actor_id:actor,approved_at:at}})}' where transaction_id='${id}';
+    update public.transaction_categorizations c set meta=meta||jsonb_build_object('manual_posting_identity',public.canonical_manual_posting_identity(c.business_id,c.transaction_id,c.final_qbo_account_id,'${actor}',c.decided_by,'production')) where transaction_id='${id}';`);
+   assert.equal(decision(id).reason,null);
+   assert.equal(rpc(',p_enabled=>true').scheduled,1);
+   assert.ok(cat(id).post_after);
+   assert.equal(rpc(`,p_source=>'handled',p_ids=>array['${id}']::uuid[]`).scheduled,0);
+   sql(`update public.bank_transactions set amount=-11 where id='${id}'`);
+   assert.equal(decision(id,'worker').reason,'protected_review_required');
+  }
+ });
+ await t.test('generic uncertainty still requires manual authority; unrelated protected review stays blocked',()=>{
+  for(const reason of ['business_personal_ambiguity','personal_or_owner_review','tax_professional_review']) {
+   fixture();const id=row({meta:{protected_review_required:true,protected_review_reason:reason}});
+   assert.equal(decision(id).reason,'protected_review_required');
+   assert.equal(rpc(',p_enabled=>true').scheduled,0);
+  }
+ });
  const approveInflow = ({refund=false,card=false,automatic=false,attested=true,actorId=null}={}) => {
   const {bid}=scope(), id=row({status:'needs_review'}), actor=actorId||randomUUID();
   sql(`update public.bank_transactions set amount=10,direction='INFLOW' where id='${id}';

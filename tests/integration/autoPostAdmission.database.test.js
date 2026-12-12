@@ -265,6 +265,7 @@ test('guarded Handled admission on real PostgreSQL', {timeout:180000},async t=>{
     fixture();row();assert.throws(()=>sql(`set test.reject_fence='yes';select public.admit_handled_auto_post('${bid}',true);`),/existing_fence_preserved/);
   });
   sql(read('20261124000000_restore_posting_execution_taxonomy_guard.sql'));
+  sql(read('20261212120000_manual_expense_generic_review.sql'));
   const canonicalOptions={t,sql,fixture,row,rpc,cat,concurrent,lockIdentity,container:name,network,scope:()=>({bid,account,item})};
   await postingExecutionTaxonomyGuardCases(canonicalOptions);
   await canonicalPostingShapeCases(canonicalOptions);

@@ -75,16 +75,21 @@ export async function admitNewHandledRows({db,businessId,rows,source="handled"})
 }
 
 // Existing posting jobs are the durable fallback. Run AFTER normal due posting.
+// Recheck enrolled generic-review/account failures too: manual approval or a
+// refreshed account cache can resolve these. The RPC reruns all current gates.
 // At most 100 enrolled rows / two businesses / three seconds per sweep.
 export async function continueAutoPostAdmissions(db,{budgetMs=3000,clock=Date.now}={}) {
   const deadline=clock()+budgetMs;
   try {
     const query=db.from("transaction_categorizations").select("transaction_id,business_id,meta,business_profiles!inner(auto_post_to_quickbooks)")
-      .eq("business_profiles.auto_post_to_quickbooks",true).is("post_after",null).in("meta->auto_post_admission->>state",["pending","retry"]).order("updated_at",{ascending:true}).limit(100);
+      .eq("business_profiles.auto_post_to_quickbooks",true).in("status",["approved","auto_approved","handled"]).is("qbo_txn_id",null).is("posted_at",null).is("post_after",null).or("meta->auto_post_admission->>state.in.(pending,retry),and(meta->auto_post_admission->>state.eq.blocked,meta->auto_post_admission->>reason.in.(protected_review_required,invalid_final_qbo_account))").order("updated_at",{ascending:true}).limit(100);
     const {data,error}=await withDeadline(query,Math.max(1,deadline-clock()));
     if(error)return [{ok:false,state:"retry"}];
     const groups=new Map();
-    for(const row of data||[]){if(row.meta?.auto_post_admission?.version!==2)continue;if(!groups.has(row.business_id))groups.set(row.business_id,[]);groups.get(row.business_id).push(row.transaction_id);}
+    for(const row of data||[]){if(row.meta?.auto_post_admission?.version!==2)continue;
+      const admission=row.meta.auto_post_admission;
+      if(admission.state==="blocked" && !["protected_review_required","invalid_final_qbo_account"].includes(admission.reason))continue;
+      if(!groups.has(row.business_id))groups.set(row.business_id,[]);groups.get(row.business_id).push(row.transaction_id);}
     const results=[];
     for(const [businessId,ids] of [...groups].slice(0,2)) {
       if(clock()>=deadline)break;
