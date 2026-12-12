@@ -1807,6 +1807,7 @@ export default function MonthlyReviewConsole() {
       const response = await safeFetch(`/api/admin/monthly-review/runs/${encodeURIComponent(detail.run.id)}/transactions/${encodeURIComponent(row.id)}/post-qbo-preview`);
       setManualPostingRequest({ intent, transaction: { ...row, posting_preview: response?.preview || null } });
     } catch (error) {
+      if (row.recovery_from_recheck) setError(error?.body?.message || error?.message || "Could not load recovery options. Refresh the review and retry.");
       setBookkeepingFeedActionErrors((current) => ({ ...current, [row.id]: error?.body?.message || error?.message || "Could not prepare a safe QuickBooks posting preview." }));
     } finally {
       setBusyFeedActions((current) => {
@@ -1821,7 +1822,7 @@ export default function MonthlyReviewConsole() {
   useEffect(() => {
     const selected = manualPostingRequest?.transaction;
     const handled = bookkeepingFeeds.handled;
-    if (!selected?.id || !handled?.loaded) return;
+    if (!selected?.id || selected.recovery_from_recheck || !handled?.loaded) return;
     const requestBusy = Boolean(busyFeedActions[`${manualPostingRequest.intent || "post"}:${selected.id}`]);
     const stillPresent = (handled.rows || []).some((row) => String(row?.id) === String(selected.id));
     if (!stillPresent && !requestBusy) {
@@ -2964,6 +2965,13 @@ export default function MonthlyReviewConsole() {
                   onClose={() => !postingEligibilityRecheck.executing && setPostingEligibilityRecheck((current) => ({ ...current, open: false }))}
                   onConfirm={executePostingEligibilityRecheckAction}
                   onRetry={openPostingEligibilityRecheck}
+                  onRecover={(row) => {
+                    setPostingEligibilityRecheck(current => ({ ...current, open: false }));
+                    const saved = (bookkeepingFeeds.handled.rows || []).find(item => String(item.id) === String(row.transaction_id));
+                    void openManualPostingWorkflow("post", { ...row, ...saved, id: row.transaction_id,
+                      final_qbo_account_id: row.selected_gl_account_id, final_qbo_account_name: row.selected_gl_account,
+                      recovery_from_recheck: true });
+                  }}
                 />
                 <MonthlyReviewActionsBoundary
                   correlationId={renderCorrelationIdRef.current}
@@ -3129,7 +3137,7 @@ async function recoverPostingEligibilityExecution(url, request = safeFetch, now 
   }
 }
 
-function PostingEligibilityRecheckModal({ state, businessName, month, onClose, onConfirm, onRetry }) {
+function PostingEligibilityRecheckModal({ state, businessName, month, onClose, onConfirm, onRetry, onRecover }) {
   const [scheduleAutomatic, setScheduleAutomatic] = useState(true);
   const [distinctSelections, setDistinctSelections] = useState({});
   useEffect(() => {
@@ -3212,13 +3220,13 @@ function PostingEligibilityRecheckModal({ state, businessName, month, onClose, o
                 <section key={row.transaction_id} className="mt-4 rounded-xl border border-amber-300/25 p-4 text-sm text-white/80">
                   <h3 className="font-semibold">Verify separate charge · {row.description} · ${Math.abs(row.amount).toFixed(2)}</h3>
                   <p className="mt-2 text-xs">Source {row.transaction_id} · {row.date} · {row.selected_gl_account}</p>
-                  <p className="mt-2 text-xs">Conflicting QuickBooks expense {row.distinct_charge_review.qbo_txn_id} · ${row.distinct_charge_review.amount} · {row.distinct_charge_review.date} belongs to source {row.distinct_charge_review.conflict_transaction_id}.</p>
+                  {(row.distinct_charge_review.conflicts || [row.distinct_charge_review]).map(conflict => <p key={conflict.qbo_txn_id} className="mt-2 text-xs">Conflicting QuickBooks expense {conflict.qbo_txn_id} · ${conflict.amount} · {conflict.date} belongs to source {conflict.conflict_transaction_id}.</p>)}
                   <label className="mt-3 flex items-start gap-2 text-xs"><input type="checkbox" disabled={state.executing} checked={distinctSelections[row.transaction_id] === true} onChange={event => setDistinctSelections(current => ({ ...current, [row.transaction_id]: event.target.checked }))} />
-                    I verified two separate purchases. Keep the existing expense unchanged and schedule this charge separately using its saved category.
+                    I verified this is a separate purchase from every expense shown above. Keep those expenses unchanged and schedule this charge separately using its saved category.
                   </label>
                 </section>
               )) : null}
-              {hardBlocked.length ? <section className="mt-4 rounded-xl border border-rose-300/15 bg-rose-950/10 p-4"><h3 className="font-semibold text-rose-100">{hardBlocked.length} Hard-blocked · operator approval cannot override</h3><div className="mt-2 space-y-2 text-xs text-white/65">{hardBlocked.map((row) => <div key={row.transaction_id} className="flex flex-wrap justify-between gap-2 border-t border-white/5 pt-2"><span>{row.date} · {row.description} · {row.selected_gl_account || "No GL account"}</span><span>{String(row.reason || "safety_review_required").replaceAll("_", " ")} · {postingEligibilityRemediation(row.reason)}</span></div>)}</div></section> : null}
+              {hardBlocked.length ? <section className="mt-4 rounded-xl border border-rose-300/15 bg-rose-950/10 p-4"><h3 className="font-semibold text-rose-100">{hardBlocked.length} Posting issues · review recovery options</h3><div className="mt-2 space-y-2 text-xs text-white/65">{hardBlocked.map((row) => <div key={row.transaction_id} className="flex flex-wrap justify-between gap-2 border-t border-white/5 pt-2"><span>{row.date} · {row.description} · {row.selected_gl_account || "No GL account"}</span><span>{String(row.reason || "safety_review_required").replaceAll("_", " ")} · {postingEligibilityRemediation(row.reason)}</span>{onRecover && row.reason !== "already_posted" ? <button type="button" disabled={state.executing} onClick={() => onRecover(row)} className="rounded-lg border border-sky-300/30 px-3 py-2 text-sky-100 disabled:opacity-40">Review posting error</button> : null}</div>)}</div></section> : null}
               <div className="mt-4 space-y-2">
                 {Object.entries(result?.reason_counts || preview.reason_counts || {}).map(([reason, total]) => (
                   <details key={reason} className="rounded-xl border border-white/10 bg-black/20 px-3 py-2">
@@ -3257,7 +3265,8 @@ function SummaryMetric({ label, value }) {
 function postingEligibilityRemediation(reason) {
   const actions = {
     pending_transaction_not_postable: "Wait for the transaction to settle.",
-    possible_qbo_duplicate: "Resolve the duplicate review.",
+    possible_qbo_duplicate: "Review the displayed expenses and confirm whether this is a separate charge.",
+    distinct_charge_candidate_changed: "Refresh and review all current duplicate candidates here.",
     matched_or_paired_transaction: "Review the existing match or pair.",
     incoming_deposit_resolution_required: "Complete the incoming-deposit workflow.",
     missing_final_qbo_account: "Select a valid GL account.",
@@ -3268,7 +3277,7 @@ function postingEligibilityRemediation(reason) {
     active_worker_lease: "Wait for the active posting lease to finish.",
     already_posted: "No action; the transaction is final.",
   };
-  return actions[reason] || "Resolve the safety blocker in Books Review.";
+  return actions[reason] || "Open recovery options to review the error and its required next step.";
 }
 
 function BookkeepingFeedMirrorPanels({

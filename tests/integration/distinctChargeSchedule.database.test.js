@@ -32,6 +32,7 @@ test('Verified separate charge recovery and scheduled worker with real PostgreSQ
   assert.throws(()=>sql(migration.replace("notify pgrst,'reload schema';","select 1/0;notify pgrst,'reload schema';")),/division by zero/);
   assert.equal(sql("select to_regprocedure('public.inspect_distinct_charge_schedule(uuid,uuid,text)') is null"),'t');
   sql(migration);
+  sql(fs.readFileSync('supabase/migrations/20261212230000_multi_candidate_distinct_charge_review.sql','utf8'));
   assert.equal(sql("select md5(pg_get_functiondef('public.auto_post_technical_block(public.transaction_categorizations,text,jsonb,date)'::regprocedure))"),previous);
   for(const signature of ['public.inspect_distinct_charge_schedule(uuid,uuid,text)','public.schedule_reviewed_distinct_charge(uuid,uuid,uuid,text,uuid,numeric,text)']) {
    assert.equal(sql(`select has_function_privilege('service_role','${signature}','execute') and not has_function_privilege('anon','${signature}','execute') and not has_function_privilege('authenticated','${signature}','execute')`),'t');
@@ -107,6 +108,22 @@ test('Verified separate charge recovery and scheduled worker with real PostgreSQ
    assert.ok((await db.rpc('schedule_reviewed_distinct_charge',{...args,p_actor_id:randomUUID()})).error);
    assert.ok((await db.rpc('schedule_reviewed_distinct_charge',{...args,p_business_id:randomUUID()})).error);
    assert.ok((await db.rpc('schedule_reviewed_distinct_charge',{...args,p_fingerprint:'stale'})).error);
+   // Match Micro Mart: two same-amount candidates on different settlement dates.
+   const second=randomUUID();
+   sql(`insert into public.bank_transactions select (jsonb_populate_record(null::public.bank_transactions,to_jsonb(b)||jsonb_build_object('id','${second}','plaid_transaction_id','second-other','date','2026-11-10'))).* from public.bank_transactions b where id='${other}';
+    insert into public.transaction_categorizations select (jsonb_populate_record(null::public.transaction_categorizations,to_jsonb(c)||jsonb_build_object('id','${randomUUID()}','transaction_id','${second}','qbo_txn_id','2210'))).* from public.transaction_categorizations c where transaction_id='${other}';
+    insert into public.qbo_posted_transactions select (jsonb_populate_record(null::public.qbo_posted_transactions,to_jsonb(r)||jsonb_build_object('id','${randomUUID()}','transaction_id','${second}','qbo_txn_id','2210','request_id','second-request','idempotency_key','second-key','response',r.response||jsonb_build_object('Id','2210','TxnDate','2026-11-10')))).* from public.qbo_posted_transactions r where transaction_id='${other}';`);
+   const secondCandidate={...candidate,qbo_txn_id:'2210',txn_date:'2026-11-10'};
+   meta.qbo_duplicate_candidates=[candidate,secondCandidate];
+   await ok(db.from('transaction_categorizations').update({meta}).eq('transaction_id',source));
+   const currentIntent=await ok(db.from('qbo_posted_transactions').select('response_summary').eq('transaction_id',source).single());
+   await ok(db.from('qbo_posted_transactions').update({response_summary:{...currentIntent.response_summary,candidates:meta.qbo_duplicate_candidates}}).eq('transaction_id',source));
+   preview=await ok(inspect());assert.equal(preview.reason,null,JSON.stringify(preview));assert.equal(preview.conflicts.length,2);
+   const secondReceipt=await ok(db.from('qbo_posted_transactions').select('response').eq('transaction_id',second).single());
+   await ok(db.from('qbo_posted_transactions').update({response:{...secondReceipt.response,TxnDate:'2026-11-11'}}).eq('transaction_id',second));
+   assert.equal((await ok(inspect())).reason,'distinct_charge_counterpart_changed');
+   await ok(db.from('qbo_posted_transactions').update({response:secondReceipt.response}).eq('transaction_id',second));
+
    const bulk=randomUUID(),scheduled=randomUUID(),existingDue=new Date(Date.now()+48*3600000).toISOString();
    await ok(db.from('bank_transactions').insert([bulk,scheduled].map(id=>({id,business_id:business,plaid_item_id:'card',plaid_account_id:'card',plaid_transaction_id:id,plaid_env:'production',date:'2026-11-10',amount:-12,direction:'OUTFLOW',pending:false,name:'Other expense'}))));
    await ok(db.from('transaction_categorizations').insert([bulk,scheduled].map(id=>({business_id:business,transaction_id:id,status:'approved',final_qbo_account_id:'entertainment',final_qbo_account_name:'Entertainment',meta:{safe_to_auto_post:true},...(id===scheduled?{post_after:existingDue}:{})}))));
@@ -136,9 +153,11 @@ test('Verified separate charge recovery and scheduled worker with real PostgreSQ
    const job=await ok(db.from('bookkeeping_posting_jobs').select('*').eq('business_id',business).eq('transaction_id',source).single());assert.equal(job.state,'retry_scheduled');assert.equal(Date.parse(job.scheduled_at),Date.parse(saved.post_after));
    assert.equal((await ok(db.rpc('schedule_reviewed_distinct_charge',args))).idempotent,true);assert.equal((await ok(category())).post_after,cat.post_after);
    await verifyDistinctChargeWorker({db,businessId:business,transactionId:source,postAfter:cat.post_after,existingReceipt:firstReceipt.response});
-   assert.equal((await ok(db.from('qbo_posted_transactions').select('*').eq('business_id',business).eq('status','posted'))).length,2);
+   assert.equal((await ok(db.from('qbo_posted_transactions').select('*').eq('business_id',business).eq('status','posted'))).length,3);
    assert.equal((await ok(db.rpc('schedule_reviewed_distinct_charge',args))).idempotent,true);
    assert.equal((await ok(category())).qbo_txn_id,'synthetic-second-receipt');
+   assert.deepEqual((await ok(db.from('qbo_posted_transactions').select('response').eq('transaction_id',second).single())).response,secondReceipt.response);
+   assert.deepEqual((await ok(db.from('qbo_posted_transactions').select('response').eq('transaction_id',other).single())).response,firstReceipt.response);
   });
  } finally {spawnSync('docker',['rm','-f',container]);spawnSync('docker',['network','rm',network]);}
 });

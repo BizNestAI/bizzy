@@ -723,13 +723,17 @@ export function isRejectedSoftDuplicateCandidate(item = {}, candidate = {}, { ma
       durableDecision.business_id === item.business_id && durableDecision.transaction_id === item.transaction_id &&
       durableDecision.selected_qbo_account_id === item.final_qbo_account_id &&
       item.meta?.distinct_charge_schedule?.fingerprint && candidate?.deterministic !== true) {
-    const evidence = item.meta.distinct_charge_schedule;
+    const schedule = item.meta.distinct_charge_schedule;
+    const evidence = Array.isArray(schedule.conflicts)
+      ? schedule.conflicts.find(conflict => conflict.qbo_txn_id === candidate.qbo_txn_id)
+      : schedule;
+    if (!evidence) return false;
     if ((evidence.date && evidence.date !== candidate.txn_date) ||
         (evidence.amount != null && Number(evidence.amount) !== Number(candidate.amount)) ||
         (evidence.source_account_id && evidence.source_account_id !== candidate.source_qbo_account_id)) return false;
     return (durableDecision.reviewed_candidates || []).some(reviewed =>
       reviewed.qbo_txn_id === candidate.qbo_txn_id && reviewed.consumed_by_another_transaction === true &&
-      reviewed.qbo_txn_id === item.meta.distinct_charge_schedule.qbo_txn_id &&
+      reviewed.qbo_txn_id === evidence.qbo_txn_id &&
       ["purchase", "creditcardcharge"].includes(String(candidate.qbo_txn_type).toLowerCase()) &&
       ["purchase", "creditcardcharge"].includes(String(reviewed.qbo_txn_type).toLowerCase()));
   }
