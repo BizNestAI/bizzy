@@ -158,3 +158,24 @@ for (const name of ['The Sloan At Los', 'The Exchange Uptown', 'Short Stop Vendi
   assert.equal(db.state.vendor_rules.length,0);
  });
 }
+
+for (const actorType of ['user','admin']) test(`${actorType} rewards selection records statement-credit authority without a second type choice`, async () => {
+ const rewards={id:'rewards',name:'Credit Card Rewards',type:'Other Income',active:true};
+ const {options}=fixture({type:'CreditCard',bank:{name:'Redeem Cash Back at Amazon.com Credit',amount:30.50,direction:'INFLOW'},category:{meta:{}},accounts:[rewards]});
+ options.actorType=actorType;options.items[0].newAccountId=rewards.id;options.items[0].newAccountName=rewards.name;
+ const result=await approveBookkeepingTransactions(options);
+ const decision=result.rows[0].meta.credit_card_inflow_resolution;
+ assert.equal(decision.resolution_type,'credit_card_statement_credit');
+ assert.equal(decision.destination_qbo_account_id,'rewards');
+ assert.ok(decision.decided_at);
+});
+
+test('manual selection does not infer rewards authority for payments, ambiguous credits or uncertain writes', async () => {
+ for(const scenario of [{name:'MOBILE PAYMENT - THANK YOU'},{name:'Amazon credit'},
+  {name:'Redeem Cash Back at Amazon.com Credit',meta:{ambiguous_provider_outcome:true}}]) {
+  const rewards={id:'rewards',name:'Credit Card Rewards',type:'Other Income',active:true};
+  const {options}=fixture({type:'CreditCard',bank:{name:scenario.name,amount:30.50,direction:'INFLOW'},category:{meta:scenario.meta||{}},accounts:[rewards]});
+  options.items[0].newAccountId=rewards.id;options.items[0].newAccountName=rewards.name;
+  await assert.rejects(()=>approveBookkeepingTransactions(options), /credit_card_inflow_type_required/);
+ }
+});

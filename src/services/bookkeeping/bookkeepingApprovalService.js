@@ -3,6 +3,7 @@ import { isReopenedSplitDecision } from "./splitUndoReviewState.js";
 import { resetReopenedSplitDecision } from "./resetReopenedSplitDecision.js";
 import { statementPendingWorkflowRow, isStatementPendingState } from "./statementPendingAuthority.js";
 import { buildExpenseRefundTreatment, isExpenseRefundSelection } from "./expenseRefundTreatment.js";
+import { deterministicStatementCreditDecision } from "./rewardCreditPolicy.js";
 /* global process */
 import crypto from "node:crypto";
 import { supabase as defaultSupabase } from "../supabaseAdmin.js";
@@ -459,6 +460,28 @@ export async function approveBookkeepingTransactions({
     } catch (error) {
       throw new BookkeepingApprovalError(error.code || error.message, 400, { transactions: [txnId] });
     }
+  });
+
+  // A human-selected GL plus an unambiguous rewards descriptor supplies the
+  // statement-credit type; persist it through the same audited authority path
+  // as an explicit type choice. Payments and ambiguous credits still need review.
+  items = items.map((item) => {
+    if (!["user", "admin"].includes(actorType) || !finalIdFromItem(item) ||
+        normalizeSpecializedInflowResolution(item?.credit_card_inflow_resolution || item?.inflow_type)) return item;
+    const txnId = txnIdFromItem(item);
+    const bank = bankTxnMap[txnId];
+    const meta = existingMetaMap[txnId] || {};
+    if (!bank || sourceTypeByPlaidAccount.get(String(bank.plaid_account_id)) !== "creditcard" ||
+        hasFinalSpecializedTypeAuthority({ meta }) || isProtectedCreditCardPaymentWorkflow({ meta }) ||
+        hasAuthoritativeQuickBooksMatch({ status: statusMap[txnId], meta })) return item;
+    const account = selectedAccounts?.get(String(finalIdFromItem(item)));
+    const decision = deterministicStatementCreditDecision(
+      { ...bank, source_qbo_account_type: sourceTypeByPlaidAccount.get(String(bank.plaid_account_id)) },
+      { status: statusMap[txnId], meta },
+      { accountId: account?.id, accountName: account?.name, now: nowIso },
+    );
+    return decision ? { ...item, credit_card_inflow_resolution: decision.resolution_type,
+      learn_reusable_rule: false, only_this_transaction: true } : item;
   });
 
   const unresolvedCreditCardInflowIds = (bankTxns || []).filter((row) => {
