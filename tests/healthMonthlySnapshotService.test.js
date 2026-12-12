@@ -254,6 +254,51 @@ test("Health monthly snapshot uses one Cash QBO P&L source and replaces stale ca
   assert.equal(db.tables.expense_totals_monthly.find((row) => row.business_id === OTHER_BUSINESS_ID)?.amount, 14);
 });
 
+test("Health refresh reconciles Cash parent account postings without counting subtotals twice", async () => {
+  for (const parentAmount of [243.91, 0, -10, null]) {
+    const db = makeDb();
+    const expenseTotal = Math.round(((parentAmount || 0) + 421.11) * 100) / 100;
+    const data = (name, amount) => ({ type: "Data", ColData: [{ value: name, id: name }, { value: String(amount) }] });
+    const total = (name, amount) => ({ ColData: [{ value: name }, { value: String(amount) }] });
+    const report = augustCashPnlFixture();
+    report.Header.StartPeriod = "2026-12-01";
+    report.Header.EndPeriod = "2026-12-31";
+    report.Rows.Row = [
+      { Header: total("Income", ""), Rows: { Row: [] } },
+      {
+        Header: total("Expenses", ""),
+        Rows: { Row: [
+          {
+            type: "Section",
+            Header: { ColData: [{ value: "Meals", id: "meals" }, { value: parentAmount === null ? "" : String(parentAmount) }] },
+            Rows: { Row: [data("Office & convenience meals (non-deductible)", 188.88)] },
+            Summary: total("Total for Meals", (parentAmount || 0) + 188.88),
+          },
+          data("Supplies", 33.54), data("Travel", 6.09),
+          data("Utilities", 60.21), data("Vehicle expenses", 132.39),
+        ] },
+        Summary: total("Total Expenses", expenseTotal),
+      },
+      { Summary: total("Net Income", -expenseTotal) },
+    ];
+    const summary = await refreshMonthlyQboFinancialSnapshot({
+      db, businessId: BUSINESS_ID, year: 2026, month: 12,
+      loadContext: async () => ({ realmId: "realm-1", qboEnvironment: "production" }),
+      fetchReport: async ({ accountingMethod }) => {
+        assert.equal(accountingMethod, "Cash");
+        return { report };
+      },
+    });
+    assert.equal(summary.metrics.totalRevenue, 0);
+    assert.equal(summary.metrics.totalExpenses, expenseTotal);
+    assert.equal(summary.metrics.netProfit, -expenseTotal);
+    assert.equal(summary.snapshot.snapshot_complete, true);
+    const meals = db.tables.monthly_review_qbo_pnl_accounts.find((row) => row.qbo_account_id === "meals");
+    assert.equal(meals?.total_amount ?? null, parentAmount);
+    assert.ok(!db.tables.monthly_review_qbo_pnl_accounts.some((row) => row.account_name.startsWith("Total")));
+  }
+});
+
 test("failed compatibility persistence does not promote a new current snapshot", async () => {
   const db = makeDb();
   const brokenDb = {

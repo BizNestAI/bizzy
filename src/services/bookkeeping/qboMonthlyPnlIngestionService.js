@@ -552,19 +552,25 @@ export function parseProfitAndLossSummary(report, {
       else if (/^net other income$/.test(norm)) totals.net_other_income = amount;
       else if (/^net income$|^net profit$/.test(norm)) totals.net_profit = amount;
     }
-    if (isLeafAccountRow(row) && amount !== null) {
+    // QBO puts amounts posted directly to a parent account in its Header.
+    // Its Summary includes the children too, so never use that subtotal here.
+    const accountCols = isLeafAccountRow(row) ? row.ColData : row?.Header?.ColData;
+    const accountAmount = Array.isArray(accountCols) && accountCols.length > 1
+      ? amountFromColData(accountCols.slice(1))
+      : null;
+    if (accountAmount !== null) {
       const section = classifyAccountSection(ancestors);
       if (section) {
         const key = sectionKeyForAccountType(section);
         if (key) sectionState[key].accountCount += 1;
-        const firstCol = firstColData(row);
+        const firstCol = accountCols[0];
         accountRows.push({
           qbo_account_id: firstCol?.id ? String(firstCol.id) : null,
           account_name: label || "Unresolved account",
           account_path: label || null,
           account_type: section,
           account_subtype: null,
-          total_amount: amount,
+          total_amount: accountAmount,
           display_order: displayOrder,
           metadata: {
             qbo_report_row_type: row?.type || null,
@@ -1336,11 +1342,6 @@ function nearestAccountContext(ancestors = []) {
     }
   }
   return null;
-}
-
-function firstColData(row) {
-  const col = row?.ColData?.[0] || row?.Header?.ColData?.[0] || row?.Summary?.ColData?.[0] || null;
-  return col || null;
 }
 
 function amountFromColData(cols = []) {
