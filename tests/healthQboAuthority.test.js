@@ -78,8 +78,8 @@ test("manual Health refresh is bounded to the selected month QBO sync", () => {
   assert.match(dashboard, /body: \{ business_id: businessId, year, month \}/);
   assert.match(dashboard, /const startSelectedWindowImport = async \(\) =>/);
   assert.match(dashboard, /\/api\/qbo\/backfill\/start/);
-  assert.match(dashboard, /anchor_year: year/);
-  assert.match(dashboard, /anchor_month: month/);
+  assert.match(dashboard, /anchor_year: historyYear/);
+  assert.match(dashboard, /anchor_month: historyMonth/);
   assert.match(dashboard, /force: false/);
   assert.match(dashboard, /Import from QuickBooks|Refresh/);
 });
@@ -96,7 +96,7 @@ test("QBO financial Health refresh runs in background without user session", () 
   assert.match(financialCron, /from\("quickbooks_tokens"\)/);
   assert.match(financialCron, /refreshMonthlyQboFinancialSnapshot/);
   assert.match(financialCron, /setInterval\(\(\) =>/);
-  assert.match(server, /startQboFinancialHealthCron\(\)/);
+  assert.match(server, /startBackgroundWorkers\(\{ workers: \[[\s\S]*startQboFinancialHealthCron,/);
   assert.match(qboSync, /refreshMonthlyQboFinancialSnapshot/);
   assert.doesNotMatch(financialCron, /requireAuth|req\.auth|user_id/);
 });

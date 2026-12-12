@@ -127,7 +127,6 @@ function AccountingDashboard() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [syncError, setSyncError] = useState("");
-  const [refreshNotice, setRefreshNotice] = useState("");
   const [financialRefreshVersion, setFinancialRefreshVersion] = useState(0);
   const [dataLoadError, setDataLoadError] = useState("");
   const [availableMonths, setAvailableMonths] = useState([]);
@@ -171,6 +170,11 @@ function AccountingDashboard() {
   const qbState = integrationManager?.getStatus?.('quickbooks') || {};
   const qbStatus = qbState?.status || (adminView.active ? 'loading' : 'disconnected');
   const qbStatusLoading = adminView.active && ['loading', 'connecting'].includes(qbStatus);
+  // History setup follows today's month, independently of the month being viewed.
+  const historyNow = new Date();
+  const historyYear = historyNow.getFullYear();
+  const historyMonth = historyNow.getMonth() + 1;
+  const historyPeriodLabel = historyNow.toLocaleString(undefined, { month: 'short', year: 'numeric' });
   const periodValue = `${year || new Date().getFullYear()}-${padMonth(month || new Date().getMonth() + 1)}`;
   const periodLabel = useCallback(
     () => {
@@ -327,6 +331,15 @@ function AccountingDashboard() {
   }, [businessId, userId, year, month, financialRefreshVersion, snapshotScope]);
 
   // Poll backfill job status when connected (lightweight)
+  const previousBackfillStatus = useRef(null);
+  useEffect(() => {
+    const wasRunning = ["queued", "running"].includes(previousBackfillStatus.current);
+    previousBackfillStatus.current = backfillStatus?.status;
+    if (wasRunning && backfillStatus?.status && !["queued", "running"].includes(backfillStatus.status)) {
+      setFinancialRefreshVersion((version) => version + 1);
+    }
+  }, [backfillStatus?.status]);
+
   useEffect(() => {
     let alive = true;
     async function loadBackfill() {
@@ -351,7 +364,7 @@ function AccountingDashboard() {
   useEffect(() => {
     let alive = true;
     async function loadWindowCoverage() {
-      if (!businessId || !year || !month || adminView.active || qbStatus !== "connected") {
+      if (!businessId || !historyYear || !historyMonth || adminView.active || qbStatus !== "connected") {
         if (alive) {
           setWindowCoverage(null);
           setWindowCoverageError("");
@@ -361,8 +374,8 @@ function AccountingDashboard() {
       try {
         const params = new URLSearchParams({
           business_id: businessId,
-          year: String(year),
-          month: String(month),
+          year: String(historyYear),
+          month: String(historyMonth),
           window: "12",
         });
         const res = await safeFetch(`/api/accounting/health/window-coverage?${params.toString()}`, {
@@ -374,12 +387,12 @@ function AccountingDashboard() {
       } catch {
         if (!alive) return;
         setWindowCoverage((prev) => prev || null);
-        setWindowCoverageError("Unable to read chart history coverage right now.");
+        setWindowCoverageError("Unable to read QuickBooks history coverage right now.");
       }
     }
     loadWindowCoverage();
     return () => { alive = false; };
-  }, [adminView.active, businessId, qbStatus, year, month, financialRefreshVersion, backfillStatus?.status]);
+  }, [adminView.active, businessId, qbStatus, historyYear, historyMonth, financialRefreshVersion, backfillStatus?.status]);
 
   if (loading) return null;
   if (!businessId) return <div className="text-rose-400 p-4">Select a business to view financials.</div>;
@@ -393,8 +406,8 @@ function AccountingDashboard() {
   }
   const qbConnected = qbStatus === 'connected';
   const selectedBackfillMatches = Boolean(
-    Number(backfillStatus?.anchor?.year) === Number(year) &&
-    Number(backfillStatus?.anchor?.month) === Number(month)
+    Number(backfillStatus?.anchor?.year) === historyYear &&
+    Number(backfillStatus?.anchor?.month) === historyMonth
   );
   const backfillRunning = qbConnected && selectedBackfillMatches && ["queued", "running"].includes(backfillStatus?.status);
   const selectedWindowComplete = windowCoverage?.complete === true;
@@ -433,7 +446,6 @@ function AccountingDashboard() {
     refreshInFlightRef.current = true;
     setRefreshing(true);
     setSyncError("");
-    setRefreshNotice("");
     setDataLoadError("");
     if (import.meta.env.MODE !== "production") {
       console.info("[AccountingDashboard] Health refresh requested", {
@@ -513,14 +525,20 @@ function AccountingDashboard() {
         body: {
           business_id: businessId,
           months: 12,
-          anchor_year: year,
-          anchor_month: month,
-          source: "health_selected_window_import",
+          anchor_year: historyYear,
+          anchor_month: historyMonth,
+          source: "health_current_window_import",
           force: false,
         },
       });
       setBackfillStatus(res || { status: "queued", months_done: 0, months_total: 12 });
-      setRefreshNotice(`Importing missing QuickBooks history for the 12-month window ending ${periodLabel()}.`);
+      window.dispatchEvent(new CustomEvent("bizzy:toast", {
+        detail: {
+          severity: "success",
+          title: `Importing missing QuickBooks history for the 12-month window ending ${historyPeriodLabel}.`,
+          timeout: 4000,
+        },
+      }));
       setFinancialRefreshVersion((version) => version + 1);
     } catch (error) {
       setBackfillWarning("Unable to start historical import. Please try again.");
@@ -705,12 +723,6 @@ function AccountingDashboard() {
           </div>
         ) : null}
 
-        {refreshNotice && !dataLoadError ? (
-          <div className="rounded-2xl border border-emerald-400/30 bg-[rgba(49,211,159,0.08)] px-4 py-3 text-emerald-100 text-sm">
-            {refreshNotice}
-          </div>
-        ) : null}
-
         {backfillWarning ? (
           <div className="rounded-2xl border border-amber-500/40 bg-[rgba(255,209,143,0.08)] px-4 py-3 text-amber-100 text-sm">
             {backfillWarning}
@@ -737,7 +749,7 @@ function AccountingDashboard() {
         {showHistoryImportCta ? (
           <div className="rounded-2xl border border-[rgba(255,255,255,0.12)] bg-[rgba(0,0,0,0.28)] px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-sm text-white/88">Need more chart history for {periodLabel()}?</div>
+              <div className="text-sm text-white/88">Import missing QuickBooks history through {historyPeriodLabel}?</div>
               <div className="text-xs text-white/55">
                 {selectedWindowCoverageCount} of {selectedWindowTotal} months imported
                 {selectedWindowMissingMonths.length

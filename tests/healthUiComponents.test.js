@@ -122,3 +122,37 @@ test('initial period resolution shows the Health layout skeleton instead of a te
     assert.equal(r.root.findAllByProps({ className: 'health-skeleton health-kpi-skeleton' }).length, 3);
   } finally { await close(r); }
 });
+
+test('history coverage and import stay anchored to today while browsing older months', async () => {
+  setup();
+  const normal = globalThis.__healthTest.fetch;
+  const calls = [];
+  let complete = true;
+  globalThis.__healthTest.period = { year: 2025, month: 12 };
+  globalThis.__healthTest.fetch = async (url, options) => {
+    calls.push({ url, options });
+    if (url.includes('window-coverage')) return { complete, covered_count: complete ? 12 : 11, months_total: 12, missing_months: complete ? [] : ['2026-01'] };
+    if (url.includes('/backfill/start')) return { status: 'completed' };
+    return normal(url, options);
+  };
+  const previousWindow = globalThis.window, events = [];
+  globalThis.window = { dispatchEvent: event => { events.push(event); return true; } };
+  const r = await mount(C.Page);
+  try {
+    const now = new Date();
+    const coverage = new URL(calls.find(call => call.url.includes('window-coverage')).url, 'http://localhost');
+    assert.equal(coverage.searchParams.get('year'), String(now.getFullYear()));
+    assert.equal(coverage.searchParams.get('month'), String(now.getMonth() + 1));
+    assert.doesNotMatch(text(r), /Import missing QuickBooks history through/);
+    complete = false;
+    // A refresh reloads coverage, without changing the older selected month.
+    await act(async () => r.root.findAllByType('button').find(n => n.props['aria-label'] === 'Refresh live data').props.onClick());
+    await act(async () => r.root.findAllByType('button').find(n => n.children.includes('Import missing history')).props.onClick());
+    const request = calls.find(call => call.url.includes('/backfill/start')).options.body;
+    assert.equal(request.anchor_year, now.getFullYear());
+    assert.equal(request.anchor_month, now.getMonth() + 1);
+    const toast = events.find(event => event.detail.title.startsWith('Importing missing'));
+    assert.equal(toast.detail.timeout, 4000);
+    assert.doesNotMatch(text(r), /Importing missing QuickBooks history/);
+  } finally { await close(r); globalThis.window = previousWindow; }
+});
