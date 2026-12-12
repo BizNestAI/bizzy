@@ -135,3 +135,19 @@ test("canonical account selection reaches the unchanged categorization client as
   assert.equal(JSON.parse(captured.options.body).items[0].newAccountName, "Subscriptions");
   assert.equal(captured.options.headers.get("x-business-id"), "a");
 });
+
+test('feed navigation keeps the same business COA loader and does not flash a warning during reload', async () => {
+ let hook, calls=0, resolve;
+ const load=async()=>{calls++;return calls===1?{accounts:[{id:'47'}]}:new Promise(done=>{resolve=done;});};
+ function Harness({page,bank}) { void page;void bank;const result=useBookkeepingChartOfAccounts({businessId:'a',load});hook=result;const {reload}=result;React.useEffect(()=>{void reload();},[reload]);return null; }
+ let renderer;
+ await act(async()=>{renderer=create(React.createElement(Harness,{page:1,bank:'checking'}));});
+ assert.equal(calls,1);assert.equal(hook.ready,true);
+ await act(async()=>{renderer.update(React.createElement(Harness,{page:3,bank:'amex'}));});
+ assert.equal(calls,1);assert.equal(hook.ready,true);assert.equal(hook.error,'');
+ await act(async()=>{void hook.reload();});
+ assert.equal(hook.loading,true);assert.equal(hook.error,'');
+ await act(async()=>{resolve({accounts:[{id:'47'}]});});
+ assert.equal(hook.ready,true);assert.equal(hook.error,'');
+ await act(async()=>{renderer.unmount();});
+});

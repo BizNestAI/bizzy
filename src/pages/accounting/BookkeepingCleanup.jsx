@@ -1063,6 +1063,11 @@ function BookkeepingCleanup() {
   const ccPaymentAccountsRequestRef = useRef(0);
   const [autoPostStatus, setAutoPostStatus] = useState(null);
   const [loadingAutoPost, setLoadingAutoPost] = useState(false);
+  const [autoPostReadError, setAutoPostReadError] = useState(null);
+  const autoPostReadSequence = useRef(0);
+  const autoPostReadScope = `${businessId}:${adminView.active}:${adminView.expiresAt || ""}`;
+  const autoPostReadScopeRef = useRef(autoPostReadScope);
+  autoPostReadScopeRef.current = autoPostReadScope;
   const [savingAutoPost, setSavingAutoPost] = useState(false);
   const [autoPostConfirmOpen, setAutoPostConfirmOpen] = useState(false);
   const [autoPostScopeDate, setAutoPostScopeDate] = useState("");
@@ -1253,23 +1258,21 @@ function BookkeepingCleanup() {
 
   const loadAutoPostStatus = useCallback(async () => {
     if (!businessId || usingDemo) return;
+    const sequence = ++autoPostReadSequence.current;
+    const isCurrent = () => autoPostReadScopeRef.current === autoPostReadScope && autoPostReadSequence.current === sequence;
     setLoadingAutoPost(true);
+    setAutoPostReadError(null);
     try {
       const res = await getAutoPostStatus(businessId,{handledAdmissionVersion:2});
-      setAutoPostStatus(res || null);
+      if (isCurrent()) setAutoPostStatus(res || null);
     } catch (e) {
+      if (!isCurrent()) return;
       console.warn("[bookkeeping] auto-post status fetch failed", e?.message || e);
-      window.dispatchEvent(new CustomEvent("bizzy:toast", {
-        detail: {
-          severity: "error",
-          title: "Auto-post status unavailable",
-          body: "Auto-post status couldn't be loaded. Please try again.",
-        },
-      }));
+      setAutoPostReadError({ scope: autoPostReadScope });
     } finally {
-      setLoadingAutoPost(false);
+      if (isCurrent()) setLoadingAutoPost(false);
     }
-  }, [businessId, usingDemo]);
+  }, [businessId, usingDemo, autoPostReadScope]);
 
   const updateAutoPost = useCallback(async ({
     enabled,
@@ -3192,7 +3195,7 @@ function BookkeepingCleanup() {
       setAccounts(loadedAccounts);
       writeAccountCardCache(businessId, loadedAccounts);
       setLastSyncAt(res?.meta?.last_sync_at || null);
-      if (!accountFilter && !booksProgressScopeRef.current.accountFilter && loadedAccounts.length) {
+      if (!booksProgressScopeRef.current.accountFilter && loadedAccounts.length) {
         const defaultAccount = loadedAccounts.find((account) => account.connection_state === "connected") || loadedAccounts[0];
         const key = getAcctKey(defaultAccount);
         if (key) setAccountFilter(key);
@@ -3206,7 +3209,7 @@ function BookkeepingCleanup() {
     } finally {
       if (booksProgressScopeRef.current.businessId === businessId) setLoadingAccounts(false);
     }
-  }, [accountFilter, businessId, usingDemo]);
+  }, [businessId, usingDemo]);
 
   const admissionRefreshNeeded=shouldRefreshAdmission(autoPostStatus);
   const admissionHasNotice=Boolean(admissionNotice(autoPostStatus));
@@ -3931,9 +3934,14 @@ function BookkeepingCleanup() {
         </div>
       )}
 
-      {!usingDemo && coaError ? <div role="alert" className="mb-3 text-sm text-amber-200">
+      {!usingDemo && autoPostReadError?.scope === autoPostReadScope ? <div role="status" className="mb-3 text-sm text-slate-400">
+        Auto-post status couldn't refresh. Your setting hasn't been changed.
+        <button type="button" onClick={loadAutoPostStatus} className="ml-3 underline">Retry status</button>
+      </div> : null}
+
+      {!usingDemo && coaError ? <div role="status" className="mb-3 text-sm text-slate-400">
         {coaError}
-        <button type="button" onClick={reloadCoa} className="ml-3 underline">Retry Chart of Accounts</button>
+        <button type="button" onClick={reloadCoa} className="ml-3 underline">Retry categories</button>
       </div> : null}
 
       {!usingDemo ? <ProcessingProgressNotice key={`${businessId}:${accountFilter}`} run={runProgress.run} error={runProgress.error}

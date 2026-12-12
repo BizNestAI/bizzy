@@ -283,3 +283,15 @@ test("Books Review transaction loading is database-bounded before pagination", (
   assert.match(countsBody, /countBookkeepingTransactions/);
   assert.match(countsBody, /Promise\.all/);
 });
+
+test('bank selection does not restart business-wide COA and auto-post setup reads', () => {
+ const source=readFileSync(join(root,'src/pages/accounting/BookkeepingCleanup.jsx'),'utf8');
+ const loader=source.slice(source.indexOf('  const reloadAccounts ='),source.indexOf('  }, [businessId, usingDemo]);',source.indexOf('  const reloadAccounts ='))+40);
+ assert.match(loader,/booksProgressScopeRef\.current\.accountFilter/);
+ assert.doesNotMatch(loader,/\[accountFilter,/);
+ assert.match(loader,/\[businessId, usingDemo\]/);
+ const status=source.slice(source.indexOf('  const loadAutoPostStatus ='),source.indexOf('  const updateAutoPost ='));
+ assert.doesNotMatch(status,/dispatchEvent|bizzy:toast/);
+ assert.match(status,/isCurrent\(\)/);
+ assert.match(source,/coaError \? <div role="status" className="mb-3 text-sm text-slate-400"/);
+});

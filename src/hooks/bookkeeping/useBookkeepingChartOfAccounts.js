@@ -19,7 +19,7 @@ export function useBookkeepingChartOfAccounts({ businessId, accessScope = "custo
       setState({ scope, accounts: result.accounts, loading: false, error: "", meta: result.meta });
     } catch {
       if (currentScope.current !== scope || request !== generation.current) return;
-      setState({ scope, accounts: [], loading: false, error: "QuickBooks Chart of Accounts couldn't be loaded. Retry before categorizing." });
+      setState({ scope, accounts: [], loading: false, error: "Categories are temporarily unavailable. Retry loading categories before categorizing." });
     }
   }, [businessId, demo, load, scope]);
   useEffect(() => () => { generation.current += 1; }, [scope]);
