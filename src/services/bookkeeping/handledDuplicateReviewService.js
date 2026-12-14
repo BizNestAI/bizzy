@@ -83,8 +83,13 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
       JSON.stringify(previous.transaction_fingerprint) === JSON.stringify(material) && previous.selected_qbo_account_id === accountId) {
     return { ok: true, review_saved: true, reused: true, message: 'Separate charge review already saved. Ready to preview posting.' };
   }
-  // Recheck's v4 authority is already durable and must not be replaced or rescheduled.
-  if (meta.distinct_charge_schedule && previous?.decision_version === 4) return { ok: true, review_saved: true, reused: true, post_after: c.post_after, message: 'Separate charge review already saved. Existing posting schedule retained.' };
+  // Retain Recheck authority only for the same reviewed evidence. A later
+  // candidate needs a fresh owner-bound decision; otherwise manual execution
+  // repeatedly sees an unreviewed candidate despite the operator confirming it.
+  if (meta.distinct_charge_schedule && previous?.decision_version === 4 &&
+      duplicateReviewSignature(previous.reviewed_candidates) === duplicateReviewSignature(reviewed)) {
+    return { ok: true, review_saved: true, reused: true, post_after: c.post_after, message: 'Separate charge review already saved. Existing posting schedule retained.' };
+  }
   const decision = { decision: 'categorize_as_new_despite_duplicate_risk', decision_version: 5, source: 'monthly_review_handled', business_id: businessId,
     transaction_id: transactionId, operator_id: actorId, decided_at: new Date().toISOString(), selected_qbo_account_id: accountId,
     transaction_fingerprint: material, duplicate_risk_acknowledged: true, acknowledgement_text: 'Verified separate settled purchase; the displayed expenses belong to other source charges.', reviewed_candidates: reviewed, reviewed_candidate_ids: reviewed.map(x => x.qbo_txn_id), request_id: crypto.randomUUID() };

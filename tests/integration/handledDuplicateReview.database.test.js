@@ -119,7 +119,7 @@ test('Monthly Review Handled buttons: adjacent-date duplicate recovery, schedule
    await verifyDistinctChargeWorker({db,businessId:business,transactionId:microOther,postAfter:new Date(Date.now()+3600000).toISOString(),first:true,amount:5.4,targetAccount:'meals',targetName:'Meals',receiptId:'2236'});
    const microReceipt=await ok(db.from('qbo_posted_transactions').select('*').eq('transaction_id',microOther).single());
    const newCandidate={qbo_txn_id:'2236',qbo_txn_type:'CreditCardCharge',txn_date:'2026-11-25',amount:5.4,source_qbo_account_id:'source-card',destination_qbo_account_id:'meals'};
-   await ok(db.from('transaction_categorizations').update({post_after:null,meta:{safe_to_auto_post:true,possible_qbo_duplicate:true,qbo_duplicate_candidates:[newCandidate],duplicate_override_decision:{decision_version:3,reviewed_candidates:[{...newCandidate,qbo_txn_id:'2216'}]}}}).eq('transaction_id',micro));
+   await ok(db.from('transaction_categorizations').update({post_after:null,meta:{safe_to_auto_post:true,possible_qbo_duplicate:true,qbo_duplicate_candidates:[newCandidate],distinct_charge_schedule:{fingerprint:'prior-recheck',qbo_txn_id:'2216',post_after:'2026-12-12T12:00:00Z'},duplicate_override_decision:{decision_version:4,source:'posting_eligibility_distinct_charge',reviewed_candidates:[{...newCandidate,qbo_txn_id:'2216'}]}}}).eq('transaction_id',micro));
    const microButtons=buttonFor(micro,'meals',[newCandidate]);
    await assert.rejects(()=>reviewHandledDuplicate({db,businessId:business,transactionId:micro,actorId:randomUUID(),accountId:'meals',candidates:[newCandidate],confirmed:true}));
    await assert.rejects(()=>reviewHandledDuplicate({db,businessId:randomUUID(),transactionId:micro,actorId:actor,accountId:'meals',candidates:[newCandidate],confirmed:true}));
@@ -134,6 +134,10 @@ test('Monthly Review Handled buttons: adjacent-date duplicate recovery, schedule
    await ok(db.from('bookkeeping_posting_jobs').update({lease_owner:null,lease_expires_at:null}).eq('transaction_id',micro));
    await microButtons.confirm();assert.match(microButtons.state.errors[micro],/review saved/);
    const reviewedMicro=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',micro).single());
+   assert.equal(reviewedMicro.meta.duplicate_override_decision.decision_version,5);
+   assert.equal(reviewedMicro.meta.duplicate_override_decision.reviewed_candidates[0].qbo_txn_id,'2236');
+   assert.equal(reviewedMicro.meta.duplicate_review_history[0].decision_version,4);
+   assert.deepEqual(reviewedMicro.meta.distinct_charge_schedule,beforeReview.meta.distinct_charge_schedule);
    assert.equal(reviewedMicro.status,'approved');assert.equal(reviewedMicro.post_after,null);assert.equal(reviewedMicro.meta.duplicate_review_history.length,1);
    await microButtons.confirm();assert.match(microButtons.state.errors[micro],/already saved/);
    await microButtons.preview();assert.ok(microButtons.state.modal?.transaction.posting_preview.preview_token,JSON.stringify(microButtons.state));
