@@ -311,7 +311,7 @@ export default function ReconciliationRunHistory({
       {historyError ? <p role="alert" className="mt-3 text-sm text-amber-200">{historyError}</p> : null}
       {hasOlderMonths || historyError ? (
         <button type="button" disabled={loading} onClick={onLoadOlder} aria-busy={loading}
-          className="mt-4 inline-flex items-center gap-2.5 rounded-full border border-white/20 px-4 py-2 text-sm text-slate-100 transition-colors disabled:cursor-wait disabled:border-emerald-300/25">
+          className="mt-4 inline-flex items-center gap-2.5 rounded-full border border-white/20 px-4 py-2 text-sm text-slate-100 transition-colors disabled:cursor-default disabled:border-emerald-300/25">
           {loading ? (
             <Loader2 aria-hidden="true" className="h-4 w-4 text-emerald-200 motion-safe:animate-spin motion-reduce:animate-none" />
           ) : null}
