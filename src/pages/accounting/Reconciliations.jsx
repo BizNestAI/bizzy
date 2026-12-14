@@ -12,6 +12,11 @@ import {
 } from "../../services/bookkeeping/bookkeepingClient.js";
 import { sortMonthlyReconciliationRows } from "../../services/bookkeeping/reconciliationAuditSort.js";
 
+import { readModuleSnapshot, writeModuleSnapshot, moduleCacheGeneration, moduleCacheVersion, moduleSessionIdentity } from "../../services/modules/moduleSessionCache.js";
+
+const HISTORY_CACHE_SCOPE = (businessId) => ({ businessId, view: "reconciliation-month-history" });
+const HISTORY_CACHE_TTL = 60_000;
+
 function firstNonEmpty(...values) {
   return values.find((value) => value !== undefined && value !== null && value !== "") ?? null;
 }
@@ -294,16 +299,41 @@ export default function Reconciliations() {
     []
   );
 
-  const loadRunHistory = useCallback(async (before = null) => {
+  const loadRunHistory = useCallback(async (before = null, reuseFresh = false) => {
     if (!businessId || usingDemoData) return;
     const request = ++historyRequestRef.current;
+    const epoch = moduleCacheGeneration();
+    const version = moduleCacheVersion("financials", businessId);
+    const identity = moduleSessionIdentity();
+    const scope = HISTORY_CACHE_SCOPE(businessId);
+    const cached = readModuleSnapshot("financials", scope);
+    if (!before && cached) {
+      setRunHistory(cached.data.months);
+      setHasOlderMonths(cached.data.hasMore);
+      setLoadingRunHistory(false);
+      if (reuseFresh && Date.now() - cached.updatedAt < HISTORY_CACHE_TTL) return;
+    }
     setLoadingRunHistory(true);
     setHistoryError(null);
     try {
-      const res = await getReconciliationsMonths(businessId, { limit: 6, before });
+      let res = await getReconciliationsMonths(businessId, { limit: 6, before });
+      // Refresh every previously loaded page, retaining the complete list until ready.
+      if (!before && cached) {
+        let refreshed = [...(res.months || [])];
+        while (res.has_more && refreshed.length < cached.data.months.length) {
+          res = await getReconciliationsMonths(businessId, { limit: 6, before: refreshed.at(-1).period_key });
+          if (!res.months?.length) break;
+          refreshed.push(...res.months);
+        }
+        res = { ...res, months: refreshed };
+      }
+      if (epoch !== moduleCacheGeneration() || version !== moduleCacheVersion("financials", businessId) || identity !== moduleSessionIdentity()) return;
       if (request !== historyRequestRef.current) return;
       const months = Array.isArray(res?.months) ? res.months : [];
-      setRunHistory((previous) => before ? [...previous, ...months.filter((month) => !previous.some((row) => row.period_key === month.period_key))] : months);
+      const previous = before ? (cached?.data.months || []) : [];
+      const combined = [...previous, ...months.filter((month) => !previous.some((row) => row.period_key === month.period_key))];
+      writeModuleSnapshot("financials", scope, { months: combined, hasMore: res?.has_more === true });
+      setRunHistory(combined);
       setHasOlderMonths(res?.has_more === true);
       setSelectedRunId((current) => {
         if (before && current) return current;
@@ -413,7 +443,7 @@ export default function Reconciliations() {
     if (usingDemoData) return;
     setRunHistory([]);
     setHasOlderMonths(false);
-    loadRunHistory();
+    loadRunHistory(null, true);
     return () => { historyRequestRef.current += 1; };
   }, [loadRunHistory, usingDemoData]);
 
