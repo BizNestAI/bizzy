@@ -223,7 +223,7 @@ export function CoaDropdown({
               >
                 {onResolutionChange ? (
                   <div className="border-b border-emerald-400/20 bg-emerald-950/15 py-1">
-                    {resolutionOptions.filter(([id]) => id !== "categorize_new").map(([id, label]) => (
+                    {resolutionOptions.map(([id, label]) => (
                       <button
                         key={id}
                         type="button"
