@@ -45,3 +45,19 @@ test('a changed candidate keeps the Handled acknowledgement checkbox enabled',()
  assert.match(table,/checked=\{duplicateRiskAcknowledged\} disabled=\{duplicateDecisionSaved \|\| requestActive\}/);
  assert.doesNotMatch(table,/disabled=\{Boolean\(row.meta\?\.duplicate_override_decision\) \|\| requestActive\}/);
 });
+
+test('review authority covers all ordinary posting rails and still rejects unsupported workflows',async()=>{
+ const {isRejectedSoftDuplicateCandidate}=await import('../src/jobs/booksPost.cron.js');
+ const {isSupportedDuplicateReviewCandidate}=await import('../src/services/bookkeeping/duplicateReviewEvidence.js');
+ for(const type of ['Purchase','CreditCardCharge','CreditCardCredit','Deposit','Check']) {
+  const credit=['Deposit','CreditCardCredit'].includes(type);
+  const current={...candidate,qbo_txn_type:type,conflict_transaction_id:'other'};
+  const item={business_id:'business',transaction_id:'source',date:'2026-11-24',amount:credit?5.4:-5.4,direction:credit?'INFLOW':'OUTFLOW',plaid_account_id:'bank',final_qbo_account_id:'meals'};
+  item.meta={duplicate_override_decision:{decision_version:5,source:'monthly_review_handled',business_id:item.business_id,transaction_id:item.transaction_id,selected_qbo_account_id:'meals',transaction_fingerprint:{date:item.date,amount:item.amount,direction:item.direction,plaid_account_id:'bank'},reviewed_candidates:[{...current,consumed_by_another_transaction:true}]}};
+  assert.equal(isSupportedDuplicateReviewCandidate(current),true,type);
+  assert.equal(isRejectedSoftDuplicateCandidate(item,current,{manual:true}),true,type);
+  assert.equal(isRejectedSoftDuplicateCandidate(item,{...current,review_owner_changed:true},{manual:true}),false,type);
+  assert.equal(isRejectedSoftDuplicateCandidate(item,{...current,deterministic:true},{manual:true}),false,type);
+ }
+ for(const type of ['Transfer','JournalEntry','Payment','SalesReceipt','Unknown'])assert.equal(isSupportedDuplicateReviewCandidate({qbo_txn_type:type}),false,type);
+});

@@ -1,7 +1,7 @@
 import { isQboPurchaseCredit } from "./qboPurchaseDirection.js";
 import crypto from 'node:crypto';
 
-import { reviewedCandidateIdentity, duplicateReviewSignature } from './duplicateReviewEvidence.js';
+import { reviewedCandidateIdentity, duplicateReviewSignature, isSupportedDuplicateReviewCandidate } from './duplicateReviewEvidence.js';
 function fail(code) { throw Object.assign(new Error(code), { code, status: 409 }); }
 async function value(query) { const { data, error } = await query; if (error) throw error; return data; }
 
@@ -18,9 +18,9 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
   if (!['approved', 'auto_approved', 'handled', 'failed'].includes(c.status)) fail('transaction_not_handled');
   const current = c.meta?.qbo_duplicate_candidates || [];
   if (!current.length || !current.every(candidate => (candidates || []).some(shown => duplicateReviewSignature([shown]) === duplicateReviewSignature([candidate])))) fail('duplicate_candidate_changed_review_again');
-  if (current.some(x => x.deterministic === true || !['purchase'].includes(reviewedCandidateIdentity(x).type))) fail('duplicate_override_protected_candidate');
+  if (current.some(x => x.deterministic === true || !isSupportedDuplicateReviewCandidate(x))) fail('duplicate_override_protected_candidate');
   const bank = await value(db.from('bank_transactions').select('*').eq('business_id', businessId).eq('id', transactionId).single());
-  if (bank.pending !== false || bank.direction !== 'OUTFLOW' || Number(bank.amount) >= 0 || bank.is_archived || c.is_archived) fail('settled_outflow_required');
+  if (bank.pending !== false || !['OUTFLOW','INFLOW'].includes(bank.direction) || !Number.isFinite(Number(bank.amount)) || Number(bank.amount) === 0 || (bank.direction === 'INFLOW') !== (Number(bank.amount) > 0) || bank.is_archived || c.is_archived) fail('settled_transaction_required');
   const [intent, job, attempts, matches, commands] = await Promise.all([
     value(db.from('qbo_posted_transactions').select('*').eq('business_id', businessId).eq('transaction_id', transactionId).maybeSingle()),
     value(db.from('bookkeeping_posting_jobs').select('*').eq('business_id', businessId).eq('transaction_id', transactionId).maybeSingle()),
@@ -62,19 +62,21 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
     const shown = (candidates || []).find(x => reviewedCandidateIdentity(x).id === reviewedCandidateIdentity(candidate).id);
     if (priorOwner && priorOwner !== other.id && shown?.conflict_transaction_id !== other.id) fail('duplicate_candidate_owner_changed');
     const identity = reviewedCandidateIdentity(candidate);
-    const counterpartCredit = isQboPurchaseCredit(receipt.response);
-    const counterpartAmount = counterpartCredit ? Math.abs(Number(bank.amount)) : Number(bank.amount);
+    const receiptType = reviewedCandidateIdentity({qbo_txn_type:receipt.qbo_txn_type}).type;
+    if (receiptType !== identity.type && !(identity.type === 'creditcardcredit' && receiptType === 'purchase' && isQboPurchaseCredit(receipt.response))) fail('distinct_charge_counterpart_changed');
+    const counterpartCredit = identity.type === 'deposit' || identity.type === 'creditcardcredit' || isQboPurchaseCredit(receipt.response);
+    const counterpartAmount = (counterpartCredit ? 1 : -1) * Math.abs(Number(bank.amount));
     const counterpartDirection = counterpartCredit ? 'INFLOW' : 'OUTFLOW';
     if (other.pending !== false || other.is_archived || !other.plaid_transaction_id || other.plaid_transaction_id === bank.plaid_transaction_id ||
         other.plaid_account_id !== bank.plaid_account_id || other.plaid_env !== bank.plaid_env || Number(other.amount) !== counterpartAmount || other.direction !== counterpartDirection ||
         identity.date !== other.date || identity.amount_minor !== Math.round(Math.abs(Number(other.amount)) * 100) ||
         String(receipt.response.Id) !== identity.id || receipt.response.TxnDate !== identity.date ||
         Math.round(Number(receipt.response.TotalAmt) * 100) !== identity.amount_minor ||
-        receipt.response.AccountRef?.value !== candidate.source_qbo_account_id) fail('distinct_charge_counterpart_changed');
+        (identity.type === 'deposit' ? receipt.response.DepositToAccountRef?.value : receipt.response.AccountRef?.value) !== candidate.source_qbo_account_id) fail('distinct_charge_counterpart_changed');
     oppositeDirectionReceipt ||= counterpartCredit;
     reviewed.push({ ...candidate, consumed_by_another_transaction: true, informational_only: true, conflict_transaction_id: other.id });
   }
-  if (c.status === 'failed' && !meta.distinct_charge_schedule && !oppositeDirectionReceipt) {
+  if (c.status === 'failed' && bank.direction === 'OUTFLOW' && !meta.distinct_charge_schedule && !oppositeDirectionReceipt) {
     const preview = await value(db.rpc('inspect_distinct_charge_schedule', { p_business_id: businessId, p_transaction_id: transactionId, p_env: env }));
     if (preview.reason) fail(preview.reason);
     const result = await value(db.rpc('schedule_reviewed_distinct_charge', {

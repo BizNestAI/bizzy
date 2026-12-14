@@ -1,3 +1,4 @@
+import { reviewedCandidateIdentity, isSupportedDuplicateReviewCandidate } from "../services/bookkeeping/duplicateReviewEvidence.js";
 import { qboPurchaseDirectionMatches } from "../services/bookkeeping/qboPurchaseDirection.js";
 import { statementPendingWorkflowRow } from "../services/bookkeeping/statementPendingAuthority.js";
 import { continueAutoPostAdmissions } from "../services/bookkeeping/autoPostAdmission.js";
@@ -745,10 +746,10 @@ export function isRejectedSoftDuplicateCandidate(item = {}, candidate = {}, { ma
         durableDecision.selected_qbo_account_id !== item.final_qbo_account_id || candidate.deterministic === true || candidate.review_owner_changed === true ||
         material.date !== item.date || Number(material.amount) !== Number(item.amount) ||
         material.plaid_account_id !== item.plaid_account_id || material.direction !== item.direction) return false;
-    const purchaseType = value => ["purchase", "creditcardcharge"].includes(String(value || "").toLowerCase());
+    const compatibleType = (a, b) => isSupportedDuplicateReviewCandidate(a) && reviewedCandidateIdentity(a).type === reviewedCandidateIdentity(b).type;
     return (durableDecision.reviewed_candidates || []).some(reviewed =>
       reviewed.consumed_by_another_transaction === true && reviewed.qbo_txn_id === candidate.qbo_txn_id &&
-      purchaseType(reviewed.qbo_txn_type) && purchaseType(candidate.qbo_txn_type) &&
+      compatibleType(reviewed, candidate) &&
       reviewed.txn_date === candidate.txn_date && Number(reviewed.amount) === Number(candidate.amount) &&
       reviewed.source_qbo_account_id === candidate.source_qbo_account_id &&
       reviewed.destination_qbo_account_id === candidate.destination_qbo_account_id);

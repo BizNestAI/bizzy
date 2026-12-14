@@ -16,7 +16,8 @@ let ready=false;
 function sql(text){return docker(['exec','-i',container,'psql','-U',ready?'postgres':'supabase_admin','-d','postgres','-v','ON_ERROR_STOP=1','-Atq'],text);}
 function seedAuthUser(id){docker(['exec','-i',container,'psql','-U','supabase_admin','-d','postgres','-v','ON_ERROR_STOP=1'],`insert into auth.users(id) values('${id}');`);}
 async function ok(query){const r=await query;assert.equal(r.error,null,JSON.stringify(r.error));return r.data;}
-for (const refundCounterpart of [false, true]) test(`refund counterpart ${refundCounterpart}: Monthly Review Handled buttons: adjacent-date duplicate recovery, scheduled posting and receipt replay with real PostgreSQL`,{timeout:90000},async ()=>{
+for (const mode of ['charge', 'refund', 'deposit']) test(`recovery rail ${mode}: Monthly Review Handled buttons: adjacent-date duplicate recovery, scheduled posting and receipt replay with real PostgreSQL`,{timeout:90000},async ()=>{
+ const refundCounterpart=mode==='refund',depositCase=mode==='deposit';
  ready=false;
  try{
   docker(['network','create','--internal',network]);
@@ -114,19 +115,24 @@ for (const refundCounterpart of [false, true]) test(`refund counterpart ${refund
    // MicroMart: an already-posted Nov 25 source and a Nov 24 source whose
    // review was saved before discovery returned different candidates.
    const microOther=randomUUID(),micro=randomUUID();
-   await ok(db.from('qbo_accounts_cache').insert({business_id:business,realm_id:'museum-realm',qbo_env:'production',qbo_account_id:'meals',name:'Meals',account_type:'Expense'}));
-   await ok(db.from('bank_transactions').insert([microOther,micro].map((id,index)=>({id,business_id:business,plaid_item_id:'card',plaid_account_id:'card',plaid_transaction_id:id,plaid_env:'production',date:index?'2026-11-24':'2026-11-25',amount:-5.4,direction:'OUTFLOW',pending:false,name:'MICRO MART 650000013ATLANTA',merchant_name:'Micromart'}))));
-   await ok(db.from('transaction_categorizations').insert([microOther,micro].map(id=>({business_id:business,transaction_id:id,status:'approved',final_qbo_account_id:'meals',final_qbo_account_name:'Meals',post_after:new Date(Date.now()+3600000).toISOString(),meta:{safe_to_auto_post:true}}))));
-   await verifyDistinctChargeWorker({db,businessId:business,transactionId:microOther,postAfter:new Date(Date.now()+3600000).toISOString(),first:true,amount:5.4,targetAccount:'meals',targetName:'Meals',receiptId:'2236'});
+   if (depositCase) {
+    await ok(db.from('plaid_qbo_account_mappings').update({qbo_account_type:'Bank'}).eq('business_id',business));
+    await ok(db.from('qbo_accounts_cache').update({account_type:'Bank'}).eq('qbo_account_id','source-card'));
+   }
+   await ok(db.from('qbo_accounts_cache').insert({business_id:business,realm_id:'museum-realm',qbo_env:'production',qbo_account_id:'meals',name:'Meals',account_type:depositCase?'Other Income':'Expense'}));
+   await ok(db.from('bank_transactions').insert([microOther,micro].map((id,index)=>({id,business_id:business,plaid_item_id:'card',plaid_account_id:'card',plaid_transaction_id:id,plaid_env:'production',date:index?'2026-11-24':'2026-11-25',amount:depositCase?5.4:-5.4,direction:depositCase?'INFLOW':'OUTFLOW',pending:false,name:'MICRO MART 650000013ATLANTA',merchant_name:'Micromart'}))));
+   await ok(db.from('transaction_categorizations').insert([microOther,micro].map(id=>({business_id:business,transaction_id:id,status:'approved',decided_at:depositCase?'2026-11-26T00:00:00Z':null,final_qbo_account_id:'meals',final_qbo_account_name:'Meals',post_after:new Date(Date.now()+3600000).toISOString(),meta:{safe_to_auto_post:true,...(depositCase?{final_categorization:{source:'admin_manual',actor_id:actor,approved_at:'2026-11-26T00:00:00Z'},incoming_deposit_resolution:{resolution:'categorize_as_new',selected_qbo_account_id:'meals'},manual_posting_identity:JSON.parse(sql(`select public.canonical_manual_posting_identity('${business}','${id}','meals','${actor}','admin','production')`))}:{})}}))));
+   await verifyDistinctChargeWorker({deposit:depositCase,db,businessId:business,transactionId:microOther,postAfter:new Date(Date.now()+3600000).toISOString(),first:true,amount:5.4,targetAccount:'meals',targetName:'Meals',receiptId:'2236'});
    const microReceipt=await ok(db.from('qbo_posted_transactions').select('*').eq('transaction_id',microOther).single());
    if (refundCounterpart) {
     microReceipt.response.Credit = true;
     await ok(db.from('qbo_posted_transactions').update({response:microReceipt.response}).eq('transaction_id',microOther));
     await ok(db.from('bank_transactions').update({amount:5.4,direction:'INFLOW'}).eq('id',microOther));
    }
-   const newCandidate={qbo_txn_id:'2236',qbo_txn_type:'CreditCardCharge',txn_date:'2026-11-25',amount:5.4,source_qbo_account_id:'source-card',destination_qbo_account_id:'meals'};
-   await ok(db.from('transaction_categorizations').update({post_after:null,meta:{safe_to_auto_post:true,possible_qbo_duplicate:true,qbo_duplicate_candidates:[newCandidate],distinct_charge_schedule:{fingerprint:'prior-recheck',qbo_txn_id:'2216',post_after:'2026-12-12T12:00:00Z'},duplicate_override_decision:{decision_version:4,source:'posting_eligibility_distinct_charge',reviewed_candidates:[{...newCandidate,qbo_txn_id:'2216'}]}}}).eq('transaction_id',micro));
-   if (refundCounterpart) {
+   const newCandidate={qbo_txn_id:'2236',qbo_txn_type:depositCase?'Deposit':'CreditCardCharge',txn_date:'2026-11-25',amount:5.4,source_qbo_account_id:'source-card',destination_qbo_account_id:'meals'};
+   const initialMicro=await ok(db.from('transaction_categorizations').select('meta').eq('transaction_id',micro).single());
+   await ok(db.from('transaction_categorizations').update({post_after:null,meta:{...initialMicro.meta,safe_to_auto_post:true,possible_qbo_duplicate:true,qbo_duplicate_candidates:[newCandidate],distinct_charge_schedule:{fingerprint:'prior-recheck',qbo_txn_id:'2216',post_after:'2026-12-12T12:00:00Z'},duplicate_override_decision:{decision_version:4,source:'posting_eligibility_distinct_charge',reviewed_candidates:[{...newCandidate,qbo_txn_id:'2216'}]}}}).eq('transaction_id',micro));
+   if (refundCounterpart || depositCase) {
     const {data:old}=await db.from('transaction_categorizations').select('meta').eq('transaction_id',micro).single();
     const meta={...old.meta}; delete meta.distinct_charge_schedule;
     await ok(db.from('transaction_categorizations').update({status:'failed',meta}).eq('transaction_id',micro));
@@ -149,12 +155,12 @@ for (const refundCounterpart of [false, true]) test(`refund counterpart ${refund
    assert.equal(reviewedMicro.meta.duplicate_override_decision.reviewed_candidates[0].qbo_txn_id,'2236');
    assert.equal(reviewedMicro.meta.duplicate_review_history[0].decision_version,4);
    assert.deepEqual(reviewedMicro.meta.distinct_charge_schedule,beforeReview.meta.distinct_charge_schedule);
-   assert.equal(reviewedMicro.status,refundCounterpart?'failed':'approved');assert.equal(reviewedMicro.post_after,null);assert.equal(reviewedMicro.meta.duplicate_review_history.length,1);
+   assert.equal(reviewedMicro.status,refundCounterpart||depositCase?'failed':'approved');assert.equal(reviewedMicro.post_after,null);assert.equal(reviewedMicro.meta.duplicate_review_history.length,1);
    await microButtons.confirm();assert.match(microButtons.state.errors[micro],/already saved/);
    await microButtons.preview();assert.ok(microButtons.state.modal?.transaction.posting_preview.preview_token,JSON.stringify(microButtons.state));
    const extra=structuredClone(microReceipt.response);extra.Id='2231';extra.Credit=false;
    // A newly discovered candidate is not covered by the saved 2236 decision.
-   await verifyDistinctChargeWorker({db,businessId:business,transactionId:micro,postAfter:new Date(Date.now()+3600000).toISOString(),existingReceipt:microReceipt.response,discoveredReceipts:[extra],interactive:true,actorId:actor,amount:5.4,targetAccount:'meals',targetName:'Meals',expectBlock:'duplicate_candidate_changed_review_again',expectedWrites:2});
+   await verifyDistinctChargeWorker({deposit:depositCase,db,businessId:business,transactionId:micro,postAfter:new Date(Date.now()+3600000).toISOString(),existingReceipt:microReceipt.response,discoveredReceipts:[extra],interactive:true,actorId:actor,amount:5.4,targetAccount:'meals',targetName:'Meals',expectBlock:'duplicate_candidate_changed_review_again',expectedWrites:2});
    const afterBlock=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',micro).single());
    assert.equal(afterBlock.meta.duplicate_override_decision.request_id,reviewedMicro.meta.duplicate_override_decision.request_id);
    assert.equal(afterBlock.post_after,null);
@@ -165,9 +171,11 @@ for (const refundCounterpart of [false, true]) test(`refund counterpart ${refund
    // candidate after correcting the provider discovery response.
    await ok(db.from('transaction_categorizations').update({meta:{...afterBlock.meta,qbo_duplicate_candidates:[newCandidate]}}).eq('transaction_id',micro));
    await microButtons.confirm();assert.match(microButtons.state.errors[micro],/already saved/);
-   await verifyDistinctChargeWorker({db,businessId:business,transactionId:micro,postAfter:new Date(Date.now()+3600000).toISOString(),existingReceipt:microReceipt.response,interactive:true,actorId:actor,amount:5.4,targetAccount:'meals',targetName:'Meals',receiptId:'micro-second'});
+   await verifyDistinctChargeWorker({deposit:depositCase,db,businessId:business,transactionId:micro,postAfter:new Date(Date.now()+3600000).toISOString(),existingReceipt:microReceipt.response,interactive:true,actorId:actor,amount:5.4,targetAccount:'meals',targetName:'Meals',receiptId:'micro-second'});
    assert.equal((await ok(db.from('bookkeeping_posting_jobs').select('id').eq('business_id',business).eq('transaction_id',micro))).length,1);
    assert.equal((await ok(db.from('qbo_posted_transactions').select('id').eq('business_id',business).eq('transaction_id',micro))).length,1);
+   const unchangedOtherReceipt=await ok(db.from('qbo_posted_transactions').select('response').eq('transaction_id',microOther).single());
+   assert.deepEqual(unchangedOtherReceipt.response,microReceipt.response);
    await microButtons.confirm();assert.match(microButtons.state.errors[micro],/confirmed_or_posted_transaction_protected/);
    await microButtons.preview();assert.match(microButtons.state.errors[micro],/already posted/);
   });

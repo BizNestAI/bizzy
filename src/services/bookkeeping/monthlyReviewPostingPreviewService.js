@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { buildCanonicalPostingPreview } from './canonicalPostingCompiler.js';
-import { reviewedCandidateIdentity, duplicateReviewSignature } from './duplicateReviewEvidence.js';
+import { reviewedCandidateIdentity, duplicateReviewSignature, isSupportedDuplicateReviewCandidate } from './duplicateReviewEvidence.js';
 import { manualPostingRecoveryAction } from './manualPostingRecoveryActions.js';
 import { reviewHandledDuplicate } from './handledDuplicateReviewService.js';
 import { requestInteractiveTransactionPosting, getInteractivePostingCommandStatus, reconcileInteractivePostingCommandFromReceipts } from './interactivePostingCommandService.js';
@@ -59,6 +59,12 @@ export async function buildMonthlyReviewPostingPreview({ db, businessId, transac
   let recovery = manualPostingRecoveryAction(code, { receipt, uncertain, active, matched: matches.some(m => m.status === 'confirmed') || meta.matched_existing_qbo === true || meta.incoming_deposit_match_status === 'confirmed' || cat.status === 'matched_existing_qbo' });
   if (!receipt && !uncertain && !active && !compileError && recovery.action !== 'already_matched' && candidates.length) recovery = candidates.every(c => c.review_saved)
     ? manualPostingRecoveryAction('pre_provider_posting_failure') : manualPostingRecoveryAction('possible_qbo_duplicate');
+  if (recovery.action === 'review_candidates' && candidates.some(candidate =>
+      candidate.deterministic === true || candidate.exact_source_receipt || candidate.owner_ambiguous ||
+      !candidate.consumed_by_another_transaction || !isSupportedDuplicateReviewCandidate(candidate))) {
+    recovery = { action: 'resolve_workflow', label: 'Review matching evidence',
+      message: 'This candidate needs the matching or reconciliation workflow before a separate posting can be confirmed. Review its receipt ownership and transaction type; this confirmation cannot authorize another write.' };
+  }
   const preview = { ...(canonical || { transaction_id: transactionId, date: bank.date, amount: Math.abs(Number(bank.amount)), approved_final_account_id: cat.final_qbo_account_id }),
     recovery: { ...recovery, code, detail: compileError?.message || command?.failure_message || intent?.last_error?.user_message || null, operation_id: command?.operation_id || null, request_id: intent?.request_id || null,
       qbo_txn_id: intent?.qbo_txn_id || cat.qbo_txn_id || null }, candidates, requires_separate_charge_confirmation: recovery.action === 'review_candidates',

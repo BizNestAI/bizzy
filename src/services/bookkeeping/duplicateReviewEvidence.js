@@ -2,7 +2,7 @@ export function reviewedCandidateIdentity(candidate = {}) {
   const type = String(candidate.qbo_txn_type || candidate.qbo_entity_type || '').toLowerCase();
   return {
     id: String(candidate.qbo_txn_id || candidate.qbo_entity_id || ''),
-    type: ['purchase', 'creditcardcharge'].includes(type) ? 'purchase' : type,
+    type: ['purchase', 'creditcardcharge', 'expense', 'check'].includes(type) ? 'purchase' : type,
     date: candidate.txn_date || null,
     source: candidate.source_qbo_account_id || null,
     destination: candidate.destination_qbo_account_id || null,
@@ -19,4 +19,8 @@ export function hasCurrentDuplicateReview(row = {}) {
   return Boolean(decision && candidates.length && decision.reviewed_candidates?.length &&
     candidates.every(candidate => decision.reviewed_candidates.some(reviewed =>
       duplicateReviewSignature([candidate]) === duplicateReviewSignature([reviewed]))));
+}
+
+export function isSupportedDuplicateReviewCandidate(candidate) {
+  return ['purchase', 'creditcardcredit', 'deposit'].includes(reviewedCandidateIdentity(candidate).type);
 }
