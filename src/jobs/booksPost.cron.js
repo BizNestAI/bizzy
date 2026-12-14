@@ -1,3 +1,4 @@
+import { qboPurchaseDirectionMatches } from "../services/bookkeeping/qboPurchaseDirection.js";
 import { statementPendingWorkflowRow } from "../services/bookkeeping/statementPendingAuthority.js";
 import { continueAutoPostAdmissions } from "../services/bookkeeping/autoPostAdmission.js";
 import { canonicalPostingEligibility, assertCompiledPostingShape } from "../services/bookkeeping/canonicalPostingEligibility.js";
@@ -643,8 +644,8 @@ function scoreQboCandidate({ entity, bankTxn, mapping, qboTxnType, requestId }) 
   const amountMatches = cents(candidateAmount) === cents(bankTxn?.amount);
   // Equal absolute amounts in opposite economic directions are not duplicates.
   // In particular, an earlier card charge must not block a later refund.
-  const directionMatches = qboTxnType === "CreditCardCredit"
-    ? entity?.Credit === true || Number(candidateAmount) < 0 || String(entity?.TxnType || "").toLowerCase() === "creditcardcredit"
+  const directionMatches = ["Purchase", "CreditCardCharge", "CreditCardCredit", "Expense", "Check"].includes(qboTxnType)
+    ? qboPurchaseDirectionMatches(entity, bankTxn)
     : true;
   const sourcePayeeText = normalizeMatchText(bankTxn?.qbo_entity_id ? bankTxn?.counterparty_name || bankTxn?.merchant_name || bankTxn?.name : bankTxn?.merchant_name || bankTxn?.counterparty_name || bankTxn?.name);
   const candidatePayeeText = collectQboPayeeText(entity);

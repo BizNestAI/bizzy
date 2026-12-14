@@ -33,6 +33,11 @@ function postingError(error, transaction) {
   if (normalized.includes("duplicate_preflight") || normalized.includes("match_check_unavailable")) {
     return { type: "duplicate_check_unavailable", title: "QuickBooks duplicate check unavailable", message, transaction, overrideToken: body.duplicate_check_override_token || null };
   }
+  if (normalized.includes("distinct_charge_counterpart_changed")) {
+    return { type: "error", title: "Duplicate evidence could not be verified",
+      message: "The saved duplicate candidate does not agree with its source transaction or QuickBooks receipt.",
+      detail: "Refresh recovery actions to review the current evidence. Your selected GL account is unchanged; no new posting was made by this request.", transaction };
+  }
   return { type: "error", title: normalized.includes("qbo_transaction_rejected") ? "QuickBooks rejected this transaction" : "QuickBooks did not post this transaction", message, detail: body.provider_detail || "Nothing was marked Posted. Review the transaction and try again.", transaction };
 }
 

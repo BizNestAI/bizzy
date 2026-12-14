@@ -1,3 +1,4 @@
+import { isQboPurchaseCredit } from "./qboPurchaseDirection.js";
 import crypto from 'node:crypto';
 
 import { reviewedCandidateIdentity, duplicateReviewSignature } from './duplicateReviewEvidence.js';
@@ -51,6 +52,7 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
   const combined = new Map(reusable.map(x => [reviewedCandidateIdentity(x).id, x]));
   for (const candidate of current) combined.set(reviewedCandidateIdentity(candidate).id, candidate);
   const reviewed = [];
+  let oppositeDirectionReceipt = false;
   for (const candidate of combined.values()) {
     const receipts = await value(db.from('qbo_posted_transactions').select('*').eq('business_id', businessId).eq('qbo_env', env).eq('qbo_txn_id', reviewedCandidateIdentity(candidate).id).eq('status', 'posted'));
     if (receipts.length !== 1 || receipts[0].transaction_id === transactionId || !receipts[0].response || (intent && receipts[0].realm_id !== intent.realm_id)) fail('distinct_charge_receipt_not_owned_by_other');
@@ -60,15 +62,19 @@ export async function reviewHandledDuplicate({ db, businessId, transactionId, ac
     const shown = (candidates || []).find(x => reviewedCandidateIdentity(x).id === reviewedCandidateIdentity(candidate).id);
     if (priorOwner && priorOwner !== other.id && shown?.conflict_transaction_id !== other.id) fail('duplicate_candidate_owner_changed');
     const identity = reviewedCandidateIdentity(candidate);
+    const counterpartCredit = isQboPurchaseCredit(receipt.response);
+    const counterpartAmount = counterpartCredit ? Math.abs(Number(bank.amount)) : Number(bank.amount);
+    const counterpartDirection = counterpartCredit ? 'INFLOW' : 'OUTFLOW';
     if (other.pending !== false || other.is_archived || !other.plaid_transaction_id || other.plaid_transaction_id === bank.plaid_transaction_id ||
-        other.plaid_account_id !== bank.plaid_account_id || other.plaid_env !== bank.plaid_env || Number(other.amount) !== Number(bank.amount) ||
+        other.plaid_account_id !== bank.plaid_account_id || other.plaid_env !== bank.plaid_env || Number(other.amount) !== counterpartAmount || other.direction !== counterpartDirection ||
         identity.date !== other.date || identity.amount_minor !== Math.round(Math.abs(Number(other.amount)) * 100) ||
         String(receipt.response.Id) !== identity.id || receipt.response.TxnDate !== identity.date ||
         Math.round(Number(receipt.response.TotalAmt) * 100) !== identity.amount_minor ||
         receipt.response.AccountRef?.value !== candidate.source_qbo_account_id) fail('distinct_charge_counterpart_changed');
+    oppositeDirectionReceipt ||= counterpartCredit;
     reviewed.push({ ...candidate, consumed_by_another_transaction: true, informational_only: true, conflict_transaction_id: other.id });
   }
-  if (c.status === 'failed' && !meta.distinct_charge_schedule) {
+  if (c.status === 'failed' && !meta.distinct_charge_schedule && !oppositeDirectionReceipt) {
     const preview = await value(db.rpc('inspect_distinct_charge_schedule', { p_business_id: businessId, p_transaction_id: transactionId, p_env: env }));
     if (preview.reason) fail(preview.reason);
     const result = await value(db.rpc('schedule_reviewed_distinct_charge', {

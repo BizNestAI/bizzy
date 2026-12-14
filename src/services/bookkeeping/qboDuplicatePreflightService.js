@@ -1,3 +1,4 @@
+import { qboPurchaseDirectionMatches } from "./qboPurchaseDirection.js";
 import { supabase } from "../supabaseAdmin.js";
 import { getQBOClient } from "../../utils/qboClient.js";
 import {
@@ -54,6 +55,7 @@ function scoreDuplicatePurchases({ purchases = [], bankTxn = {}, qboAccountId = 
   const accountingDate = getAccountingDateFromBankTransaction(bankTxn);
   const payeeText = normalizeMatchText(bankTxn.merchant_name || bankTxn.counterparty_name || bankTxn.name || "");
   const scored = purchases
+    .filter(entity => qboPurchaseDirectionMatches(entity, bankTxn))
     .map((entity) => {
       const txnDate = entity.TxnDate || null;
       const days = txnDate
