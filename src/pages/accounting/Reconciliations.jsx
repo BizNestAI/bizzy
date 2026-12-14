@@ -261,6 +261,9 @@ export default function Reconciliations() {
   const [auditClosing, setAuditClosing] = useState(false);
   const [runHistory, setRunHistory] = useState([]);
   const [loadingRunHistory, setLoadingRunHistory] = useState(false);
+  const [hasOlderMonths, setHasOlderMonths] = useState(false);
+  const [historyError, setHistoryError] = useState(null);
+  const historyRequestRef = useRef(0);
   const [latestRunId, setLatestRunId] = useState(null);
   const [selectedRunId, setSelectedRunId] = useState(null);
   const [totalTxns, setTotalTxns] = useState(0);
@@ -314,22 +317,27 @@ export default function Reconciliations() {
     []
   );
 
-  const loadRunHistory = useCallback(async () => {
+  const loadRunHistory = useCallback(async (before = null) => {
     if (!businessId || usingDemoData) return;
+    const request = ++historyRequestRef.current;
     setLoadingRunHistory(true);
+    setHistoryError(null);
     try {
-      const res = await getReconciliationsMonths(businessId, { limit: 24 });
+      const res = await getReconciliationsMonths(businessId, { limit: 6, before });
+      if (request !== historyRequestRef.current) return;
       const months = Array.isArray(res?.months) ? res.months : [];
-      setRunHistory(months);
+      setRunHistory((previous) => before ? [...previous, ...months.filter((month) => !previous.some((row) => row.period_key === month.period_key))] : months);
+      setHasOlderMonths(res?.has_more === true);
       setSelectedRunId((current) => {
+        if (before && current) return current;
         if (current && months.some((run) => (run.run_id || run.id) === current)) return current;
         return months[0]?.run_id || months[0]?.id || monthlyAuditKey(currentMonthKey());
       });
     } catch {
-      setRunHistory([]);
-      setSelectedRunId((current) => current || monthlyAuditKey(currentMonthKey()));
+      if (request !== historyRequestRef.current) return;
+      setHistoryError("Monthly history could not be loaded. Please retry.");
     } finally {
-      setLoadingRunHistory(false);
+      if (request === historyRequestRef.current) setLoadingRunHistory(false);
     }
   }, [businessId, usingDemoData]);
 
@@ -426,7 +434,10 @@ export default function Reconciliations() {
 
   useEffect(() => {
     if (usingDemoData) return;
+    setRunHistory([]);
+    setHasOlderMonths(false);
     loadRunHistory();
+    return () => { historyRequestRef.current += 1; };
   }, [loadRunHistory, usingDemoData]);
 
   useEffect(() => {
@@ -614,6 +625,9 @@ export default function Reconciliations() {
     <div className="space-y-4">
       <ReconciliationRunHistory
         runs={displayRunHistory}
+        hasOlderMonths={!usingDemoData && hasOlderMonths}
+        historyError={historyError}
+        onLoadOlder={() => loadRunHistory(runHistory.at(-1)?.period_key)}
         selectedRunId={selectedRunId}
         latestRunId={displayLatestRunId}
         loading={displayLoadingRunHistory}

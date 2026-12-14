@@ -490,11 +490,12 @@ router.get("/reconciliations/months", requireAuth, async (req, res) => {
   const businessId = ensureBusinessId(req, res);
   if (!businessId) return;
   try {
-    const limit = parseLimit(req.query?.limit, 24);
-    const months = await loadAvailableMonthlyReconciliationPeriods(businessId, { limit });
+    const limit = parseLimit(req.query?.limit, 6);
+    const months = await loadAvailableMonthlyReconciliationPeriods(businessId, { limit, before: req.query?.before });
     return res.json({
       ok: true,
       months,
+      has_more: months.has_more === true,
       source_contract: {
         population_basis: "canonical active Plaid-backed bank_transactions by calendar month",
         reconciliation_runs_required: false,

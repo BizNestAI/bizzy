@@ -192,6 +192,9 @@ function RunHistoryLoadingRows() {
 
 export default function ReconciliationRunHistory({
   runs = [],
+  hasOlderMonths = false,
+  historyError = null,
+  onLoadOlder,
   selectedRunId,
   latestRunId,
   loading,
@@ -245,7 +248,7 @@ export default function ReconciliationRunHistory({
               </tr>
             </thead>
             <tbody className="divide-y divide-white/6">
-              {loading ? (
+              {loading && monthlyRuns.length === 0 ? (
                 <RunHistoryLoadingRows />
               ) : !monthlyRuns.length ? (
                 <tr>
@@ -305,6 +308,13 @@ export default function ReconciliationRunHistory({
           </table>
         </div>
       </div>
+      {historyError ? <p role="alert" className="mt-3 text-sm text-amber-200">{historyError}</p> : null}
+      {hasOlderMonths || historyError ? (
+        <button type="button" disabled={loading} onClick={onLoadOlder}
+          className="mt-4 rounded-full border border-white/20 px-4 py-2 text-sm text-slate-100 disabled:opacity-50">
+          {loading ? "Loading months…" : historyError ? "Retry loading months" : "Load older months"}
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { loadAllPipelineRows } from "./reconciliationPagination.js";
 import { supabase } from "../supabaseAdmin.js";
 import { sortMonthlyReconciliationRows } from "./reconciliationAuditSort.js";
 import { removeSupersededPendingPlaidRows as removeSharedSupersededPendingPlaidRows } from "./pendingPlaidSupersession.js";
@@ -82,12 +83,20 @@ async function safeRows(factory, label = "Monthly reconciliation pipeline query"
   }
 }
 
+async function loadPipelineRowsByIds(ids, factory) {
+  const rows = [];
+  for (let offset = 0; offset < ids.length; offset += 200) {
+    rows.push(...await loadAllPipelineRows(() => factory(ids.slice(offset, offset + 200))));
+  }
+  return rows;
+}
+
 export function removeSupersededPendingPlaidRows(rows = []) {
   return removeSharedSupersededPendingPlaidRows(rows);
 }
 
 export async function loadAuthoritativeMonthlyPlaidTransactions(businessId, start, end) {
-  const rows = await safeRows(() =>
+  const rows = await loadAllPipelineRows(() =>
     supabase
       .from("bank_transactions")
       .select("id,plaid_account_id,plaid_transaction_id,pending_transaction_id,date,name,merchant_name,counterparty_name,amount,signed_amount,direction,pending,is_archived")
@@ -97,7 +106,7 @@ export async function loadAuthoritativeMonthlyPlaidTransactions(businessId, star
       .not("plaid_account_id", "is", null)
       .gte("date", start)
       .lt("date", end)
-      .order("date", { ascending: true }),
+      .order("date", { ascending: true }).order("id", { ascending: true }),
     "Authoritative monthly Plaid transactions"
   );
   return removeSupersededPendingPlaidRows(rows);
@@ -117,12 +126,12 @@ async function loadPlaidAccountLabels(businessId, plaidAccountIds = []) {
   );
   const itemIds = Array.from(new Set((accountRows || []).map((row) => row.plaid_item_id).filter(Boolean)));
   const itemRows = itemIds.length
-    ? await safeRows(() =>
+    ? await loadPipelineRowsByIds(itemIds, (batch) =>
         supabase
           .from("plaid_items")
           .select("plaid_item_id,institution_name")
           .eq("business_id", businessId)
-          .in("plaid_item_id", itemIds),
+          .in("plaid_item_id", batch).order("plaid_item_id"),
         "Monthly reconciliation Plaid items"
       )
     : [];
@@ -156,13 +165,13 @@ async function loadReconciliationItemsForMonthlyPipeline(businessId, month, tran
   }) || runs[0] || null;
   if (!run?.id) return new Map();
 
-  const items = await safeRows(() =>
+  const items = await loadPipelineRowsByIds(ids, (batch) =>
     supabase
       .from("reconciliation_items")
       .select("id,bank_transaction_id,status,note,details,qbo_txn_id,qbo_txn_type,reconciled_at,posted_at")
       .eq("business_id", businessId)
       .eq("run_id", run.id)
-      .in("bank_transaction_id", ids),
+      .in("bank_transaction_id", batch).order("id"),
     "Monthly reconciliation items"
   );
   return new Map((items || []).filter((row) => row.bank_transaction_id).map((row) => [String(row.bank_transaction_id), row]));
@@ -171,12 +180,12 @@ async function loadReconciliationItemsForMonthlyPipeline(businessId, month, tran
 async function loadQboPostingReceiptsForMonthlyPipeline(businessId, transactionIds = []) {
   const ids = Array.from(new Set((transactionIds || []).filter(Boolean).map(String)));
   if (!businessId || !ids.length) return new Map();
-  const receipts = await safeRows(() =>
+  const receipts = await loadPipelineRowsByIds(ids, (batch) =>
     supabase
       .from("qbo_posted_transactions")
       .select("id,transaction_id,status,qbo_txn_id,qbo_txn_type,posted_at,created_at,updated_at")
       .eq("business_id", businessId)
-      .in("transaction_id", ids),
+      .in("transaction_id", batch).order("id"),
     "Monthly reconciliation QBO posting receipts"
   );
   const receiptRowsByTxn = new Map();
@@ -290,12 +299,12 @@ export async function loadMonthlyReconciliationPipeline(businessId, opts = {}) {
   const canonicalRows = await loadAuthoritativeMonthlyPlaidTransactions(businessId, start, end);
   const transactionIds = canonicalRows.map((row) => row.id).filter(Boolean);
   const catRows = transactionIds.length
-    ? await safeRows(() =>
+    ? await loadPipelineRowsByIds(transactionIds, (batch) =>
         supabase
           .from("transaction_categorizations")
           .select("transaction_id,status,suggested_qbo_account_id,suggested_qbo_account_name,suggested_canonical_account_key,final_qbo_account_id,final_qbo_account_name,final_canonical_account_key,qbo_txn_id,qbo_txn_type,posted_at,post_after,confidence,reason,post_error,meta,last_post_attempt_at")
           .eq("business_id", businessId)
-          .in("transaction_id", transactionIds),
+          .in("transaction_id", batch).order("transaction_id"),
         "Monthly reconciliation categorizations"
       )
     : [];
@@ -347,8 +356,8 @@ export async function loadMonthlyReconciliationPipeline(businessId, opts = {}) {
 }
 
 export async function loadAvailableMonthlyReconciliationPeriods(businessId, opts = {}) {
-  const limit = Math.min(Math.max(Number(opts.limit || 24), 1), 60);
-  const rows = await safeRows(() =>
+  const limit = Math.min(Math.max(Number(opts.limit || 6), 1), 60);
+  const rows = await loadAllPipelineRows(() =>
     supabase
       .from("bank_transactions")
       .select("id,plaid_account_id,plaid_transaction_id,pending_transaction_id,date,pending,is_archived")
@@ -356,7 +365,7 @@ export async function loadAvailableMonthlyReconciliationPeriods(businessId, opts
       .eq("is_archived", false)
       .not("plaid_transaction_id", "is", null)
       .not("plaid_account_id", "is", null)
-      .order("date", { ascending: false }),
+      .order("date", { ascending: false }).order("id", { ascending: false }),
     "Available monthly reconciliation periods"
   );
   const canonicalRows = removeSupersededPendingPlaidRows(rows);
@@ -366,7 +375,10 @@ export async function loadAvailableMonthlyReconciliationPeriods(businessId, opts
     if (!month) continue;
     countsByMonth.set(month, (countsByMonth.get(month) || 0) + 1);
   }
-  const months = Array.from(countsByMonth.keys()).sort((a, b) => b.localeCompare(a)).slice(0, limit);
+  const before = normalizeMonthKey(opts.before);
+  const availableMonths = Array.from(countsByMonth.keys()).sort((a, b) => b.localeCompare(a))
+    .filter((month) => !before || month < before);
+  const months = availableMonths.slice(0, limit);
   const includePipelineTotals = opts.includePipelineTotals !== false;
   const periods = [];
   for (const month of months) {
@@ -413,6 +425,7 @@ export async function loadAvailableMonthlyReconciliationPeriods(businessId, opts
       },
     });
   }
+  periods.has_more = availableMonths.length > limit;
   return periods;
 }
 

@@ -804,6 +804,7 @@ export async function getReconciliationsTransactions(businessId, params = {}) {
 export async function getReconciliationsMonths(businessId, params = {}) {
   const search = new URLSearchParams();
   if (params.limit) search.set("limit", String(params.limit));
+  if (params.before) search.set("before", String(params.before));
   const qs = search.toString() ? `?${search.toString()}` : "";
   return safeFetch(apiUrl(`/api/bookkeeping/reconciliations/months${qs}`), {
     method: "GET",
