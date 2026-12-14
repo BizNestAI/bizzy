@@ -1,4 +1,5 @@
 // /src/services/authService.js
+import { authFetch, withAuthDeadline } from './authRequestTimeout.js';
 import { supabase } from './supabaseClient.js';
 import { apiFetch } from '../utils/apiBase.js';
 import { getAuthRedirectTo, normalizeSupabaseProjectUrl } from './authUrlConfig.js';
@@ -161,7 +162,7 @@ export async function signUp(email, password, names = {}) {
 export async function login({ email, password }) {
   const { url, anon } = getEnv();
 
-  const resp = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+  const resp = await authFetch(`${url}/auth/v1/token?grant_type=password`, {
     method: 'POST',
     headers: {
       apikey: anon,
@@ -188,10 +189,10 @@ export async function login({ email, password }) {
   if (!access_token || !refresh_token) throw new Error('Login response missing tokens.');
 
   // Hydrate supabase-js client so the rest of the app reads the session
-  const { data: setData, error: setErr } = await supabase.auth.setSession({
+  const { data: setData, error: setErr } = await withAuthDeadline(() => supabase.auth.setSession({
     access_token,
     refresh_token,
-  });
+  }));
   if (setErr) throw setErr;
 
   return {

@@ -1,3 +1,4 @@
+import { withAuthDeadline } from "../services/authRequestTimeout.js";
 import React, { createContext, useState, useEffect, useMemo, useContext, useRef } from "react";
 import { supabase } from "../services/supabaseClient.js";
 import { clearStoredAuthAndBusinessState, clearStoredBusinessState, markStoredSessionIdentity } from "../services/authSessionCleanup.js";
@@ -48,7 +49,7 @@ export const AuthProvider = ({ children }) => {
             return;
           }
         }
-        const { data } = await supabase.auth.getSession();
+        const { data } = await withAuthDeadline(() => supabase.auth.getSession());
         const nextUserId = data?.session?.user?.id || null;
         const storedUserId = typeof window !== "undefined"
           ? window.localStorage?.getItem("bizzy:session-user") || null

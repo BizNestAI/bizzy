@@ -1,4 +1,5 @@
 // src/pages/UserAdmin/Login.jsx
+import { withAuthDeadline } from "../../services/authRequestTimeout.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { login } from "../../services/authService";
 import { supabase } from "../../services/supabaseClient.js";
@@ -172,14 +173,14 @@ export default function Login() {
     setError("");
     setLoading(true);
     try {
-      const resp = await login({ email, password });
+      const resp = await withAuthDeadline(() => login({ email, password }), 20000);
       const loggedInUser = pickUser(resp);
-      await requireRegisteredProfile(loggedInUser);
+      await withAuthDeadline(() => requireRegisteredProfile(loggedInUser));
 
       const token = pickAccessToken(resp);
       if (!token) throw new Error("Login succeeded but no access token was returned.");
 
-      const postLoginRoute = await resolvePostLoginRoute(loggedInUser);
+      const postLoginRoute = await withAuthDeadline(() => resolvePostLoginRoute(loggedInUser));
       if (postLoginRoute === "/setup") {
         sessionStorage.setItem("bizzy:animate-setup-once", "1");
       }

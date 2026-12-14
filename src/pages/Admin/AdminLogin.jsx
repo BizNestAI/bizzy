@@ -1,3 +1,4 @@
+import { withAuthDeadline } from "../../services/authRequestTimeout.js";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck } from "lucide-react";
 import "./AdminLogin.css";
@@ -27,11 +28,11 @@ export default function AdminLogin() {
     setError("");
     setLoading(true);
     try {
-      await login({ email, password });
-      await safeFetch("/api/admin/me", { method: "GET" });
+      await withAuthDeadline(() => login({ email, password }), 20000);
+      await withAuthDeadline(() => safeFetch("/api/admin/me", { method: "GET", timeoutMs: 15000 }));
       navigate(getAdminRoutePath("monthlyReview", applicationSurface), { replace: true });
     } catch (err) {
-      await logout().catch(() => null);
+      if (err?.status === 403) await withAuthDeadline(() => logout(), 3000).catch(() => null);
       if (err?.status === 403) {
         setError("This account does not have access to the Bizzi internal workspace.");
       } else {
