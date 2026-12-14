@@ -173,7 +173,7 @@ function RunHistoryLoadingRows() {
           </div>
         </td>
       </tr>
-      {Array.from({ length: 3 }).map((_, index) => (
+      {Array.from({ length: 6 }).map((_, index) => (
         <tr key={index} aria-hidden="true" className="border-t border-white/[0.04]">
           <td className="px-3 py-4"><LoadingLine className="h-4 w-28" /></td>
           <td className="px-3 py-4"><LoadingLine className="h-3.5 w-4/5" /></td>

@@ -59,29 +59,6 @@ function monthFromAuditKey(value) {
   return isMonthlyAuditKey(value) ? String(value).slice("month:".length) : null;
 }
 
-function buildCurrentMonthAuditPlaceholder() {
-  const monthKey = currentMonthKey();
-  return {
-    id: monthlyAuditKey(monthKey),
-    run_id: monthlyAuditKey(monthKey),
-    status: "not_run",
-    overall_status: "not_run",
-    overall_note: "Showing the current monthly Plaid transaction pipeline. No reconciliation run is required.",
-    period_key: monthKey,
-    period_start: monthStart(monthKey),
-    period_end: monthEnd(monthKey),
-    last_checked_at: null,
-    counts: {
-      total_seen: 0,
-      needs_review_count: 0,
-      handled_not_posted_count: 0,
-      matched_count: 0,
-      failed_post_count: 0,
-      duplicate_in_qbo_count: 0,
-    },
-  };
-}
-
 const AUDIT_COLLAPSE_ANIMATION_MS = 220;
 
 function normalizeDemoAccounts(bookkeeping = {}) {
@@ -260,7 +237,7 @@ export default function Reconciliations() {
   const [selectedRunSummary, setSelectedRunSummary] = useState(null);
   const [auditClosing, setAuditClosing] = useState(false);
   const [runHistory, setRunHistory] = useState([]);
-  const [loadingRunHistory, setLoadingRunHistory] = useState(false);
+  const [loadingRunHistory, setLoadingRunHistory] = useState(true);
   const [hasOlderMonths, setHasOlderMonths] = useState(false);
   const [historyError, setHistoryError] = useState(null);
   const historyRequestRef = useRef(0);
@@ -533,7 +510,7 @@ export default function Reconciliations() {
 
   const displayRunHistory = useMemo(() => {
     if (usingDemoData) return demoRunHistory;
-    return runHistory?.length ? runHistory : [buildCurrentMonthAuditPlaceholder()];
+    return runHistory;
   }, [demoRunHistory, runHistory, usingDemoData]);
   const displaySelectedRunSummary = usingDemoData ? selectedDemoRunSummary : selectedRunSummary;
   const displayLatestRunId = usingDemoData
