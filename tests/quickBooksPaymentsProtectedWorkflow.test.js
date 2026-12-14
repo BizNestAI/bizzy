@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   detectQuickBooksPaymentsProtectedWorkflow,
+  hasExplicitNewTransactionChoice,
   hasAuthoritativeQuickBooksMatch,
   quickBooksPaymentsProtectedMeta,
 } from "../src/services/bookkeeping/quickBooksPaymentsProtectedWorkflow.js";
@@ -70,10 +71,10 @@ test("protected metadata is auditable and forces the existing Match resolution",
   assert.equal(effectiveTransactionResolution({ status: "needs_review", meta }), "match_existing_qbo");
 });
 
-test("zero-result and unavailable searches remain protected and never authorize a replacement fee", () => {
+test("processor suggestions remain protected unless a human explicitly selects new", () => {
   const matcher = read("src/services/bookkeeping/incomingDepositMatchService.js");
   const feed = read("src/services/bookkeeping/bookkeepingTransactionFeedService.js");
-  assert.match(matcher, /result\.confidence_tier === "tier_4" && !quickBooksPayments/);
+  assert.match(matcher, /result\.confidence_tier === "tier_4" && \(!quickBooksPayments \|\| explicitNewChoice\)/);
   assert.match(feed, /canCreateNewFee: !quickBooksPayments/);
   assert.match(feed, /post_error: quickBooksPayments[\s\S]*?\? null/);
   assert.match(feed, /quickBooksPayments[\s\S]*?"quickbooks_payments_match_required"/);
@@ -91,7 +92,7 @@ test("all authoritative matched forms are immutable to protected-workflow writer
   for (const row of matchedForms) assert.equal(hasAuthoritativeQuickBooksMatch(row), true);
 });
 
-test("approval, Undo, feed discovery, and posting enforce match-only lifecycle without a migration", () => {
+test("approval and posting preserve default matching while honoring explicit human choices", () => {
   const approval = read("src/services/bookkeeping/bookkeepingApprovalService.js");
   const undo = read("src/api/bookkeeping/routes/bookkeeping.approvals.routes.js");
   const matcher = read("src/services/bookkeeping/incomingDepositMatchService.js");
@@ -104,7 +105,7 @@ test("approval, Undo, feed discovery, and posting enforce match-only lifecycle w
   assert.match(undo, /quickBooksPaymentsProtectedMeta/);
   assert.match(undo, /confirmed_match_requires_match_undo/);
   assert.match(matcher, /hasAuthoritativeQuickBooksMatch\(existing \|\| \{\}\)\) return/);
-  assert.match(matcher, /result\.confidence_tier === "tier_4" && !quickBooksPayments/);
+  assert.match(matcher, /result\.confidence_tier === "tier_4" && \(!quickBooksPayments \|\| explicitNewChoice\)/);
   assert.match(posting, /outcome: "match_required", reason: "quickbooks_payments_match_required"/);
   assert.match(suggest, /"matched", "matched_existing_qbo"/);
   assert.match(ui, /QuickBooks payment · Needs match/);
@@ -121,4 +122,13 @@ test("manual confirmation remains idempotent, direct-to-Matched, and never calls
   assert.match(confirmation, /status: "matched_existing_qbo"/);
   assert.match(confirmation, /qbo_write_performed: false/);
   assert.doesNotMatch(confirmation, /createQbo|postTransaction|createDeposit|createPurchase/);
+});
+
+ test("only a saved human categorize-new choice overrides the processor match suggestion", () => {
+  const meta = { user_selected_resolution: "categorize_new", resolution_selected_by: "operator", resolution_selected_at: "2026-12-14T00:00:00Z" };
+  assert.equal(hasExplicitNewTransactionChoice({ status: "needs_review", meta }), true);
+  assert.equal(hasExplicitNewTransactionChoice({ meta: { user_selected_resolution: "categorize_new" } }), false);
+  assert.equal(hasExplicitNewTransactionChoice({ meta: { ...meta, user_selected_resolution: "match_existing_qbo" } }), false);
+  assert.equal(hasExplicitNewTransactionChoice({ status: "matched", meta }), false);
+  assert.equal(hasExplicitNewTransactionChoice({ meta: { ...meta, incoming_deposit_match_status: "confirmed" } }), false);
 });

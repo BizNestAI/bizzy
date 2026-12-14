@@ -1,3 +1,4 @@
+import { hasExplicitNewTransactionChoice } from "../../services/bookkeeping/quickBooksPaymentsProtectedWorkflow.js";
 import React from "react";
 import { reopenedSplitReviewState } from "../../services/bookkeeping/splitUndoReviewState.js";
 import StalePendingAction from "./StalePendingAction.jsx";
@@ -641,7 +642,7 @@ export function incomingDepositMatchState(txn = {}) {
   const duplicateCandidates = txn.qbo_duplicate_candidates || [];
   const possibleQboDuplicate = txn.possible_qbo_duplicate === true || meta.possible_qbo_duplicate === true;
   const protectedWorkflow = String(meta.protected_workflow || "");
-  const quickBooksPaymentsProtected = protectedWorkflow.startsWith("quickbooks_payments_");
+  const quickBooksPaymentsProtected = protectedWorkflow.startsWith("quickbooks_payments_") && !hasExplicitNewTransactionChoice(txn);
   const processorActivity = detectProcessorSettlementActivity(txn);
   const processorFee = txn.processor_fee || meta.processor_fee || null;
   const isProbableProcessorFee = processorFee?.isProbable === true || processorActivity?.kind === "fee";

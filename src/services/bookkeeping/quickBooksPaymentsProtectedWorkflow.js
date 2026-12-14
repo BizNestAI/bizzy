@@ -103,3 +103,11 @@ export default {
   hasAuthoritativeQuickBooksMatch,
   quickBooksPaymentsProtectedMeta,
 };
+
+// A processor description suggests matching; a saved human choice may select a new entry.
+export function hasExplicitNewTransactionChoice(row = {}) {
+  const meta = row.meta || {};
+  return meta.user_selected_resolution === "categorize_new" &&
+    Boolean(meta.resolution_selected_by && meta.resolution_selected_at) &&
+    !hasAuthoritativeQuickBooksMatch(row);
+}

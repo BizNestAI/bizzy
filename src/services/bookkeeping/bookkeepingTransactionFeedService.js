@@ -18,6 +18,7 @@ import { classifyBookkeepingLifecycle, derivePostingOutcome } from "./bookkeepin
 import { classifyPostingFailure, formatPostingFailureLabel } from "./postingFailureClassification.js";
 import {
   detectQuickBooksPaymentsProtectedWorkflow,
+  hasExplicitNewTransactionChoice,
   hasAuthoritativeQuickBooksMatch,
   quickBooksPaymentsProtectedMeta,
 } from "./quickBooksPaymentsProtectedWorkflow.js";
@@ -796,7 +797,7 @@ export function incomingDepositOverlayFromResult(result = {}, row = {}) {
   }));
   const status = result.status || null;
   const processorActivity = detectProcessorSettlementActivity(row);
-  const quickBooksPayments = detectQuickBooksPaymentsProtectedWorkflow(row);
+  const quickBooksPayments = hasExplicitNewTransactionChoice(row) ? null : detectQuickBooksPaymentsProtectedWorkflow(row);
   const probableProcessorFee = processorActivity?.kind === "fee" || (result.reason_codes || []).some((reason) => String(reason).startsWith("processor:")) ||
     candidates.some((candidate) => candidate.match_type === "qbo_processing_fee_expense");
   const processorMatchState = status === "match_check_unavailable"
@@ -894,7 +895,7 @@ async function attachIncomingDepositDiscoveryForFeed({ db, businessId, rows, now
         correlation_id: correlationId,
         error: { code: err?.code || null, message: err?.message || null },
       });
-      const quickBooksPayments = detectQuickBooksPaymentsProtectedWorkflow(row);
+      const quickBooksPayments = hasExplicitNewTransactionChoice(row) ? null : detectQuickBooksPaymentsProtectedWorkflow(row);
       overlays.set(String(row.id), {
         incoming_deposit_match_status: "match_check_unavailable",
         incoming_deposit_confidence_tier: "unavailable",

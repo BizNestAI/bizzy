@@ -10,6 +10,7 @@ import { isCashBackRewardCredit } from "./rewardCreditPolicy.js";
 import { detectProcessorSettlementActivity, isCompatibleProcessingFeeAccount } from "./processorSettlementProfiles.js";
 import {
   detectQuickBooksPaymentsProtectedWorkflow,
+  hasExplicitNewTransactionChoice,
   hasAuthoritativeQuickBooksMatch,
   quickBooksPaymentsProtectedMeta,
 } from "./quickBooksPaymentsProtectedWorkflow.js";
@@ -1064,7 +1065,7 @@ async function writeCategorizationBlockMeta({ db, businessId, bankTxn, result, m
     .eq("transaction_id", bankTxn.id)
     .maybeSingle();
   if (hasAuthoritativeQuickBooksMatch(existing || {})) return;
-  const quickBooksPayments = detectQuickBooksPaymentsProtectedWorkflow(bankTxn);
+  const quickBooksPayments = hasExplicitNewTransactionChoice(existing || {}) ? null : detectQuickBooksPaymentsProtectedWorkflow(bankTxn);
   const existingStatus = String(existing?.status || "").toLowerCase();
   const nextMeta = quickBooksPayments
     ? quickBooksPaymentsProtectedMeta(existing?.meta || {}, quickBooksPayments)
@@ -1427,7 +1428,14 @@ export async function discoverIncomingDepositQboMatch({ db = defaultSupabase, bu
     result.confirmable = false;
     result.confirmability_reason = match.meta.confirmability_reason || "candidate_item_persistence_failed";
   }
-  if (result.status === "candidate" && result.confidence_tier === "tier_4" && !quickBooksPayments) {
+  let explicitNewChoice = false;
+  if (quickBooksPayments && result.status === "candidate" && result.confidence_tier === "tier_4") {
+    const { data: categorization, error } = await db.from("transaction_categorizations")
+      .select("status,meta").eq("business_id", businessId).eq("transaction_id", bankTransactionId).maybeSingle();
+    if (error) throw error;
+    explicitNewChoice = hasExplicitNewTransactionChoice(categorization || {});
+  }
+  if (result.status === "candidate" && result.confidence_tier === "tier_4" && (!quickBooksPayments || explicitNewChoice)) {
     return { ok: true, ...result, posting_eligibility: processorFee ? "ordinary_fee_posting_allowed" : "ordinary_income_posting_allowed", match: null };
   }
   if (persist) {

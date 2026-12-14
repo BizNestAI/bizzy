@@ -23,6 +23,7 @@ import { evaluateIncomingDepositPostingGuard as defaultIncomingDepositPostingGua
 import { detectProcessorSettlementActivity } from "./processorSettlementProfiles.js";
 import {
   detectQuickBooksPaymentsProtectedWorkflow,
+  hasExplicitNewTransactionChoice,
   hasAuthoritativeQuickBooksMatch,
   quickBooksPaymentsProtectedMeta,
 } from "./quickBooksPaymentsProtectedWorkflow.js";
@@ -550,7 +551,7 @@ export async function approveBookkeepingTransactions({
   const protectedQuickBooksPayments = (bankTxns || [])
     .map((row) => ({ row, detection: detectQuickBooksPaymentsProtectedWorkflow(row) }))
     .filter(({ row, detection }) => {
-      if (!detection || hasAuthoritativeQuickBooksMatch({ status: statusMap[row.id], meta: existingMetaMap[row.id] })) return false;
+      if (!detection || hasAuthoritativeQuickBooksMatch({ status: statusMap[row.id], meta: existingMetaMap[row.id] }) || hasExplicitNewTransactionChoice({ status: statusMap[row.id], meta: existingMetaMap[row.id] })) return false;
       const item = items.find((candidate) => String(txnIdFromItem(candidate)) === String(row.id));
       return item?.duplicate_risk_acknowledged !== true;
     });

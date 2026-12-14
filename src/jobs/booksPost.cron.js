@@ -46,6 +46,7 @@ import { assertTransactionNotExcluded } from "../services/bookkeeping/transactio
 import { detectProcessorSettlementActivity } from "../services/bookkeeping/processorSettlementProfiles.js";
 import {
   detectQuickBooksPaymentsProtectedWorkflow,
+  hasExplicitNewTransactionChoice,
   hasAuthoritativeQuickBooksMatch,
   quickBooksPaymentsProtectedMeta,
 } from "../services/bookkeeping/quickBooksPaymentsProtectedWorkflow.js";
@@ -2438,7 +2439,7 @@ export async function handleItem(item, options = {}) {
     throw new Error("missing_bank_transaction");
   }
   const quickBooksPayments = detectQuickBooksPaymentsProtectedWorkflow(bank);
-  if (quickBooksPayments) {
+  if (quickBooksPayments && !hasExplicitNewTransactionChoice(item)) {
     if (hasAuthoritativeQuickBooksMatch(item)) return { ok: true, outcome: "already_matched" };
     await supabase
       .from("transaction_categorizations")
@@ -3507,7 +3508,7 @@ export async function postSingleBookkeepingTransactionNow({ businessId, transact
   }
   const manualBank = (await fetchBankTransactions([transactionId], businessId))[transactionId] || null;
   const quickBooksPayments = detectQuickBooksPaymentsProtectedWorkflow(manualBank || {});
-  if (quickBooksPayments) {
+  if (quickBooksPayments && !hasExplicitNewTransactionChoice(item)) {
     if (hasAuthoritativeQuickBooksMatch(item)) return { ok: true, outcome: "already_matched" };
     await supabase
       .from("transaction_categorizations")
