@@ -1660,6 +1660,15 @@ function BookkeepingCleanup() {
   const applyOptimisticCountTransition = useCallback(
     (beforeTxn, afterTxn) => {
       if (usingDemo || !beforeTxn || !afterTxn) return;
+      // Account cards always count all dates, independently of the selected
+      // feed's account and month filters.
+      setAccounts((prev) => prev.map((account) => {
+        const key = getAcctKey(account);
+        const beforeMatches = getTxnAccountKey(beforeTxn) === key && matchesBooksTab(beforeTxn, "needs_review");
+        const afterMatches = getTxnAccountKey(afterTxn) === key && matchesBooksTab(afterTxn, "needs_review");
+        const delta = Number(afterMatches) - Number(beforeMatches);
+        return delta ? { ...account, toReview: adjustCount(account.toReview, delta) } : account;
+      }));
       const now = new Date();
       const accountFilterNormalized = accountFilter === "all" ? null : accountFilter;
       const isInCurrentCountScope = (txn) => {
@@ -2380,6 +2389,9 @@ function BookkeepingCleanup() {
         }));
         const countRefreshStartedAt = performance.now();
         setCountsRefreshKey((value) => value + 1);
+        // A payment match also changes the opposite account, whose row may
+        // not be loaded in this feed. Refresh the authoritative card totals.
+        void reloadAccounts();
         console.info("[bookkeeping][cc-payment-match] count-refresh-dispatched", {
           correlation_id: result?.correlation_id || correlationId,
           count_refresh_dispatch_ms: performance.now() - countRefreshStartedAt,
