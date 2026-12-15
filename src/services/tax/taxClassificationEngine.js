@@ -77,7 +77,7 @@ export async function classifyNormalizedTransaction({
   const year = requireTaxYear(taxYear);
   if (!transaction?.transactionId) throw validationError("missing_transaction_id", "transaction is required.");
 
-  if (transaction.direction === "INFLOW") {
+  if (transaction.direction === "INFLOW" && !transaction.sourceTruth?.historicalQboPost) {
     return buildClassification({
       businessId,
       taxYear: year,
@@ -382,7 +382,7 @@ function computeAmounts({ transaction, deductiblePercent, deductibilityStatus, t
   const type = taxTreatment?.type || "ordinary_expense";
   return computeClassificationAmounts({
     signedAmount: transaction.signedAmount,
-    direction: transaction.direction,
+    direction: transaction.sourceTruth?.historicalQboPost ? "OUTFLOW" : transaction.direction,
     deductibilityStatus: type === "capitalizable" ? DEDUCTIBILITY_STATUSES.CAPITALIZABLE : deductibilityStatus,
     deductiblePercent,
     taxCategory,
@@ -419,7 +419,7 @@ function applyMemoryAdjustments({ rule, memories = [] }) {
 function buildRuleTransactionContext(transaction, entityType) {
   return {
     transaction_id: transaction.transactionId,
-    direction: transaction.direction,
+    direction: transaction.sourceTruth?.historicalQboPost ? "OUTFLOW" : transaction.direction,
     signed_amount: transaction.signedAmount,
     absolute_amount: transaction.absoluteAmount ?? Math.abs(Number(transaction.signedAmount || 0)),
     vendor: transaction.counterpartyName,

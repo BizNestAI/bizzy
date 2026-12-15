@@ -4,7 +4,7 @@ import {refreshUnresolvedTaxPurchaseEvidence} from '../src/services/tax/taxPurch
 import {qboEnvName} from '../src/utils/qboEnv.js';
 function fixture({protectedRow=false,realm='realm',rows}={}) {
  const writes=[];
- const supabase={from(table){const query={select(){return this;},eq(){return this;},in(){return this;},limit(){return this;},upsert(payload){writes.push({table,payload});return Promise.resolve({error:null});},then(resolve){return Promise.resolve({data:table==='transaction_tax_classifications'?[{transaction_id:'pacific',user_override:protectedRow}]:[{transaction_id:'pacific',qbo_txn_id:'1559',qbo_txn_type:'Purchase',realm_id:realm,qbo_env:qboEnvName}]}).then(resolve);}};return query;}};
+ const supabase={from(table){const query={select(){return this;},eq(){return this;},or(){return this;},in(){return this;},limit(){return this;},upsert(payload){writes.push({table,payload});return Promise.resolve({error:null});},then(resolve){return Promise.resolve({data:table==='transaction_tax_classifications'?[{transaction_id:'pacific',user_override:protectedRow}]:[{transaction_id:'pacific',qbo_txn_id:'1559',qbo_txn_type:'Purchase',realm_id:realm,qbo_env:qboEnvName}]}).then(resolve);}};return query;}};
  let requests=0;
  return {writes,supabase,get requests(){return requests;},businessId:'business',taxYear:2026,authRunner:async(_,fn)=>fn('private-token',{realmId:'realm'}),fetchImpl:async()=>{requests++;return {ok:true,json:async()=>({QueryResponse:{Purchase:rows??[{Id:'1559',TxnDate:'2026-06-21',TotalAmt:112.30,MetaData:{LastUpdatedTime:'2026-12-03T20:00:00Z'},Line:[{DetailType:'AccountBasedExpenseLineDetail',Amount:112.30,AccountBasedExpenseLineDetail:{AccountRef:{value:'clothing-id',name:'Clothing'}}}]}]}})};}};
 }

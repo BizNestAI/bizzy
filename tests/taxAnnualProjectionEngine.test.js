@@ -289,6 +289,7 @@ function makeSupabase(store) {
   return {
     store,
     from(table) {
+      if (table === "tax_transaction_bank_context") table = "bank_transactions";
       return new Query(table, store);
     },
   };

@@ -383,6 +383,7 @@ function buildUpdatedClassification({ current, input, actor, transaction, status
   const amounts = computeClassificationAmounts({
     signedAmount: current.book_amount ?? transaction.signedAmount,
     direction: transaction.direction || current.metadata?.direction,
+    historicalQboExpense: transaction.sourceTruth?.historicalQboPost === true,
     deductibilityStatus,
     deductiblePercent,
     taxCategory: input.taxCategory || current.tax_category,

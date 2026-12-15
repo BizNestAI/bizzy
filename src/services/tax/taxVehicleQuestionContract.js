@@ -72,7 +72,7 @@ export function calculateVehicleExpenseEstimate({ rows = [], ...answer } = {}) {
   const signedDeductionCents = rows.reduce((sum, row) => {
     const signedAmount = Number(row.book_amount ?? row.signedAmount);
     if (!Number.isFinite(signedAmount)) throw vehicleInputError("invalid_vehicle_expense_amount", "A vehicle expense amount is unavailable.");
-    const amounts = computeClassificationAmounts({ signedAmount, direction: row.direction || row.metadata?.direction,
+    const amounts = computeClassificationAmounts({ signedAmount, direction: row.direction || row.metadata?.direction, historicalQboExpense: (row.sourceTruth?.historicalQboPost || row.metadata?.source_truth?.historicalQboPost) === true,
       deductibilityStatus: treatment.deductibilityStatus, deductiblePercent: treatment.deductiblePercent, taxCategory: treatment.taxCategory });
     return sum + Math.sign(signedAmount) * Math.round(amounts.deductibleAmount * 100);
   }, 0);

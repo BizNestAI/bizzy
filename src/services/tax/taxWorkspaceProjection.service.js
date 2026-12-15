@@ -597,6 +597,24 @@ async function buildCurrentTaxWorkspacePayload({ supabase, businessId, taxYear, 
   return payload;
 }
 
+/** Valid read-only bootstrap: never persists a false zero over real source data. */
+export function emptyTaxWorkspaceRecord({ businessId, taxYear, projectionVersion = TAX_WORKSPACE_PROJECTION_VERSION }) {
+  const year = Number(taxYear);
+  if (!businessId || !Number.isInteger(year) || year < 2000 || year > 2100) throw coded("invalid_tax_workspace_scope");
+  const sourceFingerprint = createHash("sha256").update(`tax-empty:${businessId}:${year}:${projectionVersion}`).digest("hex");
+  const id = `${sourceFingerprint.slice(0,8)}-${sourceFingerprint.slice(8,12)}-5${sourceFingerprint.slice(13,16)}-a${sourceFingerprint.slice(17,20)}-${sourceFingerprint.slice(20,32)}`;
+  const generatedAt = new Date().toISOString();
+  const lifecycle = buildTaxDeductionsLifecycleProjection({ rows: [], businessId, taxYear: year });
+  const payload = buildPayload({ overview: { projection: { completeness: "complete" }, warnings: [] }, lifecycle,
+    businessId, taxYear: year, sourceFingerprint, generatedAt });
+  validatePayload(payload);
+  payload.initialization = { state: "not_initialized", canImportHistory: true };
+  payload.projectionVersion = projectionVersion;
+  return { id, business_id: businessId, tax_year: year, projection_version: projectionVersion,
+    formula_version: payload.formulaVersion, source_fingerprint: sourceFingerprint, generated_at: generatedAt,
+    projection_data: payload, empty_bootstrap: true };
+}
+
 export async function getLatestTaxWorkspaceProjection({ supabase, businessId, taxYear, projectionVersion = TAX_WORKSPACE_PROJECTION_VERSION } = {}) {
   if (supabase.store) {
     const rows = (supabase.store.tax_workspace_projections || []).filter((row) => row.business_id === businessId && Number(row.tax_year) === Number(taxYear) && row.projection_version === projectionVersion && row.status === "complete");
@@ -608,11 +626,19 @@ export async function getLatestTaxWorkspaceProjection({ supabase, businessId, ta
 }
 
 export async function getTaxWorkspaceRefreshState({ supabase, businessId, taxYear } = {}) {
-  const active = new Set(["pending", "processing", "failed"]);
-  if (supabase.store) return (supabase.store.tax_workspace_projection_requests || []).some((row) => row.business_id === businessId && Number(row.tax_year) === Number(taxYear) && active.has(row.status)) ? "refreshing" : "complete";
-  const { data, error } = await supabase.from("tax_workspace_projection_requests").select("status").eq("business_id", businessId).eq("tax_year", Number(taxYear)).in("status", [...active]).limit(1);
-  if (error) throw error;
-  return data?.length ? "refreshing" : "complete";
+  const scopes = [
+    ["tax_workspace_projection_requests", ["pending", "processing", "failed"]],
+    ["tax_history_import_requests", ["pending", "processing"]],
+    ["tax_classification_runs", ["queued", "running"]],
+  ];
+  if (supabase.store) return scopes.some(([table, statuses]) => (supabase.store[table] || [])
+    .some(row => row.business_id === businessId && Number(row.tax_year) === Number(taxYear) && statuses.includes(row.status))) ? "refreshing" : "complete";
+  const states = await Promise.all(scopes.map(async ([table, statuses]) => {
+    const { data, error } = await supabase.from(table).select("status").eq("business_id", businessId).eq("tax_year", Number(taxYear)).in("status", statuses).limit(1);
+    if (error) throw error;
+    return Boolean(data?.length);
+  }));
+  return states.some(Boolean) ? "refreshing" : "complete";
 }
 
 export async function enqueueTaxWorkspaceProjection({ supabase, businessId, taxYear, reason, requestKey = null } = {}) {

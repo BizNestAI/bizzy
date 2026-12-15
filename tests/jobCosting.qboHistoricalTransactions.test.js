@@ -53,7 +53,8 @@ test('journal signs, grouped sales and discounts preserve net contributions', ()
 
 test('history import uses the inclusive 365 day window and refreshes invoice suggestions', async () => {
   const calls = [], saves = [];
-  let candidatesCalled = false;
+  let candidatesCalled = false, taxPublished = false;
+  const taxEntities = [];
   const result = await syncHistoricalJobTransactions({ businessId: 'business', now,
     db: { rpc: async (name, args) => { saves.push({ name, args }); return { error: null }; } },
     transport: { realmId: 'realm', fetchAll: async request => {
@@ -63,6 +64,8 @@ test('history import uses the inclusive 365 day window and refreshes invoice sug
       if (request.entity === 'Invoice') return [{ Id: '42', TxnDate: '2026-11-01', Line: [sale(100)] }, { Id: 'too-old', TxnDate: '2025-01-01', Line: [sale(100)] }];
       return [];
     } },
+    persistTaxHistory: async args => { taxEntities.push(args); },
+    publishTaxHistory: async args => { taxPublished = true; assert.equal(args.taxYear, 2026); },
     syncCandidates: async args => { candidatesCalled = true; assert.equal((await args.qboTransport.fetchAll({ entity: 'Invoice' }))[0].Id, '42'); return { ok: true }; },
   });
   assert.equal(result.imported, 1);
@@ -71,6 +74,9 @@ test('history import uses the inclusive 365 day window and refreshes invoice sug
   assert.equal(saves[0].args.p_rows[0].revenue_minor, 10000);
   assert.equal(saves[0].args.p_business_id, 'business');
   assert.ok(candidatesCalled);
+  assert.ok(taxPublished);
+  assert.equal(taxEntities.length, HISTORICAL_ENTITIES.length);
+  assert.ok(taxEntities.every(args => args.taxYear === 2026));
   assert.equal(calls.filter(row => row.entity === 'Payment').length, 1);
   assert.equal(historyStartDate(90, now), '2026-09-17');
   assert.equal(historyStartDate(180, now), '2026-06-19');

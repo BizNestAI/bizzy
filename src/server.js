@@ -73,6 +73,7 @@ import insightsRoutes from "./api/insights/insights.routes.js";
 import affordabilityCheckHandler from "./api/accounting/affordabilityCheck.js";
 import { qboEnvName } from "./utils/qboEnv.js";
 import { validateTaxEnvironmentSafety } from "./services/tax/taxEnvironmentSafety.js";
+import { startTaxHistoryImportWorker } from "./services/tax/taxHistoryImportWorker.service.js";
 import { startTaxRecalculationWorker } from "./services/tax/events/taxRecalculationWorker.service.js";
 import { startTaxClassificationWorker } from "./services/tax/taxClassificationWorker.service.js";
 import { startTaxScheduler } from "./services/tax/scheduling/taxScheduler.service.js";
@@ -377,6 +378,7 @@ startBackgroundWorkers({ workers: [
   startContractorCfoInsightsCron,
   startTaxClassificationWorker,
   startTaxRecalculationWorker,
+  startTaxHistoryImportWorker,
   startTaxScheduler,
   startQboJobCostingSyncCron,
   startQboFinancialHealthCron,

@@ -239,6 +239,7 @@ function makeReadDb(store) {
   return {
     ranges,
     from(table) {
+      if (table === "tax_transaction_bank_context") table = "bank_transactions";
       const state = { table, filters: [], greaterThan: [], nulls: [], ids: null, from: 0, to: Number.MAX_SAFE_INTEGER, count: null };
       const query = {
         select(_columns, options = {}) { state.count = options.count || null; return query; },

@@ -1,3 +1,4 @@
+import { readQboHistoryEntity as queryAll } from "../quickbooks/qboHistoryRead.js";
 import { historyStartDate } from "../../utils/jobCostingHistory.js";
 export { historyStartDate } from "../../utils/jobCostingHistory.js";
 import { runQboJobCostingSync } from "./qboJobCostingSyncService.js";
@@ -5,7 +6,7 @@ import crypto from 'node:crypto';
 import fetch from 'node-fetch';
 import { supabase as defaultDb } from '../supabaseAdmin.js';
 import { withQuickBooksAuth } from '../quickbooksTokenService.js';
-import { qbApiBase, qboEnvName } from '../../utils/qboEnv.js';
+import { qboEnvName } from '../../utils/qboEnv.js';
 import { isRevenueAccountType, isCostAccountType } from './accountClassification.js';
 
 // Accounting documents only. Settlement entities are visible but have zero
@@ -62,26 +63,15 @@ export function normalizeHistoricalDocument({ businessId, realmId, entity, docum
   };
 }
 
-async function queryAll({ accessToken, realmId, entity, startDate, endDate, fetchImpl }) {
-  const rows = [];
-  for (let position = 1; ; position += 1000) {
-    const where = startDate ? ` where TxnDate >= '${startDate}' and TxnDate <= '${endDate}'` : ' where Active in (true, false)';
-    const query = `select * from ${entity}${where} STARTPOSITION ${position} MAXRESULTS 1000`;
-    const response = await fetchImpl(`${qbApiBase}/v3/company/${realmId}/query?${new URLSearchParams({ query, minorversion: '75' })}`, { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' } });
-    if (!response.ok) throw new Error(`QuickBooks history ${entity} read failed (${response.status})`);
-    const page = (await response.json()).QueryResponse?.[entity] || [];
-    rows.push(...page);
-    if (page.length < 1000) return rows;
-  }
-}
-
 // Only GET requests reach QuickBooks. Persist completed entity snapshots locally;
 // a failed page never removes the previous successful history for that entity.
-export async function syncHistoricalJobTransactions({ businessId, db = defaultDb, now = new Date(), fetchImpl = fetch, transport = null, syncCandidates = runQboJobCostingSync } = {}) {
+export async function syncHistoricalJobTransactions({ businessId, db = defaultDb, now = new Date(), fetchImpl = fetch, transport = null, syncCandidates = runQboJobCostingSync, persistTaxHistory, publishTaxHistory } = {}) {
   const run = async (accessToken, context) => {
     const realmId = transport?.realmId || context.realmId;
     if (!realmId) throw new Error('quickbooks_realm_id_missing');
-    const startDate = historyStartDate(365, now);
+    const startDate = [historyStartDate(365, now), `${now.getUTCFullYear()}-01-01`].sort()[0];
+    const taxYear = now.getUTCFullYear();
+    const { persistTaxHistoryEntity, publishImportedTaxHistory } = await import("../tax/taxQboHistory.service.js");
     const endDate = now.toISOString().slice(0, 10);
     const read = (entity, dated = true) => transport
       ? transport.fetchAll({ entity, startDate: dated ? startDate : null, endDate })
@@ -102,10 +92,12 @@ export async function syncHistoricalJobTransactions({ businessId, db = defaultDb
       });
       if (error) throw error;
       imported += payload.length;
+      await (persistTaxHistory || persistTaxHistoryEntity)({ db, businessId, realmId, taxYear, entity, documents, accounts, items, now });
     }
     const candidates = await syncCandidates({ businessId, db, now, mode: 'backfill',
       qboTransport: { realmId, fetchAll: ({ entity }) => candidateDocuments[entity] || [] } });
     if (!candidates.ok) throw new Error('QuickBooks invoice job suggestions could not be refreshed');
+    await (publishTaxHistory || publishImportedTaxHistory)({ db, businessId, taxYear });
     return { imported, startDate, endDate, candidates: candidates.jobCandidates };
   };
   return transport ? run(null, {}) : withQuickBooksAuth(businessId, run);

@@ -84,18 +84,16 @@ test("repository enforces business and year isolation with deterministic orderin
   assert.deepEqual(result.rows.map((row) => row.transactionId), ["newer", "older"]);
 });
 
-test("direct posted tax transaction detail rejects pre-cutoff transactions", async () => {
+test("Tax detail includes confirmed posts before the Books cutoff", async () => {
   const supabase = makeSupabase({
     business_profiles: [{ id: BUSINESS_ID, bookkeeping_start_date: "2026-07-01" }],
     bank_transactions: [bankTxn({ id: "pre-cutoff", date: "2026-06-30" })],
     transaction_categorizations: [cat({ transaction_id: "pre-cutoff", status: "posted", qbo_txn_id: "qbo-pre" })],
   });
 
-  await assert.rejects(
-    () => getPostedTransactionForTax({ supabase, businessId: BUSINESS_ID, transactionId: "pre-cutoff" }),
-    (err) => err?.code === "posted_tax_transaction_not_found"
-      && err?.details?.reason === "transaction_before_bookkeeping_start_date"
-  );
+  const row = await getPostedTransactionForTax({ supabase, businessId: BUSINESS_ID, transactionId: "pre-cutoff" });
+  assert.equal(row.transactionDate, "2026-06-30");
+  assert.equal(row.isEligible, true);
 });
 
 test("direct posted tax transaction detail keeps post-cutoff and null-cutoff legacy behavior", async () => {
@@ -375,6 +373,7 @@ function qbo(overrides = {}) {
 function makeSupabase(tables, calls = []) {
   return {
     from(table) {
+      if (table === "tax_transaction_bank_context") table = "bank_transactions";
       return new Query(table, tables[table] || [], calls, tables.__errors?.[table] || null);
     },
   };
@@ -450,8 +449,8 @@ test("recovery eligibility reads scale by bounded chunks and reuse scope within 
     assert.ok([...result.values()].every((row) => row.isEligible));
     await getPostedTransactionsForTaxByIds({ supabase: db, businessId: BUSINESS_ID, transactionIds: [] });
   });
-  assert.equal(reads.filter((table) => table === "business_profiles").length, 1);
-  assert.equal(reads.length, 16); // one scope read + three reads per 50-ID batch
+  assert.equal(reads.filter((table) => table === "business_profiles").length, 0);
+  assert.equal(reads.length, 15); // Tax year scope does not read the Books cutoff.
   assert.ok(calls.every((call) => call.count <= 50));
   assert.ok(calls.every((call) => encodeURIComponent(call.values.join(",")).length < 2500));
 });
@@ -517,7 +516,7 @@ test("actual SDK requests obey ID-filter and complete-URL budgets for UUIDs and 
     const filter = url.searchParams.get("id") || url.searchParams.get("transaction_id");
     const selectedIds = activeIds.filter((id) => !filter || filter.includes(/[,()]/.test(id) ? JSON.stringify(id) : id));
     const data = table === "business_profiles" ? { bookkeeping_start_date: null }
-      : table === "bank_transactions" ? selectedIds.map((id) => bankTxn({ id }))
+      : table === "tax_transaction_bank_context" ? selectedIds.map((id) => bankTxn({ id }))
       : table === "transaction_categorizations" ? selectedIds.map((id) => cat({ transaction_id: id, status: "posted", qbo_txn_id: id })) : [];
     return new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
   } } });

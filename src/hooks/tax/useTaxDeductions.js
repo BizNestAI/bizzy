@@ -190,6 +190,7 @@ export function useTaxDeductions({
       formulaVersion: value?.formulaVersion || projection?.formulaVersion || null,
       sourceFingerprint: value?.sourceFingerprint || projection?.sourceFingerprint || null,
       generatedAt: value?.generatedAt || projection?.generatedAt || null,
+      historyImportStatus: value?.historyImportStatus || null,
     };
     // The ref is committed before React can re-enable matrix interaction.
     workspaceSnapshotRef.current = nextWorkspace;
@@ -486,6 +487,7 @@ export function useTaxDeductions({
     moduleState,
     overview: scopeMatches ? overview : null,
     workspaceProjection: scopeMatches ? workspaceProjection : null,
+    historyImportStatus: scopeMatches ? workspaceSnapshot.historyImportStatus : null,
     workspaceProjectionId: scopeMatches ? workspaceProjectionId : null,
     workspaceSourceFingerprint: scopeMatches ? workspaceSnapshot.sourceFingerprint : null,
     transactions: scopeMatches ? transactions : null,

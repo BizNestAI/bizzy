@@ -5,6 +5,7 @@ import { validationError } from "./taxErrors.js";
 export function computeClassificationAmounts({
   signedAmount,
   direction,
+  historicalQboExpense = false,
   deductibilityStatus,
   deductiblePercent,
   taxCategory,
@@ -13,7 +14,7 @@ export function computeClassificationAmounts({
   const absoluteAmount = Math.abs(bookAmount);
   const status = String(deductibilityStatus || "");
   const percent = normalizeDeductiblePercent({ deductibilityStatus: status, deductiblePercent });
-  const isInflow = String(direction || "").toUpperCase() === "INFLOW";
+  const isInflow = !historicalQboExpense && String(direction || "").toUpperCase() === "INFLOW";
   const isExcluded = taxCategory === "excluded" || status === "excluded";
 
   if (status === DEDUCTIBILITY_STATUSES.NOT_YET_DETERMINED || taxCategory === "tax_review_holding") {

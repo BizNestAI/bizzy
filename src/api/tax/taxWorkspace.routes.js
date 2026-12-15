@@ -1,3 +1,4 @@
+import { enqueueTaxHistoryImport, getTaxHistoryImportStatus } from "../../services/tax/taxQboHistory.service.js";
 import { refreshUnresolvedTaxPurchaseEvidence } from "../../services/tax/taxPurchaseEvidenceRefresh.service.js";
 import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
 import { Router } from "express";
@@ -5,6 +6,7 @@ import { supabase as defaultSupabase } from "../../services/supabaseAdmin.js";
 import { businessHasPaidEntitlement } from "../../services/billing/entitledBusinesses.js";
 import {
   buildAndPersistTaxWorkspaceProjection,
+  emptyTaxWorkspaceRecord,
   enqueueTaxWorkspaceProjection,
   getLatestTaxWorkspaceProjection,
   getTaxWorkspaceRefreshState,
@@ -46,6 +48,8 @@ router.post("/workspace/refresh", async (req, res) => {
       const request = await enqueueTaxWorkspaceProjection({ supabase: db, businessId, taxYear, reason: "grouped_preview_stale" });
       return sendTaxSuccess(res, { status: "updating", workspaceRequestId: request.id, workspaceStatus: "queued" });
     }
+    const historyImport = await enqueueTaxHistoryImport({ db, businessId, taxYear });
+    if (historyImport.queued) return sendTaxSuccess(res, { status: "updating", historyImportQueued: true, workspaceStatus: "queued" });
     await refreshUnresolvedTaxPurchaseEvidence({ supabase: db, businessId, taxYear });
     const sourceRevision = await computeTaxClassificationSourceFingerprint({ supabase: db, businessId, taxYear });
     const queued = await synchronizeTaxDataChange({
@@ -81,12 +85,13 @@ router.get("/workspace", async (req, res) => {
     const projectionReadStartedAt = Date.now();
     const recordPromise = getLatestTaxWorkspaceProjection({ supabase: db, businessId, taxYear, projectionVersion })
       .finally(() => { stageTimings.projection = Date.now() - projectionReadStartedAt; });
-    const [record, refreshState] = await Promise.all([
+    const [savedRecord, refreshState, historyImportStatus] = await Promise.all([
       recordPromise,
       getTaxWorkspaceRefreshState({ supabase: db, businessId, taxYear }),
+      getTaxHistoryImportStatus({ db, businessId, taxYear }),
     ]);
-    if (!record) throw safeError("projection_unavailable", 503, "Your Tax workspace is not available yet.", { action: "retry" });
-    const projection = projectionVersion === TAX_WORKSPACE_PROJECTION_VERSION
+    const record = savedRecord || emptyTaxWorkspaceRecord({ businessId, taxYear, projectionVersion });
+    const projection = !record.empty_bootstrap && projectionVersion === TAX_WORKSPACE_PROJECTION_VERSION
       ? await reconcileTaxWorkspaceProjection({
         supabase: db, record, businessId, taxYear, signal: requestController.signal,
         requestId: req.id || req.headers?.["x-request-id"],
@@ -95,6 +100,7 @@ router.get("/workspace", async (req, res) => {
       : record.projection_data;
     const response = {
       state: refreshState,
+      historyImportStatus,
       projectionId: record.id,
       projectionVersion: record.projection_version,
       formulaVersion: record.formula_version,
@@ -161,8 +167,8 @@ router.get("/workspace/transactions", async (req, res) => {
     const taxYear = optionalTaxYear(req.query.year ?? req.query.taxYear, new Date().getFullYear());
     const projectionVersion = String(req.query.projectionVersion || "");
     if (projectionVersion !== TAX_WORKSPACE_PROJECTION_VERSION) throw safeError("tax_workspace_version_required", 422, `projectionVersion must be ${TAX_WORKSPACE_PROJECTION_VERSION}.`);
-    const record = await getLatestTaxWorkspaceProjection({ supabase: db, businessId, taxYear, projectionVersion });
-    if (!record) throw safeError("projection_unavailable", 503, "Your Tax workspace is not available yet.", { action: "retry" });
+    const savedRecord = await getLatestTaxWorkspaceProjection({ supabase: db, businessId, taxYear, projectionVersion });
+    const record = savedRecord || emptyTaxWorkspaceRecord({ businessId, taxYear, projectionVersion });
     const data = await listProjectionEvaluatedTransactions({
       supabase: db,
       businessId,

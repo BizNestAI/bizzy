@@ -227,7 +227,7 @@ function buildOperatorItem(row, rule, decisionMode, reason) {
   const holding = decisionMode === "professional_hold";
   const taxCategory = holding ? "tax_review_holding" : rule.tax_category;
   const deductibilityStatus = holding ? "not_yet_determined" : rule.deductibility_status;
-  const amounts = computeClassificationAmounts({ signedAmount: row.book_amount, direction: row.metadata?.direction, deductibilityStatus, deductiblePercent: holding ? null : Number(rule.default_deductible_percent), taxCategory });
+  const amounts = computeClassificationAmounts({ signedAmount: row.book_amount, direction: row.metadata?.direction, historicalQboExpense: row.metadata?.source_truth?.historicalQboPost === true, deductibilityStatus, deductiblePercent: holding ? null : Number(rule.default_deductible_percent), taxCategory });
   return {
     transaction_id: row.transaction_id, classification_id: row.id, expected_updated_at: row.updated_at,
     tax_category: taxCategory, deductibility_status: deductibilityStatus, deductible_percent: amounts.deductiblePercent,

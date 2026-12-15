@@ -49,6 +49,7 @@ function fixture() {
       signed_amount: row.book_amount, name: 'Wireless service', pending: false, is_archived: false })), tax_grouped_deduction_decision_previews: [] };
   const rpcCalls = [];
   const db = { store, from(table) {
+      if (table === "tax_transaction_bank_context") table = "bank_transactions";
     const filters = []; let inserted = null;
     const query = { select() { return this; }, eq(k,v) { filters.push(r => r[k] === v); return this; }, in(k,v) { filters.push(r => v.includes(r[k])); return this; },
       gte(k,v) { filters.push(r => r[k] >= v); return this; }, lte(k,v) { filters.push(r => r[k] <= v); return this; },

@@ -187,6 +187,7 @@ function rule(overrides = {}) {
 function memorySupabase(tables = {}) {
   return {
     from(table) {
+      if (table === "tax_transaction_bank_context") table = "bank_transactions";
       let rows = [...(tables[table] || [])];
       const api = {
         select() { return api; },

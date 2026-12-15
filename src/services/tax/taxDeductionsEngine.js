@@ -9,7 +9,6 @@ import { validationError } from "./taxErrors.js";
 import { TAX_DEDUCTIONS_ENGINE_VERSION } from "./taxEngineVersions.js";
 import { countPostedTransactionsForTax } from "./taxPostedTransaction.repository.js";
 import { getTaxCategoryMeta, sortTaxCategories } from "./taxCategoryCatalog.js";
-import { applyActiveBookkeepingScope, getBookkeepingStartDate } from "../bookkeeping/bookkeepingScope.js";
 
 const PAGE_SIZE = 1000;
 // Keep PostgREST `.in(...)` URLs comfortably below proxy/request-line limits.
@@ -152,18 +151,14 @@ async function fetchAllClassifications({ supabase, businessId, taxYear }) {
 
 async function fetchBankTransactions({ supabase, businessId, transactionIds }) {
   const map = new Map();
-  const bookkeepingStartDate = await getBookkeepingStartDate(supabase, businessId);
   for (let i = 0; i < transactionIds.length; i += BANK_TRANSACTION_CHUNK_SIZE) {
     const chunk = transactionIds.slice(i, i + BANK_TRANSACTION_CHUNK_SIZE);
     if (!chunk.length) continue;
-    const { data, error } = await applyActiveBookkeepingScope(
-      supabase
-      .from("bank_transactions")
+    const { data, error } = await supabase
+      .from("tax_transaction_bank_context")
       .select("id,business_id,date,pending,is_archived,signed_amount,direction,merchant_name,counterparty_name,name")
       .eq("business_id", businessId)
-      .in("id", chunk),
-      bookkeepingStartDate
-    );
+      .in("id", chunk);
     if (error) throw error;
     for (const row of data || []) map.set(String(row.id), row);
   }
@@ -245,7 +240,8 @@ function contributionFor(item) {
   const capitalizable = Number(row.capitalizable_amount || 0);
   const deductible = review ? 0 : Number(row.deductible_amount || 0);
   const nondeductible = review ? 0 : Number(row.nondeductible_amount || 0);
-  return {
+  const sign = row.metadata?.source_truth?.historicalQboPost && Number(row.book_amount) > 0 ? -1 : 1;
+  const contributions = {
     bookExpenseAmount: isCurrentExpense(row, item) ? absBook : 0,
     estimatedDeductibleAmount: holding ? 0 : isAuto || isConfirmed ? deductible : 0,
     confirmedDeductibleAmount: holding ? 0 : isConfirmed ? deductible : 0,
@@ -258,6 +254,7 @@ function contributionFor(item) {
     needsTaxReviewCount: holding ? 1 : 0,
     excludedAmount: status === TAX_CLASSIFICATION_STATUSES.EXCLUDED ? absBook : 0,
   };
+  return Object.fromEntries(Object.entries(contributions).map(([key, amount]) => [key, key.endsWith("Count") ? amount : amount * sign]));
 }
 
 function isCurrentExpense(row, item) {
@@ -274,6 +271,7 @@ function absExpenseBookAmount(item) {
 }
 
 function isExpenseOutflow(item) {
+  if (item.classification.metadata?.source_truth?.historicalQboPost) return true;
   const signed = Number(item.classification.book_amount ?? item.bankTransaction.signed_amount);
   if (Number.isFinite(signed) && signed < 0) return true;
   return String(item.bankTransaction.direction || item.classification.metadata?.direction || "").toUpperCase() === "OUTFLOW";

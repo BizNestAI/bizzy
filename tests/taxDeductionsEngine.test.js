@@ -8,6 +8,18 @@ import { compareTaxClassificationsToBookkeepingRollups } from "../src/services/t
 
 const BUSINESS_ID = "11111111-1111-4111-8111-111111111111";
 
+test("historical QBO expense credits reduce both book expenses and deduction totals", async () => {
+  const supabase = makeSupabase(baseStore({
+    bank_transactions: [bankTxn({ id: "expense", signed_amount: -100 }), bankTxn({ id: "credit", signed_amount: 25, direction: "INFLOW" })],
+    transaction_tax_classifications: [classification({ transaction_id: "expense" }), classification({ transaction_id: "credit", book_amount: 25, deductible_amount: 25,
+      metadata: { source_truth: { historicalQboPost: true } } })],
+  }));
+  const result = await computeTaxDeductionsSummary({ supabase, businessId: BUSINESS_ID, taxYear: 2026, includeComparisons: false });
+  assert.equal(result.totals.bookExpenseAmount, 75);
+  assert.equal(result.totals.estimatedDeductibleAmount, 75);
+  assert.equal(result.totals.byMonth["2026-01"].estimatedDeductibleAmount, 75);
+});
+
 test("deductions summary separates confirmed, auto, review, nondeductible, capitalizable, balance-sheet, excluded, and income", async () => {
   const supabase = makeSupabase(baseStore());
   const summary = await computeTaxDeductionsSummary({ supabase, businessId: BUSINESS_ID, taxYear: 2026, asOfDate: "2026-07-15" });
@@ -291,6 +303,7 @@ function makeSupabase(store) {
   return {
     store,
     from(table) {
+      if (table === "tax_transaction_bank_context") table = "bank_transactions";
       return new Query(table, store);
     },
   };

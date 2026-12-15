@@ -121,6 +121,7 @@ export function summarizeFallbackRepairPreviewRows(rows = [], { rules = [], busi
     const amounts = computeClassificationAmounts({
       signedAmount: row.book_amount,
       direction: row.metadata?.direction || row.metadata?.source_direction,
+      historicalQboExpense: row.metadata?.source_truth?.historicalQboPost === true,
       deductibilityStatus: rule.deductibility_status,
       deductiblePercent: rule.default_deductible_percent,
       taxCategory: rule.tax_category,

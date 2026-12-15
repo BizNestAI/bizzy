@@ -906,15 +906,25 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
           <button
             type="button"
             onClick={refreshDeductions}
-            disabled={deductions.refreshing || !hasUsableDeductionsData}
+            disabled={deductionsUpdating || !hasUsableDeductionsData}
             className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] text-white/80 transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-300/35"
           >
             <RefreshCcw className={`h-3.5 w-3.5 ${deductionsUpdating ? "animate-spin motion-reduce:animate-none" : ""}`} />
-            {deductionsUpdating ? "Updating" : "Refresh"}
+            {deductionsUpdating ? "Importing / updating" : "Refresh / import QuickBooks"}
           </button>
         </div>
       </div>
 
+      {deductions.historyImportStatus === "failed" ? (
+        <p role="status" className="mt-4 text-sm text-amber-100">
+          QuickBooks history could not be refreshed. Your saved deductions are still available. Use Refresh / import QuickBooks to try again.
+        </p>
+      ) : null}
+      {deductions.workspaceProjection?.initialization?.state === "not_initialized" ? (
+        <div role="status" className="mt-4 rounded-xl border border-emerald-200/15 bg-emerald-300/[0.04] px-4 py-3 text-sm text-white/65">
+          {deductionsUpdating ? "Importing QuickBooks expenses and preparing your tax classifications…" : `No deductions have been loaded for ${year} yet. Import QuickBooks history to get started. History normally imports automatically during onboarding.`}
+        </div>
+      ) : null}
       {deductions.error && !deductions.refreshError && !initialDeductionsError ? (
         <div className="mt-4 rounded-xl border border-rose-400/20 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
           {deductions.error.message || "Deductions failed to load."}

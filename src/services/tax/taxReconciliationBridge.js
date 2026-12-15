@@ -47,7 +47,7 @@ const DISPOSITION_META = Object.freeze({
   },
 });
 
-const EXPENSE_ACCOUNT_TYPES = new Set(["expense", "cost of goods sold", "costofgoodssold", "cogs"]);
+const EXPENSE_ACCOUNT_TYPES = new Set(["expense", "otherexpense", "other expense", "cost of goods sold", "costofgoodssold", "cogs"]);
 const INCOME_ACCOUNT_TYPES = new Set(["income", "other income", "otherincome"]);
 const EQUITY_ACCOUNT_TYPES = new Set(["equity"]);
 const BALANCE_SHEET_ACCOUNT_TYPES = new Set([
@@ -119,12 +119,15 @@ export function isReceiptBackedBizziPost(row = {}) {
   return !categorizationQboId || categorizationQboId === receiptQboId;
 }
 
+export function isConfirmedHistoricalTaxPost(row = {}) {
+  return row.sourceTruth?.historicalQboPost === true && row.metadata?.source_kind === "quickbooks_history"
+    && Boolean(row.qboTxnId && row.qboLineId && row.metadata?.realm_id && row.metadata?.qbo_env);
+}
+
 export function deriveTaxReconciliationScope(row = {}) {
-  // A Tax row without the same durable receipt used by Reconciliations is not
-  // safe to place in the deductions matrix, even when a legacy category link
-  // exists. Keeping it explicit prevents a display-only count from becoming a
-  // tax conclusion.
-  if (!isReceiptBackedBizziPost(row)) {
+  // Require either a durable Bizzi receipt or a scoped imported QBO line.
+  // A legacy category link alone cannot establish a posted expense.
+  if (!isReceiptBackedBizziPost(row) && !isConfirmedHistoricalTaxPost(row)) {
     const receiptQboId = String(row.qboReceiptTxnId || row.qbo_receipt_txn_id || "").trim();
     const categorizationQboId = String(row.categorizationQboTxnId || row.categorization_qbo_txn_id || "").trim();
     return {
@@ -147,7 +150,7 @@ export function deriveTaxReconciliationScope(row = {}) {
     return { disposition: TAX_RECONCILIATION_BRIDGE_DISPOSITIONS.TRANSFER_OR_CARD_PAYMENT_NOT_DEDUCTION, reasonCode: null };
   }
 
-  if (CREDIT_QBO_TYPES.has(qboTxnType) || (EXPENSE_ACCOUNT_TYPES.has(accountType) && signedAmount > 0)) {
+  if (!isConfirmedHistoricalTaxPost(row) && (CREDIT_QBO_TYPES.has(qboTxnType) || (EXPENSE_ACCOUNT_TYPES.has(accountType) && signedAmount > 0))) {
     return { disposition: TAX_RECONCILIATION_BRIDGE_DISPOSITIONS.REFUND_CREDIT_OR_ASSET_NOT_DEDUCTION, reasonCode: null };
   }
 
@@ -231,7 +234,7 @@ function summarizeMonths(rows = []) {
  */
 export function buildTaxReconciliationBridge({ sourceRows = [] } = {}) {
   const { rows, duplicateIds } = sortedUniqueRows(sourceRows);
-  const reconciliationRows = rows.filter(isReceiptBackedBizziPost);
+  const reconciliationRows = rows.filter(row => isReceiptBackedBizziPost(row) || isConfirmedHistoricalTaxPost(row));
   const taxEligibleRows = rows.filter((row) => row.isEligible === true);
   const reconciliationIds = new Set(reconciliationRows.map(stableTransactionId));
   const taxEligibleIds = new Set(taxEligibleRows.map(stableTransactionId));
@@ -255,13 +258,14 @@ export function buildTaxReconciliationBridge({ sourceRows = [] } = {}) {
     version: "tax-reconciliation-bridge-v1",
     source_contract: {
       reconciliations_population: "receipt-backed Bizzi posts by stable bank transaction ID",
-      tax_population: "Tax-eligible posted rows by stable bank transaction ID",
+      tax_population: "Tax-eligible posted bank transactions and historical QuickBooks lines by stable source UUID",
       deductions_matrix_population: "Tax-evaluated rows whose final QBO GL account type is Expense or Cost of Goods Sold",
-      date_basis: "bank transaction date (YYYY-MM-DD); monthly grouping is business-local calendar month",
+      date_basis: "posted source transaction date (YYYY-MM-DD); monthly grouping is business-local calendar month",
       safety: "Read-only projection. It does not classify, post, match, or infer tax treatment.",
     },
     identity_comparison: {
-      reconciliations_posted_by_bizzi_count: reconciliationRows.length,
+      reconciliations_posted_by_bizzi_count: rows.filter(isReceiptBackedBizziPost).length,
+      historical_quickbooks_line_count: rows.filter(isConfirmedHistoricalTaxPost).length,
       tax_eligible_count: taxEligibleCount,
       intersection_count: taxEligibleCount - onlyTax.length,
       only_reconciliations_count: onlyReconciliations.length,

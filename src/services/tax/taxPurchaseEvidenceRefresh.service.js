@@ -10,6 +10,7 @@ export async function refreshUnresolvedTaxPurchaseEvidence({ supabase, businessI
   const pending = await supabase.from('transaction_tax_classifications')
     .select('transaction_id,tax_category,user_override,cpa_override,classification_status')
     .eq('business_id', businessId).eq('tax_year', taxYear)
+    .or('metadata->source_truth->>historicalQboPost.is.null,metadata->source_truth->>historicalQboPost.eq.false')
     .in('tax_category', ['unclassified', 'unresolved', 'unknown', 'needs_review'])
     .eq('classification_status', 'needs_review').limit(51);
   if (pending.error) throw pending.error;

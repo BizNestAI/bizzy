@@ -10,7 +10,6 @@ import { getTaxEligibilityReason } from "./taxTransactionEligibility.js";
 import { normalizePostedTransactionForTax } from "./taxTransactionNormalizer.js";
 import { postedExpenseLines } from "./taxPostedLineAllocation.js";
 import { deriveTaxReconciliationScope } from "./taxReconciliationBridge.js";
-import { applyActiveBookkeepingScope, getBookkeepingStartDate, isTransactionInActiveBookkeepingScope } from "../bookkeeping/bookkeepingScope.js";
 
 const CHUNK_SIZE = 50;
 const RELATED_ROW_CONCURRENCY = 3;
@@ -24,7 +23,7 @@ const BANK_SELECT = [
   "name", "merchant_name", "merchant_entity_id", "payment_channel", "transaction_type", "check_number",
   "amount", "signed_amount", "direction", "category_primary", "category_detailed", "personal_finance_category",
   "counterparty_name", "qbo_entity_type", "qbo_entity_id", "is_archived", "archived_at", "duplicate_fingerprint",
-  "raw", "location", "counterparties", "created_at",
+  "raw", "location", "counterparties", "created_at", "tax_history:raw->tax_history",
 ].join(",");
 
 const CAT_SELECT = [
@@ -49,7 +48,7 @@ const QBO_ACCOUNT_CACHE_SELECT = [
 ].join(",");
 
 const CAT_SCAN_SELECT = "transaction_id,business_id,status,qbo_txn_id,qbo_txn_type,post_error,posted_at,decided_at,txn_name,final_qbo_account_id,final_qbo_account_name,suggested_qbo_account_id,suggested_qbo_account_name,taxonomy_type:meta->>taxonomy_type";
-const BANK_INDEX_SELECT = "id,business_id,date,amount,signed_amount,direction,merchant_entity_id,pending,is_archived,archived_at,duplicate_fingerprint,created_at";
+const BANK_INDEX_SELECT = "id,business_id,date,amount,signed_amount,direction,merchant_entity_id,pending,is_archived,archived_at,duplicate_fingerprint,created_at,tax_history:raw->tax_history";
 const CLASSIFICATION_META_KEYS = ["tax_classification_stale", "classification_engine_version", "transaction_source_fingerprint", "neutralized_at", "superseded_at", "fallback", "tax_treatment_type", "is_holding", "tax_review_holding", "source_qbo_account_name", "source_qbo_account_id", "source_qbo_account_type", "source_qbo_account_subtype", "bookkeeping_category", "normalized_qbo_account_name", "normalized_qbo_account_type", "normalized_qbo_account_subtype", "taxonomy_type", "source_qbo_txn_type"];
 const CLASSIFICATION_INDEX_SELECT = ["transaction_id", "business_id", "tax_year", "classification_status", "tax_category", "deductibility_status", "deductible_percent", "book_amount", "deductible_amount", "nondeductible_amount", "capitalizable_amount", "source", "rule_id", "rule_code", "transaction_date", "source_qbo_account_id", "source_qbo_account_name", "source_qbo_txn_type", "created_at", "updated_at", "tax_treatment_kind:tax_treatment->>type",
   ...CLASSIFICATION_META_KEYS.map((key) => `meta_${key}:metadata->${key}`)].join(",");
@@ -87,10 +86,9 @@ const QBO_SCAN_SELECT = QBO_SELECT.split(",").filter((key) => !["payload", "resp
 export async function getPostedTransactionsForTaxByIds({ supabase, businessId, transactionIds }) {
   if (!businessId) throw validationError("missing_business_id", "businessId is required.");
   const ids = [...new Set(transactionIds.map(String))];
-  const start = await taxSourceRead(supabase, `scope:${businessId}`, () => getBookkeepingStartDate(supabase, businessId));
   const bankRows = [];
   for (const chunk of chunks(ids, CHUNK_SIZE)) {
-    const { data, error } = await boundedTaxQuery(supabase.from("bank_transactions").select(BANK_INDEX_SELECT).eq("business_id", businessId).in("id", chunk));
+    const { data, error } = await boundedTaxQuery(supabase.from("tax_transaction_bank_context").select(BANK_INDEX_SELECT).eq("business_id", businessId).in("id", chunk));
     if (error) throw error;
     assertRowsBelongToBusiness(data || [], businessId, "bank_transactions");
     bankRows.push(...(data || []));
@@ -102,9 +100,8 @@ export async function getPostedTransactionsForTaxByIds({ supabase, businessId, t
   }
   const cats = latestByTransaction(catRows), receipts = latestByTransaction(qboRows);
   return new Map(bankRows.map((bank) => {
-    const reason = getTaxEligibilityReason({ bankTransaction: bank, categorization: cats.get(String(bank.id)), qboPostedTransaction: receipts.get(String(bank.id)), businessId });
-    const inScope = isTransactionInActiveBookkeepingScope(bank, start);
-    return [String(bank.id), { isEligible: reason === "eligible_posted" && inScope, eligibilityReason: inScope ? reason : "transaction_before_bookkeeping_start_date" }];
+    const reason = bank.tax_history ? (!bank.is_archived && !bank.pending ? "eligible_posted" : "archived_transaction") : getTaxEligibilityReason({ bankTransaction: bank, categorization: cats.get(String(bank.id)), qboPostedTransaction: receipts.get(String(bank.id)), businessId });
+    return [String(bank.id), { isEligible: reason === "eligible_posted", eligibilityReason: reason }];
   }));
 }
 
@@ -113,21 +110,14 @@ export async function getPostedTransactionForTax({ supabase, businessId, transac
   if (!businessId) throw validationError("missing_business_id", "businessId is required.");
   if (!transactionId) throw validationError("missing_transaction_id", "transactionId is required.");
 
-  const bookkeepingStartDate = await taxSourceRead(supabase, `scope:${businessId}`, () => getBookkeepingStartDate(supabase, businessId));
   const { data: bankTransaction, error } = await supabase
-    .from("bank_transactions")
+    .from("tax_transaction_bank_context")
     .select(BANK_SELECT)
     .eq("business_id", businessId)
     .eq("id", transactionId)
     .maybeSingle();
   if (error) throw error;
   if (!bankTransaction) throw notFoundError("transaction_not_found", "Posted transaction was not found.");
-  if (!isTransactionInActiveBookkeepingScope(bankTransaction, bookkeepingStartDate)) {
-    throw notFoundError("posted_tax_transaction_not_found", "Eligible posted transaction was not found.", {
-      reason: "transaction_before_bookkeeping_start_date",
-      bookkeeping_start_date: bookkeepingStartDate,
-    });
-  }
 
   const related = await fetchRelatedRows({ supabase, businessId, transactionIds: [transactionId] });
   const row = buildTaxRow({
@@ -220,17 +210,15 @@ export async function listTaxPostingSourceRowsByIds({ supabase, businessId, taxY
   if (!ids.length || uniqueIds.length !== ids.length) {
     throw dataUnavailableError("The Tax question transaction population is unavailable.", { reason: "invalid_question_membership" });
   }
-  const bookkeepingStartDate = await taxSourceRead(supabase, `scope:${businessId}`, () => getBookkeepingStartDate(supabase, businessId));
   const bankRows = [];
   for (const chunk of chunks(uniqueIds, CHUNK_SIZE)) {
-    let query = boundedTaxQuery(supabase.from("bank_transactions").select(BANK_SELECT)
+    const query = boundedTaxQuery(supabase.from("tax_transaction_bank_context").select(BANK_SELECT)
       .eq("business_id", businessId)
       .gte("date", range.dateFrom)
       .lte("date", range.dateTo)
       .eq("is_archived", false)
       .eq("pending", false)
       .in("id", chunk));
-    query = applyActiveBookkeepingScope(query, bookkeepingStartDate);
     const { data, error } = await boundedTaxQuery(query);
     if (error) throw error;
     bankRows.push(...(data || []));
@@ -261,17 +249,15 @@ export async function listTaxQuestionBankRowsByIds({ supabase, businessId, taxYe
   if (!ids.length || uniqueIds.length !== ids.length) {
     throw dataUnavailableError("The Tax question transaction population is unavailable.", { reason: "invalid_question_membership" });
   }
-  const bookkeepingStartDate = await taxSourceRead(supabase, `scope:${businessId}`, () => getBookkeepingStartDate(supabase, businessId));
   const rows = [];
   for (const chunk of chunks(uniqueIds, CHUNK_SIZE)) {
-    let query = boundedTaxQuery(supabase.from("bank_transactions").select(BANK_SELECT)
+    const query = boundedTaxQuery(supabase.from("tax_transaction_bank_context").select(BANK_SELECT)
       .eq("business_id", businessId)
       .gte("date", range.dateFrom)
       .lte("date", range.dateTo)
       .eq("is_archived", false)
       .eq("pending", false)
       .in("id", chunk));
-    query = applyActiveBookkeepingScope(query, bookkeepingStartDate);
     const { data, error } = await boundedTaxQuery(query);
     if (error) throw error;
     rows.push(...(data || []));
@@ -338,7 +324,7 @@ async function readTaxClassificationSourceSnapshot({ supabase, businessId, taxYe
   const dueIds = unclassified.map((row) => String(row.transactionId));
   const dueBankRows = [];
   for (const ids of chunks(dueIds, CHUNK_SIZE)) {
-    const { data, error } = await boundedTaxQuery(supabase.from("bank_transactions").select(BANK_SCAN_SELECT).eq("business_id", businessId).in("id", ids));
+    const { data, error } = await boundedTaxQuery(supabase.from("tax_transaction_bank_context").select(BANK_SCAN_SELECT).eq("business_id", businessId).in("id", ids));
     if (error) throw error;
     assertRowsBelongToBusiness(data || [], businessId, "bank_transactions");
     dueBankRows.push(...(data || []));
@@ -417,9 +403,8 @@ function fetchBankRows(options) {
   return taxSourceRead(supabase, `bank:${JSON.stringify(key)}`, () => fetchBankRowsUncached(options));
 }
 async function fetchBankRowsUncached({ supabase, businessId, range, accountId, direction, includeArchivedPending = false, indexOnly = false }) {
-  const bookkeepingStartDate = await taxSourceRead(supabase, `scope:${businessId}`, () => getBookkeepingStartDate(supabase, businessId));
   let query = supabase
-    .from("bank_transactions")
+    .from("tax_transaction_bank_context")
     .select(indexOnly ? BANK_INDEX_SELECT : BANK_SCAN_SELECT)
     .eq("business_id", businessId)
     .gte("date", range.dateFrom)
@@ -427,7 +412,6 @@ async function fetchBankRowsUncached({ supabase, businessId, range, accountId, d
     .order("date", { ascending: false })
     .order("created_at", { ascending: false })
     .order("id", { ascending: false });
-  query = applyActiveBookkeepingScope(query, bookkeepingStartDate);
 
   if (!includeArchivedPending) {
     query = query.eq("is_archived", false).eq("pending", false);
@@ -637,6 +621,15 @@ function delay(ms) {
 }
 
 function buildTaxRow({ bankTransaction, categorization, qboPostedTransaction, qboAccount, businessId }) {
+  const history = bankTransaction?.tax_history || bankTransaction?.raw?.tax_history;
+  if (history) {
+    if (String(history.businessId) !== String(businessId) || String(history.transactionId) !== String(bankTransaction.id)) throw dataUnavailableError("Tax history source identity mismatch.");
+    const isEligible = !bankTransaction.is_archived && !bankTransaction.pending;
+    const row = { ...history, isArchived: bankTransaction.is_archived, isEligible,
+      eligibilityReason: isEligible ? "eligible_posted" : "archived_transaction", taxTransactionStatus: isEligible ? "eligible_posted" : "excluded" };
+    const scope = isEligible ? deriveTaxReconciliationScope(row) : null;
+    return { ...row, taxScopeDisposition: scope?.disposition || null, taxScopeReasonCode: scope?.reasonCode || null };
+  }
   const normalized = normalizePostedTransactionForTax({ bankTransaction, categorization, qboPostedTransaction, qboAccount });
   const eligibilityReason = getTaxEligibilityReason({ bankTransaction, categorization, qboPostedTransaction, businessId });
   const row = {

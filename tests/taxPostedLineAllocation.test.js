@@ -24,6 +24,7 @@ function fixture() {
   }
   const rpcCalls = [];
   const db = { store, from(table) {
+      if (table === "tax_transaction_bank_context") table = "bank_transactions";
     const filters = []; let inserted;
     const query = { select() { return this; }, eq(k,v) { filters.push(r => r[k] === v); return this; }, in(k,v) { filters.push(r => v.includes(r[k])); return this; },
       gt(k,v) { filters.push(r => r[k] > v); return this; }, gte(k,v) { filters.push(r => r[k] >= v); return this; }, lte(k,v) { filters.push(r => r[k] <= v); return this; },

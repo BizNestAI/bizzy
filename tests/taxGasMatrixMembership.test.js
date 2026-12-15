@@ -34,6 +34,7 @@ function fixture({ gasCount = 77, protectedOverrideCount = 0 } = {}) {
       deductibility_status: "fully_deductible", deductible_percent: 100, deductible_amount: 25 } : { ...row });
   live.slice(0, protectedOverrideCount).forEach((row) => { row.user_override = true; });
   const db = { store: { tax_workspace_projections: [record] }, from(table) {
+      if (table === "tax_transaction_bank_context") table = "bank_transactions";
     let ids;
     const query = { select() { return this; }, eq() { return this; }, order() { return this; }, range() { return this; },
       limit() { return this; }, gte() { return this; }, lte() { return this; },
