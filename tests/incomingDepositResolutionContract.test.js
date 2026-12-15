@@ -82,6 +82,6 @@ test("confirmed match remains authoritative over categorize-as-new metadata", ()
 test("automatic posting prefilter and item handler both consume the durable decision", () => {
   const cron = readFileSync(join(process.cwd(), "src/jobs/booksPost.cron.js"), "utf8");
   assert.match(cron, /createNewIncomeOverride = options\?\.createNewIncomeOverride === true \|\| hasFinalCategorizeAsNewResolution\(item\)/);
-  assert.match(cron, /if \(isIncomingDeposit && hasFinalCategorizeAsNewResolution\(item\)\)[\s\S]*guardedEligible\.push\(item\)/);
+  assert.match(cron, /if \(\(isIncomingDeposit \|\| isProcessorFee\) && hasFinalCategorizeAsNewResolution\(item\)\)[\s\S]*guardedEligible\.push\(item\)/);
   assert.match(cron, /async function postBankInflowDeposit[\s\S]*compileCanonicalDepositPosting/);
 });

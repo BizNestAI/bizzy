@@ -3960,7 +3960,10 @@ async function runOnce(options = {}) {
         item?.meta?.cc_payment_bank_qbo_account_id ||
         item?.meta?.cc_payment_cc_qbo_account_id ||
         item?.meta?.cc_payment_mapping_confidence;
-      if (isIncomingDeposit && hasFinalCategorizeAsNewResolution(item)) {
+      // Processor fees share deposit match discovery. A durable create-new
+      // decision must supersede that proposal for fees too, before discovery
+      // can persist another match blocker on the approved categorization.
+      if ((isIncomingDeposit || isProcessorFee) && hasFinalCategorizeAsNewResolution(item)) {
         guardedEligible.push(item);
         continue;
       }
