@@ -220,6 +220,17 @@ export async function buildCanonicalPostingPreview({ db, businessId, transaction
     throw error;
   }
   if (!item || !bankTransaction) throw postingError("transaction_not_found", "The transaction could not be loaded.", 404);
+  return buildCanonicalPostingPreviewFromRows({ db, businessId, transactionId, item, bankTransaction });
+}
+
+// Request-local rows already read with tenant/source filters. This does not
+// cache approval across requests; account and canonical eligibility checks
+// below still read current database state, including at confirmation time.
+export async function buildCanonicalPostingPreviewFromRows({ db, businessId, transactionId, item, bankTransaction } = {}) {
+  if (!db || !businessId || !transactionId || item?.business_id !== businessId || item?.transaction_id !== transactionId ||
+      bankTransaction?.business_id !== businessId || bankTransaction?.id !== transactionId) {
+    throw postingError("posting_preview_scope_mismatch", "Posting preview state does not match this transaction.", 409);
+  }
   if (item.qbo_txn_id || item.posted_at || String(item.status || "").toLowerCase() === "posted") throw postingError("transaction_already_posted", "This transaction is already posted.");
   if (statementPendingWorkflowRow(bankTransaction).pending === true) throw postingError("pending_transaction_not_postable", "Pending bank activity cannot be posted.");
   if (item.meta?.taxonomy_type === "split_transaction") {

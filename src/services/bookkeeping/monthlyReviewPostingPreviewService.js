@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { buildCanonicalPostingPreview } from './canonicalPostingCompiler.js';
+import { buildCanonicalPostingPreviewFromRows } from './canonicalPostingCompiler.js';
 import { reviewedCandidateIdentity, duplicateReviewSignature, isSupportedDuplicateReviewCandidate } from './duplicateReviewEvidence.js';
 import { manualPostingRecoveryAction } from './manualPostingRecoveryActions.js';
 import { reviewHandledDuplicate } from './handledDuplicateReviewService.js';
@@ -29,6 +29,10 @@ export async function buildMonthlyReviewPostingPreview({ db, businessId, transac
   ]);
   const command = commands.find(c => c.transaction_ids?.length === 1);
   const meta = cat.meta || {};
+  // Compilation is independent of match recovery and receipt ownership reads.
+  // Attach rejection handling immediately while those other reads run.
+  const canonicalResult = buildCanonicalPostingPreviewFromRows({ db, businessId, transactionId, item: cat, bankTransaction: bank })
+    .then(canonical => ({ canonical, compileError: null }), compileError => ({ canonical: null, compileError }));
   const matchFailure = [cat.post_error, meta.post_block_reason, meta.auto_post_block_reason].some(code =>
     ['match_check_unavailable', 'duplicate_check_unavailable', 'incoming_deposit_needs_match', 'retained_posting_blocker'].includes(code));
   let matchRecovery = null;
@@ -56,18 +60,19 @@ export async function buildMonthlyReviewPostingPreview({ db, businessId, transac
   const candidatesById = new Map(saved.filter(c => c.conflict_transaction_id).map(c => [key(c), { ...c, previously_reviewed: true }]));
   for (const candidate of meta.qbo_duplicate_candidates || []) candidatesById.set(key(candidate), candidate);
   const candidates = [];
+  const candidateIds = [...candidatesById.keys()];
+  const allOwners = candidateIds.length ? await data(db.from('qbo_posted_transactions')
+    .select('transaction_id,qbo_txn_id,status,realm_id,qbo_env').eq('business_id', businessId)
+    .eq('qbo_env', intent?.qbo_env || 'production').in('qbo_txn_id', candidateIds).eq('status', 'posted')) : [];
   for (const candidate of candidatesById.values()) {
-    const owners = await data(db.from('qbo_posted_transactions').select('transaction_id,qbo_txn_id,status,realm_id,qbo_env').eq('business_id', businessId)
-      .eq('qbo_env', intent?.qbo_env || 'production').eq('qbo_txn_id', key(candidate)).eq('status', 'posted'));
+    const owners = allOwners.filter(owner => owner.qbo_txn_id === key(candidate));
     const owner = owners.length === 1 ? owners[0].transaction_id : null;
     const sameEvidence = saved.some(c => duplicateReviewSignature([c]) === duplicateReviewSignature([candidate]) &&
       c.conflict_transaction_id && c.conflict_transaction_id === owner);
     candidates.push({ ...candidate, conflict_transaction_id: owner, consumed_by_another_transaction: Boolean(owner && owner !== transactionId),
       exact_source_receipt: owner === transactionId, review_saved: sameEvidence, owner_ambiguous: owners.length > 1 });
   }
-  let canonical = null, compileError = null;
-  try { canonical = await buildCanonicalPostingPreview({ db, businessId, transactionId }); }
-  catch (error) { compileError = error; }
+  const { canonical, compileError } = await canonicalResult;
   const code = compileError?.code || cat.post_error || command?.failure_code || job?.blocking_code || '';
   let recovery = manualPostingRecoveryAction(code, { receipt, uncertain, active, matched: matches.some(m => m.status === 'confirmed') || meta.matched_existing_qbo === true || meta.incoming_deposit_match_status === 'confirmed' || cat.status === 'matched_existing_qbo' });
   if (!receipt && !active && !compileError && matchRecovery?.recoverable === true) {
@@ -129,7 +134,8 @@ export async function submitMonthlyReviewPosting({ db, businessId, transactionId
     if (result.error) throw result.error;
     if (result.data?.recoverable !== true) return { ok: false, outcome: 'preview_changed', message: 'Posting state changed. Refresh the preview.' };
   }
-  const previous = preview.recovery.operation_id ? await data(db.from('bookkeeping_interactive_posting_commands').select('*').eq('business_id', businessId).eq('operation_id', preview.recovery.operation_id).single()) : null;
+  const previous = !preview.recovery.clear_superseded_match && preview.recovery.operation_id
+    ? await data(db.from('bookkeeping_interactive_posting_commands').select('*').eq('business_id', businessId).eq('operation_id', preview.recovery.operation_id).single()) : null;
   const request = await requestInteractiveTransactionPosting({ db, businessId, transactionId, actorId, auditSource: 'monthly_review',
     idempotencyKey: !preview.recovery.clear_superseded_match && previous?.state === 'failed' && !boundary(previous) ? previous.idempotency_key : null });
   const execution = await executeCommand({ operationId: request.operation_id });
