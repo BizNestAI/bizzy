@@ -1506,15 +1506,15 @@ function PlaidIntegrationCard({ businessId, readOnly = false }) {
         </div>
       ) : isDisconnected ? (
         <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
-          <AccentButton onClick={openPlaid} disabled={readOnly || linking} className={INTEGRATION_ACTION_BUTTON_CLASS}>
+          <IntegrationConnectButton onClick={openPlaid} disabled={readOnly || linking} busy={loadingConnectedAccounts || linking} reconnect>
             {loadingConnectedAccounts ? "Loading accounts…" : linking ? "Opening…" : "Reconnect Plaid"}
-          </AccentButton>
+          </IntegrationConnectButton>
         </div>
       ) : (
         <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
-          <AccentButton onClick={openPlaid} disabled={readOnly || linking} className={INTEGRATION_ACTION_BUTTON_CLASS}>
+          <IntegrationConnectButton onClick={openPlaid} disabled={readOnly || linking} busy={loadingConnectedAccounts || linking}>
             {loadingConnectedAccounts ? "Loading accounts…" : linking ? "Opening…" : "Connect Plaid"}
-          </AccentButton>
+          </IntegrationConnectButton>
         </div>
       )}
       </div>
@@ -2556,16 +2556,15 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
               </div>
             ) : null}
           </div>
-        ) : provider === "quickbooks" && quickBooksWasConnected ? (
-          <button
-            type="button"
+        ) : provider === "quickbooks" ? (
+          <IntegrationConnectButton
             onClick={handleConnect}
             disabled={connecting}
-            className="inline-flex min-h-11 items-center justify-center gap-2.5 whitespace-nowrap rounded-full border border-emerald-300/25 bg-emerald-300/10 px-5 py-2.5 text-sm font-medium text-emerald-100 shadow-sm transition-colors hover:border-emerald-300/45 hover:bg-emerald-300/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111713] disabled:cursor-not-allowed disabled:opacity-50"
+            busy={connecting}
+            reconnect={quickBooksWasConnected}
           >
-            {connecting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
             {ctaLabel()}
-          </button>
+          </IntegrationConnectButton>
         ) : (
           <AccentButton onClick={handleConnect} disabled={connecting} className={INTEGRATION_ACTION_BUTTON_CLASS}>
             {ctaLabel()}
@@ -2619,6 +2618,21 @@ function StatusPill({ state }) {
     <span className={`text-[11px] tracking-wide uppercase ${meta.className}`}>
       {meta.text}
     </span>
+  );
+}
+
+function IntegrationConnectButton({ children, busy = false, reconnect = false, ...props }) {
+  const Icon = busy ? Loader2 : reconnect ? RefreshCw : LinkIcon;
+  return (
+    <button
+      type="button"
+      {...props}
+      aria-busy={busy || undefined}
+      className="inline-flex min-h-11 items-center justify-center gap-2.5 whitespace-nowrap rounded-full border border-emerald-300/25 bg-emerald-300/10 px-5 py-2.5 text-sm font-medium text-emerald-100 shadow-sm transition-colors hover:border-emerald-300/45 hover:bg-emerald-300/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111713] disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <Icon size={16} className={busy ? "animate-spin motion-reduce:animate-none" : undefined} aria-hidden="true" />
+      {children}
+    </button>
   );
 }
 
