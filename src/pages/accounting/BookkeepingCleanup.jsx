@@ -59,7 +59,6 @@ import {
   saveCreditCardInflowResolution,
   getAutoPostStatus,
   updateAutoPostStatus,
-  previewAutoPostAdmissionScope,
 } from "../../services/bookkeeping/bookkeepingClient.js";
 import { buildPaymentAccountDestinationOptions } from "../../services/bookkeeping/creditCardPaymentAccountOptions.js";
 import { hasStrongCreditCardPaymentMemo, isCreditCardPaymentWorkflow } from "../../services/bookkeeping/creditCardPaymentStatus.js";
@@ -1073,10 +1072,7 @@ function BookkeepingCleanup() {
   autoPostReadScopeRef.current = autoPostReadScope;
   const [savingAutoPost, setSavingAutoPost] = useState(false);
   const [autoPostConfirmOpen, setAutoPostConfirmOpen] = useState(false);
-  const [autoPostScopeDate, setAutoPostScopeDate] = useState("");
-  const [autoPostAdmissionPreview, setAutoPostAdmissionPreview] = useState(null);
-  const [loadingAdmissionPreview, setLoadingAdmissionPreview] = useState(false);
-  const [admissionPreviewError, setAdmissionPreviewError] = useState("");
+  const [autoPostSaveError, setAutoPostSaveError] = useState("");
   const [postingTransactionIds, setPostingTransactionIds] = useState(() => new Set());
   const [undoingTransactionIds, setUndoingTransactionIds] = useState(() => new Set());
   const [excludingTransactionIds, setExcludingTransactionIds] = useState(() => new Set());
@@ -1280,10 +1276,6 @@ function BookkeepingCleanup() {
   const updateAutoPost = useCallback(async ({
     enabled,
     confirmBacklog = false,
-    scopeMode = "new_activity_only",
-    effectiveDate = null,
-    previewAcknowledged = false,
-    admissionPreview = null,
   }) => {
     if (connectionReadOnly || !businessId || usingDemo || savingAutoPost) return;
     setSavingAutoPost(true);
@@ -1293,12 +1285,7 @@ function BookkeepingCleanup() {
         res = await updateAutoPostStatus(businessId, {
           enabled,
           confirmBacklog,
-          scopeMode,
-          effectiveDate,
-          previewAcknowledged,
-          previewFingerprint: null,
           handledAdmissionVersion: 2,
-          admissionPreview,
         });
       } catch (err) {
         if (enabled && err?.requiresConfirmation) {
@@ -1314,8 +1301,7 @@ function BookkeepingCleanup() {
       }
       setAutoPostStatus(res || { auto_post_to_quickbooks: null, state: "retry" });
       if(res?.state==="terminal" && res?.error==="stale_or_changed_admission_preview") {
-        setAutoPostAdmissionPreview(null);
-        setAdmissionPreviewError("This preview changed or expired. Preview again before confirming.");
+        setAutoPostSaveError("Posting settings changed. Please try again.");
       } else setAutoPostConfirmOpen(false);
       setCountsRefreshKey((v) => v + 1);
       window.dispatchEvent(new CustomEvent("bizzy:plaid-account-state-updated", { detail:{businessId} }));
@@ -1341,7 +1327,7 @@ function BookkeepingCleanup() {
     if (connectionReadOnly || !businessId || usingDemo || savingAutoPost) return;
     const nextEnabled = autoPostStatus?.auto_post_to_quickbooks !== true;
     if (nextEnabled) {
-      setAutoPostScopeDate("");setAutoPostAdmissionPreview(null);setAdmissionPreviewError("");
+      setAutoPostSaveError("");
       setAutoPostConfirmOpen(true);
       return;
     }
@@ -1359,22 +1345,8 @@ function BookkeepingCleanup() {
     await updateAutoPost({
       enabled: true,
       confirmBacklog: true,
-      scopeMode: autoPostScopeDate ? "effective_date" : "new_activity_only",
-      effectiveDate: autoPostScopeDate || null,
-      previewAcknowledged: Boolean(autoPostAdmissionPreview),
-      admissionPreview: autoPostAdmissionPreview ? {preview_hash:autoPostAdmissionPreview.preview_hash,preview_at:autoPostAdmissionPreview.preview_at,transaction_ids:null} : null,
     });
-  }, [updateAutoPost,autoPostScopeDate,autoPostAdmissionPreview]);
-
-  const previewAdmissionScope=async()=>{
-    setLoadingAdmissionPreview(true);setAdmissionPreviewError("");
-    try {
-      const preview=await previewAutoPostAdmissionScope(businessId,{effectiveDate:autoPostScopeDate});
-      if(!preview?.ok || preview.state!=="preview")throw new Error("Scheduling preview is unavailable. Please try again.");
-      setAutoPostAdmissionPreview(preview);
-    }catch(error){setAutoPostAdmissionPreview(null);setAdmissionPreviewError(error.message||"Scheduling preview is unavailable.");}
-    finally{setLoadingAdmissionPreview(false);}
-  };
+  }, [updateAutoPost]);
 
   useEffect(() => {
     const modalOpen = autoPostConfirmOpen || Boolean(manualPostTxn) || Boolean(manualPostResult) || Boolean(incomingDepositUndoTxn);
@@ -4644,19 +4616,8 @@ function BookkeepingCleanup() {
                       The review window is {autoPostStatus?.posting_grace_hours || 24} hours. Existing valid schedules stay unchanged; technical blockers remain protected. Nothing posts in this request.
                     </div>
 
-                    <label className="mt-4 block text-sm text-slate-300">
-                      Optional starting date
-                      <input type="date" value={autoPostScopeDate} disabled={loadingAdmissionPreview||savingAutoPost}
-                        onChange={event=>{setAutoPostScopeDate(event.target.value);setAutoPostAdmissionPreview(null);setAdmissionPreviewError("");}}
-                        className="ml-3 rounded border border-white/15 bg-black/30 px-2 py-1" />
-                    </label>
-                    {autoPostScopeDate ? <div className="mt-3 text-sm text-slate-300">
-                      <button type="button" disabled={loadingAdmissionPreview||savingAutoPost} onClick={previewAdmissionScope} className="rounded border border-white/15 px-3 py-1">
-                        {loadingAdmissionPreview?"Checking…":"Preview scheduling"}
-                      </button>
-                      {autoPostAdmissionPreview ? <p className="mt-2">{autoPostAdmissionPreview.eligible} eligible; {autoPostAdmissionPreview.technically_blocked} blocked. Confirming saves this date and scheduling together.</p> : null}
-                    </div> : null}
-                    {admissionPreviewError ? <p role="status" className="mt-2 text-sm text-amber-200">{admissionPreviewError}</p> : null}
+                    <p className="mt-4 text-sm text-slate-300">Your bookkeeping start date is managed in Integrations settings.</p>
+                    {autoPostSaveError ? <p role="status" className="mt-2 text-sm text-amber-200">{autoPostSaveError}</p> : null}
 
                     <div className="mt-5 flex items-center justify-end gap-2">
                       <button
@@ -4669,7 +4630,7 @@ function BookkeepingCleanup() {
                       </button>
                       <button
                         type="button"
-                        disabled={savingAutoPost||loadingAdmissionPreview||Boolean(autoPostScopeDate&&!autoPostAdmissionPreview)}
+                        disabled={savingAutoPost}
                         onClick={confirmEnableAutoPost}
                         className="rounded-full border border-emerald-200/40 bg-emerald-300 px-4 py-2 text-sm font-semibold text-[#06100c] shadow-[0_10px_24px_rgba(16,185,129,0.18)] transition hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60"
                       >
