@@ -1,3 +1,4 @@
+import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 import { useBookkeepingChartOfAccounts } from "../../hooks/bookkeeping/useBookkeepingChartOfAccounts.js";
 import { splitUndoReviewState } from "../../services/bookkeeping/splitUndoReviewState.js";
 import { admissionNotice, shouldRefreshAdmission, admissionRefreshDelay, ADMISSION_REFRESH_LIMIT } from "../../utils/autoPostAdmissionView.js";
@@ -851,14 +852,15 @@ function transitionDelay(ms = 450) {
 function BookkeepingCleanup() {
   const { currentBusiness } = useBusiness?.() || {};
   const adminView = useAdminView();
+  const { readOnly: connectionReadOnly } = useFinancialConnectionAccess();
   const usingDemo = shouldUseDemoData(currentBusiness);
   const rulesButtonDisabled = false;
   const businessId = adminView.active ? adminView.businessId : (currentBusiness?.id || localStorage.getItem("currentBusinessId"));
   const userId = adminView.active ? "admin_view" : localStorage.getItem("user_id");
   const { status: billingStatus, loading: loadingBillingStatus } = useBillingStatus(businessId, userId);
   const billingAccess = getBillingAccess(resolveStatusValue(billingStatus));
-  const canRunAI = adminView.active ? false : (usingDemo ? true : billingAccess.canRunAI);
-  const canBookkeepingWrite = adminView.bookkeepingAccess === true || canRunAI;
+  const canRunAI = connectionReadOnly || adminView.active ? false : (usingDemo ? true : billingAccess.canRunAI);
+  const canBookkeepingWrite = !connectionReadOnly && (adminView.bookkeepingAccess === true || canRunAI);
   const [accounts, setAccounts] = useState(() =>
     usingDemo ? DEMO_ACCOUNT_LIST : readAccountCardCache(businessId)
   );
@@ -1061,7 +1063,8 @@ function BookkeepingCleanup() {
   const [loadingCcPaymentAccounts, setLoadingCcPaymentAccounts] = useState(false);
   const [ccPaymentAccountsError, setCcPaymentAccountsError] = useState("");
   const ccPaymentAccountsRequestRef = useRef(0);
-  const [autoPostStatus, setAutoPostStatus] = useState(null);
+  const [rawAutoPostStatus, setAutoPostStatus] = useState(null);
+  const autoPostStatus = connectionReadOnly ? { ...rawAutoPostStatus, auto_post_to_quickbooks: false } : rawAutoPostStatus;
   const [loadingAutoPost, setLoadingAutoPost] = useState(false);
   const [autoPostReadError, setAutoPostReadError] = useState(null);
   const autoPostReadSequence = useRef(0);
@@ -1282,7 +1285,7 @@ function BookkeepingCleanup() {
     previewAcknowledged = false,
     admissionPreview = null,
   }) => {
-    if (!businessId || usingDemo || savingAutoPost) return;
+    if (connectionReadOnly || !businessId || usingDemo || savingAutoPost) return;
     setSavingAutoPost(true);
     try {
       let res;
@@ -1332,10 +1335,10 @@ function BookkeepingCleanup() {
     } finally {
       setSavingAutoPost(false);
     }
-  }, [businessId, savingAutoPost, usingDemo]);
+  }, [businessId, connectionReadOnly, savingAutoPost, usingDemo]);
 
   const handleToggleAutoPost = useCallback(async () => {
-    if (!businessId || usingDemo || savingAutoPost) return;
+    if (connectionReadOnly || !businessId || usingDemo || savingAutoPost) return;
     const nextEnabled = autoPostStatus?.auto_post_to_quickbooks !== true;
     if (nextEnabled) {
       setAutoPostScopeDate("");setAutoPostAdmissionPreview(null);setAdmissionPreviewError("");
@@ -1346,6 +1349,7 @@ function BookkeepingCleanup() {
   }, [
     autoPostStatus?.auto_post_to_quickbooks,
     businessId,
+    connectionReadOnly,
     savingAutoPost,
     updateAutoPost,
     usingDemo,
@@ -3838,7 +3842,7 @@ function BookkeepingCleanup() {
               </button>
               <button
                 type="button"
-                disabled={adminView.active || savingAutoPost || loadingAutoPost || typeof autoPostStatus?.auto_post_to_quickbooks !== "boolean"}
+                disabled={connectionReadOnly || adminView.active || savingAutoPost || loadingAutoPost || typeof autoPostStatus?.auto_post_to_quickbooks !== "boolean"}
                 onClick={handleToggleAutoPost}
                 role="switch"
                 aria-checked={autoPostStatus?.auto_post_to_quickbooks === true}
@@ -4106,14 +4110,14 @@ function BookkeepingCleanup() {
               onPageChange={(next) => setPage(next)}
               panelBg={PANEL_BG}
               panelBorder={PANEL_BORDER}
-              readOnly={(adminView.active && !adminView.bookkeepingAccess) || (!adminView.active && !canRunAI)}
+              readOnly={connectionReadOnly || (adminView.active && !adminView.bookkeepingAccess) || (!adminView.active && !canRunAI)}
               showQboSchedule={isHandledTab}
               allowCreditCardPaymentUndo={isHandledTab || isMatchedTab}
               allowIncomingDepositUndo={isMatchedTab}
               allowExclude={["needs_review", "handled", "pending"].includes(activeTab)}
               showRestoreExcluded={isExcludedTab}
               allowedResolutionIds={adminView.bookkeepingAccess ? ["categorize_new", "match_existing_qbo", "match_credit_card_payment", "split_transaction", "merchant_refund", "credit_card_statement_credit", "credit_card_credit_other"] : null}
-              adminBookkeepingAccess={adminView.bookkeepingAccess === true}
+              adminBookkeepingAccess={!connectionReadOnly && adminView.bookkeepingAccess === true}
               onResolvePending={adminView.active && adminView.bookkeepingAccess && adminView.staffRole === "owner_admin" ? handlePendingResolution : undefined}
             />
           )}

@@ -1,3 +1,4 @@
+import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 import { separateMileageMatrixRows } from "./separateMileageMatrixRows.js";
 import { groupDeductionRules } from "./deductionRulesPresentation.js";
 import { TRANSACTION_TAX_CATEGORY_OPTIONS, transactionCategoryConfirmation } from '../../services/tax/taxTransactionCategoryDecision.js';
@@ -63,6 +64,7 @@ export default function TaxDashboard() {
   const { currentBusiness } = businessContext;
   const auth = useAuth() || {};
   const adminView = useAdminView();
+  const { readOnly: connectionReadOnly } = useFinancialConnectionAccess();
   const prerequisites = resolveTaxWorkspacePrerequisites({
     authLoading: auth.loading,
     userId: auth.user?.id,
@@ -72,7 +74,7 @@ export default function TaxDashboard() {
     adminBusinessId: adminView.businessId,
   });
   const contextPending = prerequisites.pending;
-  const readOnly = adminView.active && adminView.readOnly;
+  const readOnly = connectionReadOnly || (adminView.active && adminView.readOnly);
   const businessId = prerequisites.businessId;
   const navigate = useNavigate();
   const taxYear = CURRENT_YEAR;
@@ -248,7 +250,7 @@ export default function TaxDashboard() {
                 businessId={businessId}
                 year={taxYear}
                 readOnly={readOnly}
-                questionReadOnly={readOnly && !hasAdminBookkeepingWriteCapability(adminView)}
+                questionReadOnly={connectionReadOnly || (readOnly && !hasAdminBookkeepingWriteCapability(adminView))}
                 contextPending={contextPending}
               />
             </section>

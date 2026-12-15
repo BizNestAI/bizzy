@@ -2230,6 +2230,8 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
   const awaiting = state === "awaiting";
   const lastSync = status?.lastSync ? formatRelative(status.lastSync) : null;
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState("");
   const [connectionAttempted, setConnectionAttempted] = useState(false);
   const membershipBlocked = provider === "quickbooks" && status?.error === "entitlement_capability_denied";
   useEffect(() => {
@@ -2293,10 +2295,18 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
     mismatchDismissedRef.current = true;
   };
   const handleDisconnect = async () => {
-    if (readOnly) return;
+    if (readOnly || disconnecting) return;
     if (!provider || !manager) return;
-    await manager.disconnect(provider);
+    setDisconnecting(true);
+    setDisconnectError("");
     setConfirmDisconnect(false);
+    try {
+      await manager.disconnect(provider);
+    } catch {
+      setDisconnectError("Could not disconnect. Please try again.");
+    } finally {
+      setDisconnecting(false);
+    }
   };
 
   useEffect(() => {
@@ -2392,6 +2402,7 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
   return (
     <div
       data-integration={provider || undefined}
+      aria-busy={disconnecting}
       className={`relative mb-3 flex flex-col gap-4 rounded-xl px-4 py-4 transition sm:flex-row sm:items-start sm:justify-between ${
         confirmDisconnect ? "z-40" : "z-0"
       }`}
@@ -2411,6 +2422,7 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
             {detail}
           </p>
         ) : null}
+        {disconnectError ? <p role="alert" className="text-xs text-rose-200">{disconnectError}</p> : null}
         {membershipBlocked && connectionAttempted && !membershipActive ? (
           <p role="status" className="text-xs text-amber-200">
             Purchase a plan on the Billing page before connecting QuickBooks.{" "}
@@ -2446,7 +2458,12 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
         {lastSync && state === "connected" && provider !== "quickbooks" ? (
           <p className="text-[11px] text-white/50">Last synced {lastSync}</p>
         ) : null}
-        {provider === "quickbooks" && state === "connected" ? (
+        {disconnecting ? (
+          <div role="status" className="inline-flex items-center gap-2 rounded-lg border border-emerald-200/20 px-4 py-2 text-sm text-emerald-200">
+            <Loader2 size={16} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            Disconnecting {disconnectLabel}…
+          </div>
+        ) : provider === "quickbooks" && state === "connected" ? (
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" role="status">
             <span className={`inline-flex items-center gap-2 ${historyIncomplete || backfillError ? "text-amber-200" : historyComplete ? "text-emerald-200" : "text-white/60"}`}>
               {historyBusy ? <Loader2 size={13} className="animate-spin" /> : historyIncomplete || backfillError ? <AlertTriangle size={13} /> : historyComplete ? <Check size={13} /> : null}
@@ -2472,7 +2489,7 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
           </div>
         ) : null}
       </div>
-      <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
+      <div hidden={disconnecting} className={disconnecting ? "hidden" : "flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end"}>
         {provider === "quickbooks" && state === "connected" ? (
           <div className="relative">
             <Menu>

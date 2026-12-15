@@ -1,3 +1,4 @@
+import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 import { moduleSessionIdentity } from '../../services/modules/moduleSessionCache.js';
 // File: /src/pages/Accounting/AccountingDashboard.jsx
 import React, { lazy, Suspense, useMemo, useEffect, useState, useRef, useCallback } from 'react';
@@ -115,6 +116,7 @@ const TEMP_DEBUG_MOCK_HERO = {
 function AccountingDashboard() {
   const { currentBusiness, loading } = useBusiness();
   const adminView = useAdminView();
+  const { readOnly: connectionReadOnly, savedHistory } = useFinancialConnectionAccess();
   const businessId =
     currentBusiness?.id ||
     (typeof localStorage !== "undefined" ? localStorage.getItem("currentBusinessId") : "") ||
@@ -421,7 +423,7 @@ function AccountingDashboard() {
     windowCoverage &&
     selectedWindowComplete === false;
   const needsSync = qbConnected && !usingDemo && !adminView.active && !backfillRunning && !hasMetrics;
-  const canView = usingDemo || qbConnected;
+  const canView = usingDemo || savedHistory || qbConnected;
   if (!canView) {
     return <LiveModePlaceholder title="Connect QuickBooks to view Financial Hub insights" />;
   }
@@ -436,7 +438,7 @@ function AccountingDashboard() {
       setSyncError("Choose a business and month before refreshing QuickBooks.");
       return;
     }
-    if (adminView.active) {
+    if (connectionReadOnly || adminView.active) {
       const message = "Live refresh is unavailable in read-only Admin View.";
       setBackfillWarning(message);
       setSyncError(message);
@@ -512,7 +514,7 @@ function AccountingDashboard() {
       setBackfillWarning("Choose a business and month before importing QuickBooks history.");
       return;
     }
-    if (adminView.active) {
+    if (connectionReadOnly || adminView.active) {
       setBackfillWarning("Historical import is unavailable in read-only Admin View.");
       return;
     }
@@ -676,7 +678,7 @@ function AccountingDashboard() {
                 ) : null}
               </div>
               <Tooltip content={adminView.active ? 'Live refresh is unavailable in read-only Admin View.' : 'Refresh live data'} align="end">
-                <button type="button" onClick={() => runHealthRefresh({ source: "toolbar" })} disabled={refreshing || adminView.active} className="forecast-icon-button" aria-label={adminView.active ? "Live refresh unavailable in Admin View" : "Refresh live data"} aria-busy={refreshing}>
+                <button type="button" onClick={() => runHealthRefresh({ source: "toolbar" })} disabled={refreshing || connectionReadOnly || adminView.active} className="forecast-icon-button" aria-label={adminView.active ? "Live refresh unavailable in Admin View" : "Refresh live data"} aria-busy={refreshing}>
                   <RefreshCcw size={16} className={refreshing ? 'forecast-spinning' : ''}/>
                 </button>
               </Tooltip>
@@ -714,7 +716,7 @@ function AccountingDashboard() {
             <button
               type="button"
               onClick={() => runHealthRefresh({ source: "retry" })}
-              disabled={refreshing}
+              disabled={connectionReadOnly || refreshing}
               className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm text-white/90 transition disabled:opacity-60"
               style={{ borderColor: "rgba(255,255,255,0.18)", background: "rgba(0,0,0,0.45)" }}
             >
@@ -760,7 +762,7 @@ function AccountingDashboard() {
             <button
               type="button"
               onClick={startSelectedWindowImport}
-              disabled={historyImportLoading || backfillRunning}
+              disabled={connectionReadOnly || historyImportLoading || backfillRunning}
               className="inline-flex items-center justify-center rounded-full border px-3 py-1.5 text-sm text-white/90 transition disabled:opacity-60"
               style={{ borderColor: "rgba(255,255,255,0.18)", background: "rgba(0,0,0,0.45)" }}
             >
@@ -776,7 +778,7 @@ function AccountingDashboard() {
               <button
                 type="button"
                 onClick={() => runHealthRefresh({ source: "empty_state" })}
-                disabled={refreshing || adminView.active}
+                disabled={refreshing || connectionReadOnly || adminView.active}
                 className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm text-white/90 transition disabled:opacity-60"
                 style={{ borderColor: "rgba(255,255,255,0.18)", background: "rgba(0,0,0,0.45)" }}
               >

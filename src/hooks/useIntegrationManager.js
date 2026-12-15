@@ -577,7 +577,8 @@ export default function useIntegrationManager(options = {}) {
         }
       } catch (e) {
         console.warn(`[integrations] ${provider} disconnect failed`, e?.message || e);
-      } finally {
+        throw e;
+      }
         updateProvider(provider, {
           status: STATUS.DISCONNECTED,
           lastSync: null,
@@ -587,7 +588,6 @@ export default function useIntegrationManager(options = {}) {
               ? { hasConnectedBefore: true, disconnectedAt: new Date().toISOString() }
               : null,
         });
-      }
     },
     [readOnly, resolvedBusinessId, updateProvider]
   );

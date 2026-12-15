@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { FinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 import React, { useEffect, useState } from 'react';
 import { useBusiness } from '../../context/BusinessContext';
 import { useAdminView } from '../../context/AdminViewContext.jsx';
@@ -6,7 +8,7 @@ import { shouldUseDemoData } from '../../services/demo/demoClient.js';
 import { apiUrl, safeFetch } from '../../utils/safeFetch';
 import LiveModePlaceholder from './LiveModePlaceholder.jsx';
 
-// Do not mount financial pages (or their data requests) until connections exist.
+// First-time users need connections; returning users can browse retained history.
 export default function FinancialConnectionsGate({ children, enabled = true }) {
   const { currentBusiness, businessId: contextId, loading: businessLoading } = useBusiness();
   const adminView = useAdminView();
@@ -28,7 +30,7 @@ export default function FinancialConnectionsGate({ children, enabled = true }) {
           safeFetch(apiUrl(`/auth/status?business_id=${id}`)),
           safeFetch(apiUrl(`/api/integrations/plaid/status?business_id=${id}`)),
         ]);
-        if (!cancelled) setState({ businessId, qb: Boolean(qb?.connected),
+        if (!cancelled) setState({ businessId, qb: Boolean(qb?.connected), savedHistory: Boolean(qb?.has_connected_before),
           plaid: Number(plaid?.institutions_count || 0) > 0 || Number(plaid?.accounts_count || 0) > 0 });
       } catch {
         if (!cancelled) setState({ businessId, error: true });
@@ -36,7 +38,8 @@ export default function FinancialConnectionsGate({ children, enabled = true }) {
     };
     void load();
     const interval = setInterval(load, 30000);
-    return () => { cancelled = true; clearInterval(interval); };
+    window.addEventListener('bizzy:onboarding-flags-updated', load);
+    return () => { cancelled = true; clearInterval(interval); window.removeEventListener('bizzy:onboarding-flags-updated', load); };
   }, [businessId, demo, retry, enabled]);
   if (!enabled || demo) return children;
   const connections = !businessLoading && businessId && state?.businessId === businessId ? state : null;
@@ -50,6 +53,15 @@ export default function FinancialConnectionsGate({ children, enabled = true }) {
       cta="Try again" onConnect={() => { setState(null); setRetry(value => value + 1); }} />
   );
   if (connections?.qb && connections?.plaid) return children;
+  if (!connections.qb && connections.savedHistory) return (
+    <FinancialConnectionAccess.Provider value={{ readOnly: true, savedHistory: true }}>
+      <div role="status" className="mx-auto mb-6 w-full max-w-[1400px] rounded-2xl border border-amber-200/25 bg-amber-200/10 p-4 text-sm text-amber-100">
+        QuickBooks is disconnected. Showing saved history in read-only mode. Auto-post is off; editing, syncing, and posting are paused.
+        {' '}<Link className="font-semibold underline underline-offset-4" to="/dashboard/settings?tab=integrations">Reconnect QuickBooks</Link>
+      </div>
+      {children}
+    </FinancialConnectionAccess.Provider>
+  );
   const missing = !connections?.qb && !connections?.plaid ? 'QuickBooks and your bank accounts' : !connections?.qb ? 'QuickBooks' : 'your bank accounts';
   return <LiveModePlaceholder title={`Connect ${missing} to get started`}
     message="Connect QuickBooks Online and link your bank or credit card accounts through Plaid. Once connected, Bizzi can sync your financial data for bookkeeping, forecasts, reports, and taxes."

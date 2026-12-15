@@ -1,3 +1,4 @@
+import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 // /src/pages/Accounting/Reports.jsx
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -13,6 +14,7 @@ import { useAdminView } from '../../context/AdminViewContext.jsx';
 export default function Reports() {
   const { currentBusiness } = useBusiness();
   const adminView = useAdminView();
+  const { savedHistory } = useFinancialConnectionAccess();
   const businessId = adminView.active ? adminView.businessId : (currentBusiness?.id || localStorage.getItem("currentBusinessId"));
   const { setRightExtras } = useRightExtras();
   const navigate = useNavigate();
@@ -20,7 +22,7 @@ export default function Reports() {
   const integrationManager = useIntegrationManager({ businessId });
   const qbStatus = integrationManager?.getStatus?.("quickbooks")?.status || (adminView.active ? "loading" : "disconnected");
   const qbStatusLoading = adminView.active && ["loading", "connecting"].includes(qbStatus);
-  const canView = usingDemo || qbStatus === "connected";
+  const canView = usingDemo || savedHistory || qbStatus === "connected";
 
   useEffect(() => {
     if (!businessId) return;

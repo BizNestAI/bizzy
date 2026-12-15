@@ -58,6 +58,8 @@ const LAYERS = {
 };
 
 const GLOBAL_INSIGHTS_MODULE = "contractor_cfo";
+// Temporarily unavailable until the Insights experience is ready for release.
+const INSIGHTS_ENABLED = false;
 
 class DashboardRouteErrorBoundary extends React.Component {
   constructor(props) {
@@ -228,7 +230,7 @@ const DashboardContent = ({ children }) => {
     !adminView.active && !isMonthlyReviewAdmin && !isCanvasOpen && !isChatHome && (onDashboard || inSettings || inMeetBizzi || inDocs);
 
   const disableRails = inSettings || inMeetBizzi || inDocs || isMonthlyReviewAdmin;
-  const showRail = onDashboard && !disableRails && !isChatHome;
+  const showRail = INSIGHTS_ENABLED && onDashboard && !disableRails && !isChatHome;
   const showChat = !adminView.active && !isMonthlyReviewAdmin && (onDashboard || isChatHome || inSettings || inMeetBizzi || inDocs);
   const suppressRouteMotion = shouldSuppressTabRestoreMotion();
 
@@ -599,9 +601,9 @@ const DashboardContent = ({ children }) => {
             <div className="md:hidden flex-1 flex flex-col" style={{ position: "relative", zIndex: 1 }}>
               {showChat && (
                 <>
-                  <div className="md:hidden">
+                  {INSIGHTS_ENABLED && <div className="md:hidden">
                     <ExpandableInsightButton variant="mobile" />
-                  </div>
+                  </div>}
                   <BizzyChatBar quickPromptMode={quickPromptMode} />
                 </>
               )}

@@ -1,3 +1,4 @@
+import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 // File: /src/pages/accounting/Forecasts.jsx
 
 import React, { useEffect, useState, useMemo } from "react";
@@ -20,6 +21,7 @@ export default function Forecasts() {
   const { businessId: contextBusinessId, currentBusiness } = useBusiness();
   const { user } = useAuth() || {};
   const adminView = useAdminView();
+  const { readOnly: connectionReadOnly, savedHistory } = useFinancialConnectionAccess();
   const [storedUserId, setStoredUserId] = useState(null);
   const [storedBusinessId, setStoredBusinessId] = useState(null);
   const userId = adminView.active ? "admin_view" : (user?.id || storedUserId);
@@ -60,7 +62,7 @@ export default function Forecasts() {
   }, [businessId, navigate, setRightExtras]);
 
   const usingDemo = useMemo(() => shouldUseDemoData(currentBusiness), [currentBusiness]);
-  const canView = usingDemo || qbStatus === "connected";
+  const canView = usingDemo || savedHistory || qbStatus === "connected";
   const horizonOptions = useMemo(
     () => [
       { value: 6, label: "6 months" },
@@ -151,7 +153,7 @@ export default function Forecasts() {
           businessId={businessId}
           months={editorMonths}
           useDemoData={usingDemo}
-          readOnly={adminView.active && adminView.readOnly}
+          readOnly={connectionReadOnly || (adminView.active && adminView.readOnly)}
           controls={forecastControls}
         />
       </section>
@@ -162,7 +164,7 @@ export default function Forecasts() {
           businessId={businessId}
           months={compareMonths}
           useDemoData={usingDemo}
-          readOnly={adminView.active && adminView.readOnly}
+          readOnly={connectionReadOnly || (adminView.active && adminView.readOnly)}
         />
       </section>
     </div>

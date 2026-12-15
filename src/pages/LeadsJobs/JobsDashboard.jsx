@@ -1,3 +1,4 @@
+import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 import { readModuleSnapshot, writeModuleSnapshot, invalidateModuleSnapshots, moduleSessionIdentity } from '../../services/modules/moduleSessionCache.js';
 import { resolveModuleDataState, unsafeModuleError } from '../../services/modules/moduleDataState.js';
 import ModuleDataStatus from '../../components/UI/ModuleDataStatus.jsx';
@@ -8438,8 +8439,9 @@ function JobsDashboard() {
   const location = useLocation();
   const { currentBusiness } = useBusiness?.() || {};
   const adminView = useAdminView();
-  const readOnly = adminView.active && adminView.readOnly;
-  const allowTransactionAssignment = adminView.active && adminView.bookkeepingAccess === true;
+  const { readOnly: connectionReadOnly, savedHistory } = useFinancialConnectionAccess();
+  const readOnly = connectionReadOnly || (adminView.active && adminView.readOnly);
+  const allowTransactionAssignment = !connectionReadOnly && adminView.active && adminView.bookkeepingAccess === true;
   const businessId = adminView.active ? adminView.businessId : (currentBusiness?.id || localStorage.getItem("currentBusinessId") || "");
   const [collectionsAsOf] = useState(() => new Date());
 
@@ -8465,7 +8467,7 @@ function JobsDashboard() {
     return shouldUseDemoData(currentBusiness || businessId);
   }, [businessId, currentBusiness, demoModeVersion]);
   const hasSavedModuleData = hasJobCostingCacheData(readJobCostingLiveCache(businessId, readOnly)) || Boolean(initialCollections);
-  const canView = usingDemo || qbStatus === "connected" || hasSavedModuleData;
+  const canView = usingDemo || savedHistory || qbStatus === "connected" || hasSavedModuleData;
   const normalizedPath = location.pathname.replace(/\/+$/, "");
   const isJobsBase = normalizedPath === "/dashboard/leads-jobs" || normalizedPath === "/dashboard/jobs";
   const isJobCosting = isJobsBase || location.pathname.includes("/job-costing");
