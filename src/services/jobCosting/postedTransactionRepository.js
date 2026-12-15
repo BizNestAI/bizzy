@@ -1,3 +1,4 @@
+import { fetchHistoricalJobTransactions } from "./qboHistoricalTransactions.js";
 import { supabase as defaultDb } from "../supabaseAdmin.js";
 
 /* global process */
@@ -51,6 +52,7 @@ async function fetchAllCategorizations(db, businessId) {
       .from("transaction_categorizations")
       .select("transaction_id,status,final_qbo_account_id,final_qbo_account_name,qbo_txn_id,qbo_txn_type,posted_at,reconciled_at,excluded_at,meta,updated_at")
       .eq("business_id", businessId)
+      .order("transaction_id")
       .range(from, from + PAGE_SIZE - 1);
     if (error) throw error;
     const page = Array.isArray(data) ? data : [];
@@ -90,6 +92,18 @@ export async function fetchJobCostingAssignments({ businessId, transactionIds, d
   return rows;
 }
 
+/** Summaries must include all allocations, including those outside the visible window. */
+export async function fetchAllJobCostingAssignments({ businessId, db = defaultDb }) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await db.from("job_transaction_assignments").select("*")
+      .eq("business_id", businessId).order("id").range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if ((data || []).length < PAGE_SIZE) return rows;
+  }
+}
+
 function cleanText(value) {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -112,7 +126,7 @@ export async function fetchConfirmedJobCostingTransactions({ businessId, db = de
   if (!businessId) throw new Error("business_id_required");
   const categorizations = await fetchAllCategorizations(db, businessId);
   const ids = [...new Set(categorizations.map((row) => row.transaction_id).filter(Boolean))];
-  if (!ids.length) return { rows: [], postedCount: 0, matchedCount: 0 };
+
   const bankRows = await fetchBankTransactions(db, businessId, ids);
   const bankById = new Map(bankRows.map((row) => [String(row.id), row]));
   const identities = new Set();
@@ -125,7 +139,7 @@ export async function fetchConfirmedJobCostingTransactions({ businessId, db = de
     if (!bank || bank.pending === true || bank.is_archived === true || !bank.date || String(bank.date) > today) continue;
     const qboTxnId = cat.qbo_txn_id || cat.meta?.confirmed_qbo_entity_id;
     const qboTxnType = cat.qbo_txn_type || cat.meta?.confirmed_qbo_entity_type || "Transaction";
-    const identity = `${qboTxnType}:${qboTxnId}`;
+    const identity = `${String(qboTxnType).toLowerCase()}:${qboTxnId}`;
     if (identities.has(identity)) continue;
     identities.add(identity);
     const matched = ["matched", "matched_existing_qbo", "reconciled"].includes(String(cat.status || "").toLowerCase());
@@ -160,8 +174,23 @@ export async function fetchConfirmedJobCostingTransactions({ businessId, db = de
       provider_identity: identity,
     });
   }
-  rows.sort((left, right) => String(right.date).localeCompare(String(left.date)) || String(right.id).localeCompare(String(left.id)));
-  return { rows, postedCount, matchedCount };
+  const historical = await fetchHistoricalJobTransactions({ businessId, db, today, includeInactive: true });
+  const byIdentity = new Map(rows.map(row => [row.provider_identity, row]));
+  for (const history of historical) {
+    const existing = byIdentity.get(history.provider_identity);
+    if (existing) {
+      // Keep both IDs as aliases so prior assignments survive a later bank
+      // match. The history UUID is canonical and never changes on matching.
+      const bankId = existing.id;
+      Object.assign(existing, history, { transaction_alias_ids: [bankId, history.id] });
+    } else rows.push(history);
+  }
+  // Settlement entries have no independent P&L effect. Suppress bank receipts
+  // for imported inactive/non-P&L documents as well as their historical copies.
+  const inactive = new Set(historical.filter(row => row.status !== "posted").map(row => row.provider_identity));
+  const eligibleRows = rows.filter(row => !inactive.has(row.provider_identity) && (row.financial_source === "quickbooks_history" || !["payment", "billpayment", "transfer"].includes(String(row.qbo_txn_type).toLowerCase())));
+  eligibleRows.sort((left, right) => String(right.date).localeCompare(String(left.date)) || String(right.id).localeCompare(String(left.id)));
+  return { rows: eligibleRows, postedCount, matchedCount };
 }
 
 export function safeJobCostingDataFailure(error, context = {}) {

@@ -170,6 +170,10 @@ export function normalizeRevenueBasisKey(value) {
 }
 
 export function getJobRevenueBasisView(job = {}) {
+  if (job.profitability_source === "assigned_quickbooks_documents") {
+    return { key: "assigned", label: "Assigned posted revenue", shortLabel: "Assigned",
+      amount: firstFiniteNumber(job.revenue), sourceStatus: "canonical", available: true };
+  }
   const key = normalizeRevenueBasisKey(
     job.selected_revenue_basis ||
       job.job_costing_revenue_basis ||
@@ -275,6 +279,12 @@ export function getRevenueWaterfallRows(job = {}) {
 }
 
 export function getTransactionRoleMeta(txn = {}) {
+  if (txn.financial_source === "quickbooks_history") {
+    if (!Number(txn.revenue_minor) && !Number(txn.cost_minor)) return { key: "deposit", label: "Settlement / balance sheet", source: "QBO", effect: "No additional revenue or cost. Assign the original invoice or expense to track profitability.", tone: "slate" };
+    if (Number(txn.revenue_minor) && Number(txn.cost_minor)) return { key: "cost", label: "Revenue and cost", source: "QBO", effect: "Allocates both posted revenue and costs.", tone: "slate" };
+    if (Number(txn.cost_minor)) return { key: "cost", label: Number(txn.cost_minor) < 0 ? "Cost credit" : "Cost", source: "QBO", effect: Number(txn.cost_minor) < 0 ? "Reduces assigned job costs." : "Adds assigned job costs.", tone: "rose" };
+    return { key: Number(txn.revenue_minor) < 0 ? "credit" : "invoice", label: Number(txn.revenue_minor) < 0 ? "Revenue credit" : "Revenue", source: "QBO", effect: "Allocates posted revenue once.", tone: "emerald" };
+  }
   const rawType = String(
     txn.financial_role ||
       txn.transaction_role ||

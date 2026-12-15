@@ -83,6 +83,8 @@ class SupabaseQuery {
     return this;
   }
 
+  lte(field, value) { this.filters.push(row => row[field] <= value); return this; }
+
   in(field, values) {
     this.store.__inCalls ||= [];
     this.store.__inCalls.push({ table: this.table, field, values: [...(values || [])] });
@@ -402,7 +404,7 @@ describe("job costing jobs routes", () => {
         { id: OTHER_JOB_ID, business_id: OTHER_BUSINESS_ID, job_name: "Other Business Job", status: "active" },
       ],
       bank_transactions: [
-        { id: TXN_ID, business_id: BUSINESS_ID, amount: -1000, direction: "OUTFLOW", is_archived: false, name: "Home Depot" },
+        { id: TXN_ID, date: "2026-12-14", business_id: BUSINESS_ID, amount: -1000, direction: "OUTFLOW", is_archived: false, name: "Home Depot" },
         { id: OTHER_TXN_ID, business_id: OTHER_BUSINESS_ID, amount: -500, direction: "OUTFLOW", is_archived: false, name: "Other Vendor" },
       ],
       transaction_categorizations: [
@@ -433,6 +435,65 @@ describe("job costing jobs routes", () => {
     supabase.from = originalFrom;
     supabase.rpc = originalRpc;
     console.error = originalConsoleError;
+  });
+
+  test("historical QuickBooks documents before onboarding can be dragged into jobs and calculate net profitability", async () => {
+    mockSupabase.store.quickbooks_tokens = [{ business_id: BUSINESS_ID, realm_id: "realm", qbo_env: "production", is_active: true, status: "active" }];
+    mockSupabase.store.business_profiles = [{ id: BUSINESS_ID, bookkeeping_start_date: "2026-12-14" }];
+    const row = (id, type, revenue, cost) => ({ id, business_id: BUSINESS_ID, realm_id: "realm", qbo_env: "production", qbo_txn_type: type, qbo_txn_id: id, date: "2026-08-01", status: "posted", revenue_minor: revenue, cost_minor: cost, gl_accounts: [] });
+    mockSupabase.store.job_costing_qbo_history = [row("invoice-history", "Invoice", 150000, 0), row("bill-history", "Bill", 0, 30000), row("cost-credit", "VendorCredit", 0, -5000), { ...row("foreign", "Invoice", 9999999, 0), business_id: OTHER_BUSINESS_ID }];
+    for (const transactionId of ["invoice-history", "bill-history", "cost-credit"]) {
+      const saved = await request(app, "/api/job-costing/assignments", { method: "POST", body: { job_id: JOB_ID, transaction_id: transactionId } });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    }
+    const result = await request(app, "/api/job-costing/job-costing", { method: "GET" });
+    assert.equal(result.status, 200);
+    assert.ok(!result.body.transactions.some(row => row.id === "foreign"));
+    const job = result.body.jobs.find(row => row.id === JOB_ID);
+    assert.equal(job.revenue, 1500);
+    assert.equal(job.total_cost, 250);
+    assert.equal(job.gross_margin, 1250);
+    assert.equal(job.assigned_transaction_count, 3);
+    // A deleted/voided imported document must stop contributing, even if the
+    // candidate's canonical invoice summary was imported previously.
+    mockSupabase.store.job_costing_qbo_history[0].status = "inactive";
+    const after = await request(app, "/api/job-costing/jobs/summary", { method: "GET" });
+    assert.equal(after.body.jobs.find(row => row.id === JOB_ID).revenue, 0);
+  });
+
+  test("adding historical costs retains revenue already linked by an invoice-created job", async () => {
+    mockSupabase.store.quickbooks_tokens = [{ business_id: BUSINESS_ID, realm_id: "realm", qbo_env: "production", is_active: true, status: "active" }];
+    mockSupabase.store.job_revenue_documents = [{ id: "linked-invoice", business_id: BUSINESS_ID, job_id: JOB_ID, source_document_type: "invoice", total_amount: 2000, status: "open" }];
+    mockSupabase.store.job_costing_qbo_history = [{ id: "historical-bill", business_id: BUSINESS_ID, realm_id: "realm", qbo_env: "production", qbo_txn_type: "Bill", qbo_txn_id: "bill-1", date: "2026-08-01", status: "posted", revenue_minor: 0, cost_minor: 50000, gl_accounts: [] }];
+    const response = await request(app, "/api/job-costing/assignments", { method: "POST", body: { job_id: JOB_ID, transaction_id: "historical-bill" } });
+    assert.equal(response.status, 200);
+    const job = response.body.jobs.find(row => row.id === JOB_ID);
+    assert.equal(job.revenue, 2000);
+    assert.equal(job.total_cost, 500);
+    assert.equal(job.gross_margin, 1500);
+  });
+
+  test("later bank matching deduplicates history and preserves historical assignments", async () => {
+    mockSupabase.store.quickbooks_tokens = [{ business_id: BUSINESS_ID, realm_id: "realm", qbo_env: "production", is_active: true, status: "active" }];
+    mockSupabase.store.job_costing_qbo_history = [{ id: "durable-history", business_id: BUSINESS_ID, realm_id: "realm", qbo_env: "production", qbo_txn_type: "Purchase", qbo_txn_id: "qbo-1", date: "2026-12-14", status: "posted", revenue_minor: 0, cost_minor: 100000, gl_accounts: [] }];
+    mockSupabase.store.transaction_categorizations[0].qbo_txn_type = "Purchase";
+    mockSupabase.store.job_transaction_assignments = [{ id: "historical-assignment", business_id: BUSINESS_ID, transaction_id: "durable-history", job_id: JOB_ID, allocation_percent: 100, allocated_amount: 1000 }];
+    const result = await request(app, "/api/job-costing/job-costing", { method: "GET" });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.transactions.length, 1);
+    assert.equal(result.body.transactions[0].id, "durable-history");
+    assert.equal(result.body.transactions[0].assignment_status, "assigned");
+    assert.equal(result.body.jobs.find(row => row.id === JOB_ID).total_cost, 1000);
+    const split = await request(app, "/api/job-costing/assignments", { method: "POST", body: { job_id: "same-business-job-2", transaction_id: TXN_ID, allocation_percent: 50, replace_existing: false } });
+    assert.equal(split.status, 400);
+    assert.equal(split.body.error, "transaction_fully_allocated");
+  });
+
+  test("settlement payments are excluded from assignable profitability rows", async () => {
+    mockSupabase.store.transaction_categorizations[0].qbo_txn_type = "Payment";
+    const result = await request(app, "/api/job-costing/assignments", { method: "POST", body: { job_id: JOB_ID, transaction_id: TXN_ID } });
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error, "transaction_not_posted");
   });
 
   test("only posted Books transactions can be assigned to jobs", async () => {
@@ -507,10 +568,9 @@ describe("job costing jobs routes", () => {
     assert.equal(mockSupabase.store.job_transaction_assignments.length, 0);
   });
 
-  test("assignment impact preview classifies invoice, payment, deposit, credit memo, unmatched inflow, and expense", async () => {
+  test("assignment impact preview classifies accounting documents and expenses", async () => {
     const cases = [
       ["Invoice", "invoice", { revenue_delta: 1000, outstanding_receivable_delta: 1000 }],
-      ["Payment", "qbo_payment", { collected_cash_delta: 1000, outstanding_receivable_delta: -1000 }],
       ["Deposit", "bank_deposit_evidence", { revenue_delta: 0 }],
       ["SalesReceipt", "sales_receipt", { revenue_delta: 1000, collected_cash_delta: 1000 }],
       ["CreditMemo", "credit_memo", { revenue_delta: -1000 }],

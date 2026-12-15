@@ -74,12 +74,25 @@ export function buildAssignmentImpactPreview({
   allocationPercent = 100,
   allocatedAmount = null,
 } = {}) {
+  if (transaction.financial_source === "quickbooks_history") {
+    const fraction = Number(allocationPercent) / 100;
+    return {
+      financial_role: transaction.revenue_minor ? "invoice" : transaction.cost_minor ? "expense" : "non_job_transaction",
+      amount: Math.abs(asNum(transaction.amount)) * fraction,
+      allocation_percent: Number(allocationPercent),
+      revenue_delta: transaction.revenue_minor / 100 * fraction,
+      cost_delta: transaction.cost_minor / 100 * fraction,
+      collected_cash_delta: 0, outstanding_receivable_delta: 0,
+      duplicate_revenue_prevented: true, requires_user_choice: false,
+      safe_to_assign_without_confirmation: true, choices: [],
+      explanation: "Allocates this posted QuickBooks document's revenue and costs locally. QuickBooks is unchanged.",
+    };
+  }
   const safePercent = Number.isFinite(Number(allocationPercent)) ? Number(allocationPercent) : 100;
   const amount = allocatedAmount === null || allocatedAmount === undefined || allocatedAmount === ""
     ? Math.abs(asNum(transaction.amount)) * (safePercent / 100)
     : Math.abs(asNum(allocatedAmount));
   const financialRole = classifyAssignmentFinancialRole(transaction, categorization);
-  const qboType = normalizeText(categorization.qbo_txn_type || transaction.qbo_txn_type);
   const duplicateRisk = ["invoice", "qbo_payment", "bank_deposit_evidence"].includes(financialRole);
 
   const impact = {
@@ -137,7 +150,6 @@ export function calculateJobRevenueSummary({
   documents = [],
   paymentAllocations = [],
   evidence = [],
-  assignedRevenueFallback = 0,
   businessDefaultBasis = REVENUE_BASIS.INVOICED,
 } = {}) {
   const activeDocs = (documents || []).filter(isActiveDocument);
@@ -225,7 +237,7 @@ async function safeSelect(supabase, table, buildQuery, fallback = []) {
   return data || fallback;
 }
 
-export async function fetchBusinessRevenueBasis(businessId, { supabase = defaultSupabase } = {}) {
+export async function fetchBusinessRevenueBasis() {
   return REVENUE_BASIS.INVOICED;
 }
 

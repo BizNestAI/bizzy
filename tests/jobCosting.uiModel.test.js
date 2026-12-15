@@ -408,14 +408,15 @@ test("posted transactions table supports requested sort and filter controls", as
   assert.equal(source.includes("moneyCents.format(amount)"), true);
 });
 
-test("posted transactions retain cached rows and expose complete month, sorting, and retry controls", async () => {
+test("posted transactions retain cached rows and expose 90/180/365 day, sorting, and retry controls", async () => {
   const source = await readFile(new URL("../src/pages/LeadsJobs/JobsDashboard.jsx", import.meta.url), "utf8");
   const start = source.indexOf("function JobAssignmentBoard({");
   const end = source.indexOf("function ImportJobsDrawer", start);
   const boardSource = source.slice(start, end);
 
-  assert.equal(boardSource.includes('{ value: "all", label: "All dates" }'), true);
-  assert.equal(boardSource.includes('String(txn.date || "").slice(0, 7) === dateRangeFilter'), true);
+  assert.equal(boardSource.includes('useState("90")'), true);
+  for (const days of [90, 180, 365]) assert.equal(boardSource.includes(`label: "Last ${days} days"`), true);
+  assert.equal(boardSource.includes('historyStartDate(Number(dateRangeFilter))'), true);
   assert.equal(boardSource.includes('current === "vendor_asc" ? "vendor_desc" : "vendor_asc"'), true);
   assert.equal(boardSource.includes("We couldn’t load posted transactions."), true);
   assert.equal(boardSource.includes("Showing the last available data."), true);

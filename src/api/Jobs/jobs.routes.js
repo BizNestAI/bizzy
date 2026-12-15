@@ -1,15 +1,16 @@
+import { syncHistoricalJobTransactions } from "../../services/jobCosting/qboHistoricalTransactions.js";
 /* global process */
 import express from "express";
 import { supabase } from "../../services/supabaseAdmin.js"; // your existing helper
 import { requireAuth } from "../gpt/middlewares/requireAuth.js";
 import { createRateLimiter } from "../_shared/rateLimit.js";
-import { fetchBookkeepingTransactions, normalizePostedBookTransaction } from "../bookkeeping/routes/bookkeeping.transactions.routes.js";
+import { normalizePostedBookTransaction } from "../bookkeeping/routes/bookkeeping.transactions.routes.js";
 import {
   fetchConfirmedJobCostingTransactions,
   fetchJobCostingAssignments,
+  fetchAllJobCostingAssignments,
   safeJobCostingDataFailure,
 } from "../../services/jobCosting/postedTransactionRepository.js";
-import { applyActiveBookkeepingScope, getBookkeepingStartDate, isTransactionInActiveBookkeepingScope } from "../../services/bookkeeping/bookkeepingScope.js";
 import { generateJobAssignmentSuggestionsForBusiness } from "../../services/jobCosting/jobAssignmentSuggestionEngine.js";
 import { triggerContractorCfoInsightsBestEffort } from "../../services/insights/contractorCfoTriggerService.js";
 import {
@@ -552,13 +553,7 @@ async function buildAssignmentPreview(businessId, instruction) {
   }
 
   // Job Costing uses posted Books transactions as the source of truth.
-  const { rows: postedRows } = await fetchBookkeepingTransactions({
-    businessId,
-    statusFilter: "posted",
-    rangeParam: "all",
-    page: 1,
-    pageSize: 500,
-  });
+  const { rows: postedRows } = await fetchConfirmedJobCostingTransactions({ businessId, db: supabase });
   const txns = (postedRows || []).map(normalizePostedBookTransaction).filter((txn) => {
     const txnDate = txn.date ? new Date(txn.date) : null;
     if (parsed.dateRange.startDate && txnDate && txnDate < new Date(parsed.dateRange.startDate)) return false;
@@ -895,8 +890,8 @@ function confirmedQboIdentity(row = {}) {
 }
 
 async function fetchJobCostingRows(businessId, { correlationId = null } = {}) {
-  // Read only Bizzi's durable posting receipts. Page loads never call QuickBooks or
-  // the much broader Books Review feed/RPC.
+  // Read durable QuickBooks history and local posting receipts. Page loads never
+  // call QuickBooks or the broader Books Review feed/RPC.
   const repositoryStartedAt = Date.now();
   let confirmedResult;
   try {
@@ -917,13 +912,13 @@ async function fetchJobCostingRows(businessId, { correlationId = null } = {}) {
   ));
   const confirmedByIdentity = new Map();
   confirmedRows.forEach((row) => {
-    const normalized = normalizePostedBookTransaction(row);
+    const normalized = { ...normalizePostedBookTransaction(row), ...row };
     const identity = confirmedQboIdentity(normalized);
     if (!confirmedByIdentity.has(identity)) confirmedByIdentity.set(identity, normalized);
   });
   const txns = [...confirmedByIdentity.values()];
 
-  const ids = (txns || []).map((row) => row.id);
+  const ids = (txns || []).flatMap((row) => row.transaction_alias_ids || [row.id]);
   let assignmentsByTransaction = {};
   if (ids.length) {
     let assignments;
@@ -969,13 +964,14 @@ async function fetchJobCostingRows(businessId, { correlationId = null } = {}) {
     return acc;
   }, {});
   const rows = (txns || []).map((row) => {
-    const assignments = assignmentsByTransaction[String(row.id)] || [];
+    const assignments = (row.transaction_alias_ids || [row.id]).flatMap(id => assignmentsByTransaction[String(id)] || []);
     const assignment = assignments[0] || null;
     const assignedJobNames = Array.from(new Set(assignments.map((item) => item.job_label || jobNameById[String(item.job_id)]).filter(Boolean)));
     const assignedTotalPercent = assignments.reduce((sum, item) => sum + asNum(item.allocation_percent ?? 100), 0);
     const remainingPercent = Math.max(0, 100 - assignedTotalPercent);
     const memo = getTransactionMemo(row);
     const base = {
+      ...row,
       id: row.id,
       date: row.date,
       vendor: row.vendor || row.payee || "",
@@ -1118,44 +1114,15 @@ async function fetchJobCostingRows(businessId, { correlationId = null } = {}) {
 }
 
 async function fetchPostedTransactionForAssignment(businessId, transactionId) {
-  const bookkeepingStartDate = await getBookkeepingStartDate(supabase, businessId);
-  const [{ data: transaction, error: txnErr }, { data: categorization, error: catErr }] = await Promise.all([
-    supabase
-      .from("bank_transactions")
-      .select("id,business_id,date,name,merchant_name,counterparty_name,amount,direction,is_archived,plaid_account_id")
-      .eq("business_id", businessId)
-      .eq("id", transactionId)
-      .eq("is_archived", false)
-      .maybeSingle(),
-      supabase
-        .from("transaction_categorizations")
-        .select("*")
-        .eq("business_id", businessId)
-        .eq("transaction_id", transactionId)
-        .maybeSingle(),
-  ]);
-  if (txnErr) throw txnErr;
-  if (catErr) throw catErr;
+  const { rows } = await fetchConfirmedJobCostingTransactions({ businessId, db: supabase });
+  const transaction = rows.find(row => (row.transaction_alias_ids || [row.id]).map(String).includes(String(transactionId)));
   if (!transaction) {
-    const e = new Error("Transaction was not found for this business.");
-    e.status = 404;
-    e.code = "transaction_not_found";
-    throw e;
+    const error = new Error("Only confirmed QuickBooks transactions for this business can be assigned.");
+    error.status = 400;
+    error.code = "transaction_not_posted";
+    throw error;
   }
-  if (!isTransactionInActiveBookkeepingScope(transaction, bookkeepingStartDate)) {
-    const e = new Error("Transaction is before the bookkeeping start date.");
-    e.status = 400;
-    e.code = "transaction_before_bookkeeping_start_date";
-    throw e;
-  }
-  const isPosted = categorization?.status === "posted" || Boolean(categorization?.qbo_txn_id);
-  if (!isPosted) {
-    const e = new Error("Only posted Books transactions can be assigned to jobs.");
-    e.status = 400;
-    e.code = "transaction_not_posted";
-    throw e;
-  }
-  return { transaction, categorization: categorization || {} };
+  return { transaction, categorization: transaction };
 }
 
 async function fetchJobForAssignment(businessId, jobId) {
@@ -1183,8 +1150,8 @@ async function fetchJobForAssignment(businessId, jobId) {
 }
 
 function buildAssignmentPayload({ businessId, job, transaction, categorization, source = "manual_drag_drop", allocationPercent = 100, allocatedAmount = null, notes = null }) {
-  const percentValue = Number(allocationPercent || 100);
-  const safePercent = Number.isFinite(percentValue) ? percentValue : 100;
+  const percentValue = Number(allocationPercent ?? 100);
+  const safePercent = Number.isFinite(percentValue) ? percentValue : 0;
   const amountValue = allocatedAmount === null || allocatedAmount === undefined || allocatedAmount === ""
     ? Math.abs(asNum(transaction.amount)) * (safePercent / 100)
     : Math.abs(asNum(allocatedAmount));
@@ -1200,6 +1167,10 @@ function buildAssignmentPayload({ businessId, job, transaction, categorization, 
     allocation_percent: safePercent,
     source,
     notes,
+    ...(transaction.financial_source === "quickbooks_history" ? {
+      financial_role: transaction.revenue_minor ? "invoice_evidence" : transaction.cost_minor ? "expense_cost" : "non_job_transaction",
+      assignment_resolution: { source: "quickbooks_history" },
+    } : {}),
   };
 }
 
@@ -1208,6 +1179,7 @@ async function savePostedTransactionAssignment({ businessId, jobId, transactionI
     fetchJobForAssignment(businessId, jobId),
     fetchPostedTransactionForAssignment(businessId, transactionId),
   ]);
+  const assignmentTransactionIds = posted.transaction.transaction_alias_ids || [transactionId];
   const payload = buildAssignmentPayload({
     businessId,
     job,
@@ -1218,7 +1190,12 @@ async function savePostedTransactionAssignment({ businessId, jobId, transactionI
     allocatedAmount,
     notes,
   });
-  if (payload.allocation_percent <= 0 || payload.allocation_percent > 100) {
+  if (posted.transaction.financial_source === "quickbooks_history" && Math.abs(payload.allocated_amount - Math.abs(asNum(posted.transaction.amount)) * payload.allocation_percent / 100) > 0.01) {
+    const error = new Error("Historical documents must be allocated by percentage.");
+    error.status = 400;
+    throw error;
+  }
+  if (!Number.isFinite(payload.allocated_amount) || payload.allocation_percent <= 0 || payload.allocation_percent > 100) {
     const e = new Error("Allocation percent must be between 1 and 100.");
     e.status = 400;
     e.code = "allocation_percent_invalid";
@@ -1229,14 +1206,14 @@ async function savePostedTransactionAssignment({ businessId, jobId, transactionI
       .from("job_transaction_assignments")
       .delete()
       .eq("business_id", businessId)
-      .eq("transaction_id", transactionId);
+      .in("transaction_id", assignmentTransactionIds);
     if (deleteErr) throw deleteErr;
   }
   const { data: existingRows, error: existingErr } = await supabase
     .from("job_transaction_assignments")
     .select("id,job_id,allocation_percent")
     .eq("business_id", businessId)
-    .eq("transaction_id", transactionId);
+    .in("transaction_id", assignmentTransactionIds);
   if (existingErr) throw existingErr;
   const existingPercent = (existingRows || [])
     .filter((row) => String(row.job_id) !== String(jobId))
@@ -1251,6 +1228,12 @@ async function savePostedTransactionAssignment({ businessId, jobId, transactionI
     };
     throw e;
   }
+  const oldAliases = assignmentTransactionIds.filter(id => String(id) !== String(payload.transaction_id));
+  if (oldAliases.length) {
+    const { error } = await supabase.from("job_transaction_assignments").delete()
+      .eq("business_id", businessId).eq("job_id", jobId).in("transaction_id", oldAliases);
+    if (error) throw error;
+  }
   const { data, error } = await supabase
     .from("job_transaction_assignments")
     .upsert([payload], { onConflict: "business_id,job_id,transaction_id" })
@@ -1258,6 +1241,7 @@ async function savePostedTransactionAssignment({ businessId, jobId, transactionI
     .single();
   if (error) throw error;
   const savedAssignment = data || payload;
+  if (posted.transaction.financial_source === "quickbooks_history") return { assignment: savedAssignment, job, transaction: posted.transaction };
   const resolution = await createRevenueEvidenceForAssignment({
     businessId,
     job,
@@ -1292,19 +1276,15 @@ function isCostAssignment(transaction = {}, categorization = {}) {
 }
 
 export async function fetchJobSummaries(businessId, { db = supabase } = {}) {
-  const [{ data: jobs, error: jobsErr }, { data: assignments, error: assignmentsErr }] = await Promise.all([
+  const [{ data: jobs, error: jobsErr }, assignments] = await Promise.all([
     db
       .from("jobs")
       .select("*")
       .eq("business_id", businessId)
       .limit(200),
-    db
-      .from("job_transaction_assignments")
-      .select("*")
-      .eq("business_id", businessId),
+    fetchAllJobCostingAssignments({ businessId, db }),
   ]);
   if (jobsErr) throw jobsErr;
-  if (assignmentsErr) throw assignmentsErr;
   const activeJobs = filterActiveJobs(jobs);
   // Change Orders are intentionally excluded from launch-critical Job Costing
   // rows so core posted transactions and jobs do not depend on that feature.
@@ -1316,55 +1296,40 @@ export async function fetchJobSummaries(businessId, { db = supabase } = {}) {
     return acc;
   }, {});
 
-  const transactionIds = Array.from(new Set((assignments || []).map((row) => row.transaction_id).filter(Boolean)));
-  let transactionMap = {};
-  let categorizationMap = {};
-  if (transactionIds.length) {
-    const bookkeepingStartDate = await getBookkeepingStartDate(db, businessId);
-    const [{ data: transactions, error: txnErr }, { data: categorizations, error: catErr }] = await Promise.all([
-      applyActiveBookkeepingScope(
-        db
-        .from("bank_transactions")
-        .select("id,business_id,amount,direction,is_archived")
-        .eq("business_id", businessId)
-        .eq("is_archived", false),
-        bookkeepingStartDate
-      )
-        .in("id", transactionIds),
-      db
-        .from("transaction_categorizations")
-        .select("*")
-        .eq("business_id", businessId)
-        .in("transaction_id", transactionIds),
-    ]);
-    if (txnErr) throw txnErr;
-    if (catErr) throw catErr;
-    transactionMap = (transactions || []).reduce((acc, row) => {
-      acc[row.id] = row;
-      return acc;
-    }, {});
-    categorizationMap = (categorizations || []).reduce((acc, row) => {
-      acc[row.transaction_id] = row;
-      return acc;
-    }, {});
-  }
+  const { rows: confirmedTransactions } = await fetchConfirmedJobCostingTransactions({ businessId, db });
+  const transactionMap = Object.fromEntries(confirmedTransactions.flatMap(row => (row.transaction_alias_ids || [row.id]).map(id => [id, row])));
+  const categorizationMap = transactionMap;
 
   const totalsByJob = (assignments || []).reduce((acc, assignment) => {
     const transaction = transactionMap[assignment.transaction_id];
     const categorization = categorizationMap[assignment.transaction_id] || assignment;
     const isPosted = categorization?.status === "posted" || Boolean(categorization?.qbo_txn_id);
-    if (!transaction || transaction.is_archived || !isPosted) return acc;
+    if (!transaction || transaction.is_archived || !isPosted) {
+      if (assignment.assignment_resolution?.source === "quickbooks_history") {
+        const key = String(assignment.job_id);
+        acc[key] ||= { revenue: 0, total_cost: 0, assigned_transaction_count: 0, historical_count: 0, historical_revenue_count: 0 };
+        acc[key].historical_count += 1;
+        if (assignment.financial_role === "invoice_evidence") acc[key].historical_revenue_count += 1;
+      }
+      return acc;
+    }
 
     const jobId = String(assignment.job_id);
     if (!acc[jobId]) {
-      acc[jobId] = { revenue: 0, total_cost: 0, assigned_transaction_count: 0 };
+      acc[jobId] = { revenue: 0, total_cost: 0, assigned_transaction_count: 0, historical_count: 0, historical_revenue_count: 0 };
     }
     const allocationPercent = Number(assignment.allocation_percent ?? 100);
     const allocatedAmount = assignment.allocated_amount === null || assignment.allocated_amount === undefined
       ? Math.abs(asNum(transaction.amount)) * ((Number.isFinite(allocationPercent) ? allocationPercent : 100) / 100)
       : Math.abs(asNum(assignment.allocated_amount));
 
-    if (isRevenueAssignment(transaction, categorization)) {
+    if (transaction.financial_source === "quickbooks_history") {
+      acc[jobId].historical_count += 1;
+      if (transaction.revenue_minor) acc[jobId].historical_revenue_count += 1;
+      const fraction = (Number.isFinite(allocationPercent) ? allocationPercent : 100) / 100;
+      acc[jobId].revenue += transaction.revenue_minor / 100 * fraction;
+      acc[jobId].total_cost += transaction.cost_minor / 100 * fraction;
+    } else if (isRevenueAssignment(transaction, categorization)) {
       acc[jobId].revenue += allocatedAmount;
     } else if (isCostAssignment(transaction, categorization)) {
       acc[jobId].total_cost += allocatedAmount;
@@ -1381,11 +1346,11 @@ export async function fetchJobSummaries(businessId, { db = supabase } = {}) {
 
   return activeJobs.map((job) => {
     const normalized = normalizeJob(job);
-    const totals = totalsByJob[String(job.id)] || { revenue: 0, total_cost: 0, assigned_transaction_count: 0 };
+    const totals = totalsByJob[String(job.id)] || { revenue: 0, total_cost: 0, assigned_transaction_count: 0, historical_count: 0, historical_revenue_count: 0 };
     const changeOrderSummary = finalizeChangeOrderSummary(summarizeChangeOrders(changeOrdersByJob[String(job.id)] || []));
     const revenueSummary = canonicalRevenueByJob[String(job.id)] || null;
     const isManualJob = isManualJobRecord(job);
-    const baseRevenue = asNum(revenueSummary?.jobCostingRevenue);
+    const baseRevenue = totals.historical_revenue_count ? totals.revenue : asNum(revenueSummary?.jobCostingRevenue);
     const totalRevenue = baseRevenue + changeOrderSummary.change_order_approved_revenue;
     const totalCost = totals.total_cost + changeOrderSummary.change_order_cost_total;
     const grossMargin = totalRevenue - totalCost;
@@ -1405,6 +1370,8 @@ export async function fetchJobSummaries(businessId, { db = supabase } = {}) {
       trade_type: normalized.tradeType,
       tradeType: normalized.tradeType,
       status: normalized.status,
+      has_assigned_history_revenue: totals.historical_revenue_count > 0,
+      profitability_source: totals.historical_count ? "assigned_quickbooks_documents" : null,
       revenue_summary: revenueSummary,
       selected_revenue_basis: revenueSummary?.selectedBasis || null,
       revenue_basis_label: revenueSummary?.basisLabel || null,
@@ -1422,7 +1389,7 @@ export async function fetchJobSummaries(businessId, { db = supabase } = {}) {
       outstanding_receivable: revenueSummary?.outstandingReceivable ?? 0,
       remaining_to_bill: revenueSummary?.remainingToBill ?? 0,
       recognized_revenue: revenueSummary?.recognizedRevenue ?? 0,
-      job_costing_revenue: revenueSummary?.jobCostingRevenue ?? baseRevenue,
+      job_costing_revenue: totals.historical_count ? baseRevenue : revenueSummary?.jobCostingRevenue ?? baseRevenue,
       base_revenue: baseRevenue,
       legacy_assigned_revenue: totals.revenue,
       base_total_cost: totals.total_cost,
@@ -2363,6 +2330,16 @@ async function handleJobReopen(req, res) {
   }
 }
 
+async function handleHistoricalTransactionsSync(req, res) {
+  try {
+    const businessId = ensureBusinessId(req, res);
+    if (!businessId) return;
+    return res.json({ ok: true, history: await syncHistoricalJobTransactions({ businessId }) });
+  } catch (error) {
+    return res.status(500).json({ ok: false, error: "qbo_history_sync_failed", message: error.message });
+  }
+}
+
 async function handleQboJobCostingSync(req, res) {
   try {
     const businessId = ensureBusinessId(req, res);
@@ -2374,7 +2351,8 @@ async function handleQboJobCostingSync(req, res) {
       mode: mode === "full" || mode === "backfill" ? "full" : "incremental",
       since,
     });
-    return res.json(result);
+    const history = await syncHistoricalJobTransactions({ businessId });
+    return res.json({ ...result, history });
   } catch (e) {
     console.error("[job-costing.qbo-sync]", e);
     res.status(e?.status || 500).json({
@@ -2965,6 +2943,7 @@ router.delete("/jobs/:jobId/manual", requireRouteAuth, handleManualJobDelete);
 router.delete("/job-costing/jobs/:jobId/manual", requireRouteAuth, handleManualJobDelete);
 router.delete("/jobs/:jobId", requireRouteAuth, handleJobBucketDelete);
 router.delete("/job-costing/jobs/:jobId", requireRouteAuth, handleJobBucketDelete);
+router.post("/job-costing/history/sync", requireRouteAuth, highCostJobRouteRateLimit, handleHistoricalTransactionsSync);
 router.post("/qbo/job-costing/sync", requireRouteAuth, highCostJobRouteRateLimit, handleQboJobCostingSync);
 router.post("/job-costing/qbo/sync", requireRouteAuth, highCostJobRouteRateLimit, handleQboJobCostingSync);
 router.post("/qbo/job-costing/backfill", requireRouteAuth, highCostJobRouteRateLimit, handleQboJobCostingSync);
@@ -3317,13 +3296,7 @@ router.post("/job-costing/assign-natural-language", requireRouteAuth, highCostJo
     }
 
     // Job Costing uses posted Books transactions as the source of truth.
-    const { rows: postedRows } = await fetchBookkeepingTransactions({
-      businessId,
-      statusFilter: "posted",
-      rangeParam: "all",
-      page: 1,
-      pageSize: 500,
-    });
+    const { rows: postedRows } = await fetchConfirmedJobCostingTransactions({ businessId, db: supabase });
     const txns = (postedRows || []).map(normalizePostedBookTransaction).filter((txn) => {
       const txnDate = txn.date ? new Date(txn.date) : null;
       if (parsed.startDate && txnDate && txnDate < new Date(parsed.startDate)) return false;

@@ -1,3 +1,4 @@
+import { syncHistoricalJobTransactions } from "./jobCosting/qboHistoricalTransactions.js";
 /* global process */
 // src/services/qboBackfillRunner.js
 // Executes a bounded multi-month QBO Health snapshot backfill and updates job progress.
@@ -254,6 +255,11 @@ export async function runQboBackfill({
       console.warn("[QBO BACKFILL] forecast_v1 generation skipped", err?.message || err);
     });
   }
+  // Historical Job Costing is independent of financial report readiness and the
+  // bank-feed start date. Provider requests here only read accounting documents.
+  await syncHistoricalJobTransactions({ businessId: business_id }).catch(async (error) => {
+    await appendLog({ id: jobId, message: `[QBO BACKFILL] Job Costing history import failed: ${error.message}` });
+  });
 }
 
 export default runQboBackfill;

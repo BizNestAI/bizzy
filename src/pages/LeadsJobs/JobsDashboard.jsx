@@ -1,3 +1,4 @@
+import { historyStartDate } from "../../utils/jobCostingHistory.js";
 import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 import { readModuleSnapshot, writeModuleSnapshot, invalidateModuleSnapshots, moduleSessionIdentity } from '../../services/modules/moduleSessionCache.js';
 import { resolveModuleDataState, unsafeModuleError } from '../../services/modules/moduleDataState.js';
@@ -1518,20 +1519,32 @@ function applyOptimisticJobAssignment(jobs = [], transaction = {}, job = {}, all
     const isTargetJob = itemJobId === targetJobId;
     const nextRowForJob = optimisticRows.find((row) => String(row.job_id) === itemJobId);
     const nextAmountForJob = isTargetJob && nextRowForJob ? getAssignmentRowAmount(nextRowForJob) : 0;
-    const costDelta = isTargetJob
+    let costDelta = isTargetJob
       ? nextAmountForJob - existingAmountForJob
       : replaceExisting
         ? -existingAmountForJob
         : 0;
 
-    if (!isTargetJob && costDelta === 0) return item;
+    let revenueDelta = 0;
+    const historical = transaction.financial_source === "quickbooks_history";
+    if (historical) {
+      const previousPercent = existingRowsForJob.reduce((sum, row) => sum + Number(row.allocation_percent || 0), 0);
+      const nextPercent = isTargetJob ? Number(allocationPercent) : replaceExisting ? 0 : previousPercent;
+      const fractionDelta = (nextPercent - previousPercent) / 100;
+      costDelta = Number(transaction.cost_minor || 0) / 100 * fractionDelta;
+      revenueDelta = Number(transaction.revenue_minor || 0) / 100 * fractionDelta;
+    }
+    if (!isTargetJob && costDelta === 0 && revenueDelta === 0) return item;
 
     const existingTransactions = Array.isArray(item.transactions) ? item.transactions : [];
     const transactionsWithoutCurrent = existingTransactions.filter((row) => !transactionMatchesIdentity(row, transaction));
     const nextTransactions = isTargetJob && nextRowForJob
       ? [nextRowForJob, ...transactionsWithoutCurrent]
       : transactionsWithoutCurrent;
-    const revenue = getOptimisticJobRevenue(item);
+    const currentRevenue = getOptimisticJobRevenue(item);
+    // An invoice-created job may already include this document. Let the server
+    // resolve that overlap rather than briefly showing doubled revenue.
+    const revenue = currentRevenue + (historical && currentRevenue && !item.has_assigned_history_revenue ? 0 : revenueDelta);
     const currentCost = Number(item.total_cost ?? item.total_assigned_cost ?? item.base_total_cost ?? 0) || 0;
     const totalCost = Math.round((currentCost + costDelta) * 100) / 100;
     const grossMargin = Math.round((revenue - totalCost) * 100) / 100;
@@ -1542,6 +1555,7 @@ function applyOptimisticJobAssignment(jobs = [], transaction = {}, job = {}, all
       : (existingRowsForJob.length || existingTransactions.some((row) => transactionMatchesIdentity(row, transaction)) ? -1 : 0);
     return {
       ...item,
+      ...(historical ? { profitability_source: "assigned_quickbooks_documents" } : {}),
       revenue,
       total_revenue: revenue,
       total_cost: totalCost,
@@ -3099,7 +3113,7 @@ function JobAssignmentBoard({
     : projectsCapabilityView.available
       ? "Import QuickBooks Projects."
       : "QuickBooks Projects are not enabled or authorized for this company. Review suggested jobs or create a job manually.";
-  const [dateRangeFilter, setDateRangeFilter] = useState("all");
+  const [dateRangeFilter, setDateRangeFilter] = useState("90");
   const [roleFilter, setRoleFilter] = useState("all");
   const [transactionSearch, setTransactionSearch] = useState("");
   const [glFilter, setGlFilter] = useState("all");
@@ -3109,13 +3123,6 @@ function JobAssignmentBoard({
   const [assignmentModalMounted, setAssignmentModalMounted] = useState(false);
   const [assignmentModalVisible, setAssignmentModalVisible] = useState(false);
   const transactionsPerPage = 50;
-  const monthOptions = useMemo(() => {
-    const months = [...new Set(postedTransactions.map((txn) => String(txn.date || "").slice(0, 7)).filter((value) => /^\d{4}-\d{2}$/.test(value)))];
-    return months.sort((a, b) => b.localeCompare(a)).map((value) => ({
-      value,
-      label: new Date(`${value}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" }),
-    }));
-  }, [postedTransactions]);
   const bucketRailRef = useRef(null);
   const bucketScrollTimerRef = useRef(null);
   const assignmentModalTimerRef = useRef(null);
@@ -3236,8 +3243,10 @@ function JobAssignmentBoard({
   const filteredTransactions = useMemo(() => {
     if (assignmentDisabled) return [];
     const q = transactionSearch.trim().toLowerCase();
+    const historyCutoff = historyStartDate(Number(dateRangeFilter));
     return postedTransactions.filter((txn) => {
-      const matchesDate = dateRangeFilter === "all" || String(txn.date || "").slice(0, 7) === dateRangeFilter;
+      const matchesDate = String(txn.date || "") >= historyCutoff
+        && String(txn.date || "") <= new Date().toISOString().slice(0, 10);
       const roleMeta = getTransactionRoleMeta(txn);
       const roleKey = roleMeta.key;
       const payeeDisplay = getPostedTransactionDisplayName(txn);
@@ -3534,9 +3543,9 @@ function JobAssignmentBoard({
               <DarkFilterSelect
                 value={dateRangeFilter}
                 onChange={setDateRangeFilter}
-                ariaLabel="Filter by transaction month"
+                ariaLabel="QuickBooks transaction history"
                 compact
-                options={[{ value: "all", label: "All dates" }, ...monthOptions]}
+                options={[{ value: "90", label: "Last 90 days" }, { value: "180", label: "Last 180 days" }, { value: "365", label: "Last 365 days" }]}
               />
               <DarkFilterSelect
                 value={glFilter}
@@ -8016,7 +8025,19 @@ function JobCostingPage({ businessId, usingDemo, readOnly = false, allowTransact
             onImportJobs={readOnly ? null : () => setImportJobsOpen(true)}
             updating={updating}
             moduleState={resolveModuleDataState({ hasData: hasVisibleJobCostingDataRef.current, fetching: updating || loading, error: error || transactionsError || jobsError })}
-            onRefresh={loadJobCosting}
+            onRefresh={async () => {
+              if (!readOnly && !usingDemo) {
+                setUpdating(true);
+                try {
+                  await safeFetch(apiUrl(`/api/jobs/job-costing/history/sync?business_id=${encodeURIComponent(businessId)}`), { method: "POST" });
+                } catch {
+                  setTransactionsError("QuickBooks history could not be refreshed. Try again.");
+                  setUpdating(false);
+                  return;
+                }
+              }
+              await Promise.all([loadJobCosting(), loadJobCandidates()]);
+            }}
             readOnly={readOnly}
             allowTransactionAssignment={allowTransactionAssignment}
           />

@@ -1,3 +1,5 @@
+/* global process */
+import { syncHistoricalJobTransactions } from "../services/jobCosting/qboHistoricalTransactions.js";
 import { supabase } from "../services/supabaseAdmin.js";
 import { filterEntitledBusinessIds } from "../services/billing/entitledBusinesses.js";
 import {
@@ -57,7 +59,10 @@ export async function runQboCdcSweepOnce() {
 }
 
 export async function runQboDailyReconciliationSweepOnce() {
-  return runForConnectedBusinesses("daily", (businessId) => runDailyQboJobCostingReconciliation({ businessId }));
+  return runForConnectedBusinesses("daily", async (businessId) => {
+    await runDailyQboJobCostingReconciliation({ businessId });
+    await syncHistoricalJobTransactions({ businessId });
+  });
 }
 
 export function startQboJobCostingSyncCron() {
