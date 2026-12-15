@@ -95,7 +95,21 @@ export function removeSupersededPendingPlaidRows(rows = []) {
   return removeSharedSupersededPendingPlaidRows(rows);
 }
 
+async function loadBookkeepingStartDate(businessId) {
+  const { data, error } = await supabase.from("business_profiles")
+    .select("bookkeeping_start_date").eq("id", businessId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("reconciliation_business_scope_unavailable");
+  return data.bookkeeping_start_date || null;
+}
+
 export async function loadAuthoritativeMonthlyPlaidTransactions(businessId, start, end) {
+  return loadScopedMonthlyPlaidTransactions(businessId, start, end, await loadBookkeepingStartDate(businessId));
+}
+
+async function loadScopedMonthlyPlaidTransactions(businessId, start, end, bookkeepingStartDate) {
+  const effectiveStart = bookkeepingStartDate && bookkeepingStartDate > start ? bookkeepingStartDate : start;
+  if (effectiveStart >= end) return [];
   const rows = await loadAllPipelineRows(() =>
     supabase
       .from("bank_transactions")
@@ -104,7 +118,7 @@ export async function loadAuthoritativeMonthlyPlaidTransactions(businessId, star
       .eq("is_archived", false)
       .not("plaid_transaction_id", "is", null)
       .not("plaid_account_id", "is", null)
-      .gte("date", start)
+      .gte("date", effectiveStart)
       .lt("date", end)
       .order("date", { ascending: true }).order("id", { ascending: true }),
     "Authoritative monthly Plaid transactions"
@@ -291,12 +305,16 @@ function applyPipelineFilters(rows = [], opts = {}) {
 
 export async function loadMonthlyReconciliationPipeline(businessId, opts = {}) {
   if (opts.evidenceOnly) return loadMonthlyWorkflowEvidence(businessId, opts);
+  return loadScopedMonthlyReconciliationPipeline(businessId, opts, await loadBookkeepingStartDate(businessId));
+}
+
+async function loadScopedMonthlyReconciliationPipeline(businessId, opts, bookkeepingStartDate) {
   const month = normalizeMonthKey(opts.month || (opts.date_from ? String(opts.date_from).slice(0, 7) : new Date().toISOString().slice(0, 7)));
   if (!month) throw new Error("invalid_month");
   const [start, end] = opts.date_from && opts.date_to
     ? [opts.date_from, opts.date_to]
     : monthBounds(month);
-  const canonicalRows = await loadAuthoritativeMonthlyPlaidTransactions(businessId, start, end);
+  const canonicalRows = await loadScopedMonthlyPlaidTransactions(businessId, start, end, bookkeepingStartDate);
   const transactionIds = canonicalRows.map((row) => row.id).filter(Boolean);
   const catRows = transactionIds.length
     ? await loadPipelineRowsByIds(transactionIds, (batch) =>
@@ -351,21 +369,27 @@ export async function loadMonthlyReconciliationPipeline(businessId, opts = {}) {
       population_basis: "canonical active Plaid-backed bank_transactions for selected month",
       status_basis: "Server-owned monthly lifecycle projection over Plaid, Bizzi workflow, durable QBO posting receipts, and reconciliation evidence",
       statement_reconciliation_basis: "Not inferred from posted or matched lifecycle outcomes.",
+      bookkeeping_start_date: bookkeepingStartDate,
+      effective_start_date: bookkeepingStartDate && bookkeepingStartDate > start ? bookkeepingStartDate : start,
     },
   };
 }
 
 export async function loadAvailableMonthlyReconciliationPeriods(businessId, opts = {}) {
   const limit = Math.min(Math.max(Number(opts.limit || 6), 1), 60);
-  const rows = await loadAllPipelineRows(() =>
-    supabase
+  const bookkeepingStartDate = await loadBookkeepingStartDate(businessId);
+  const rows = await loadAllPipelineRows(() => {
+    let query = supabase
       .from("bank_transactions")
       .select("id,plaid_account_id,plaid_transaction_id,pending_transaction_id,date,pending,is_archived")
       .eq("business_id", businessId)
       .eq("is_archived", false)
       .not("plaid_transaction_id", "is", null)
       .not("plaid_account_id", "is", null)
-      .order("date", { ascending: false }).order("id", { ascending: false }),
+      .order("date", { ascending: false }).order("id", { ascending: false });
+    if (bookkeepingStartDate) query = query.gte("date", bookkeepingStartDate);
+    return query;
+  },
     "Available monthly reconciliation periods"
   );
   const canonicalRows = removeSupersededPendingPlaidRows(rows);
@@ -384,7 +408,7 @@ export async function loadAvailableMonthlyReconciliationPeriods(businessId, opts
   for (const month of months) {
     let totals = { plaid_transactions_count: countsByMonth.get(month) || 0 };
     if (includePipelineTotals) {
-      const pipeline = await loadMonthlyReconciliationPipeline(businessId, { month });
+      const pipeline = await loadScopedMonthlyReconciliationPipeline(businessId, { month }, bookkeepingStartDate);
       totals = pipeline.totals;
     }
     const [start, end] = monthBounds(month);
@@ -422,6 +446,7 @@ export async function loadAvailableMonthlyReconciliationPeriods(businessId, opts
       pipeline_totals: totals,
       source_contract: {
         population_basis: "canonical active Plaid-backed bank_transactions for selected month",
+        bookkeeping_start_date: bookkeepingStartDate,
       },
     });
   }

@@ -14,7 +14,7 @@ import { sortMonthlyReconciliationRows } from "../../services/bookkeeping/reconc
 
 import { readModuleSnapshot, writeModuleSnapshot, moduleCacheGeneration, moduleCacheVersion, moduleSessionIdentity } from "../../services/modules/moduleSessionCache.js";
 
-const HISTORY_CACHE_SCOPE = (businessId) => ({ businessId, view: "reconciliation-month-history" });
+const HISTORY_CACHE_SCOPE = (businessId) => ({ businessId, view: "reconciliation-month-history-v2" });
 const HISTORY_CACHE_TTL = 60_000;
 
 function firstNonEmpty(...values) {

@@ -1,3 +1,4 @@
+/* global process */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -94,7 +95,8 @@ test("monthly review source ledger has independent authoritative Plaid Rows popu
   assert.match(loadBody, /\.eq\("is_archived", false\)/);
   assert.match(loadBody, /\.not\("plaid_transaction_id", "is", null\)/);
   assert.match(loadBody, /\.not\("plaid_account_id", "is", null\)/);
-  assert.match(loadBody, /\.gte\("date", start\)/);
+  assert.match(loadBody, /loadBookkeepingStartDate\(businessId\)/);
+  assert.match(loadBody, /\.gte\("date", effectiveStart\)/);
   assert.match(loadBody, /\.lt\("date", end\)/);
   assert.doesNotMatch(loadBody, /applyActiveBookkeepingScope/);
   assert.match(route, /loadMonthlyReconciliationPipeline/);
@@ -110,11 +112,11 @@ test("customer reconciliation month inventory is derived from the same canonical
   const page = read("src/pages/accounting/Reconciliations.jsx");
 
   assert.match(service, /export async function loadAvailableMonthlyReconciliationPeriods/);
-  assert.match(service, /loadMonthlyReconciliationPipeline\(businessId, \{ month \}\)/);
+  assert.match(service, /loadScopedMonthlyReconciliationPipeline\(businessId, \{ month \}, bookkeepingStartDate\)/);
   assert.match(route, /router\.get\("\/reconciliations\/months"/);
   assert.match(route, /reconciliation_runs_required: false/);
   assert.match(client, /getReconciliationsMonths/);
-  assert.match(page, /getReconciliationsMonths\(businessId, \{ limit: 24 \}\)/);
+  assert.match(page, /getReconciliationsMonths\(businessId, \{ limit: 6, before \}\)/);
   assert.match(page, /monthOverride: monthFromAuditKey\(runId\) \|\| run\?\.period_key/);
   assert.doesNotMatch(page, /getReconciliationsRuns/);
 });

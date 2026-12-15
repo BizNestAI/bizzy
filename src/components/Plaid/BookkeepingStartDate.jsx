@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarDays, Check, Loader2 } from 'lucide-react';
 import { apiUrl, safeFetch } from '../../utils/safeFetch';
+import { invalidateModuleSnapshots } from '../../services/modules/moduleSessionCache.js';
 
 export default function BookkeepingStartDate({ businessId, readOnly = false }) {
   const [state, setState] = useState({ businessId: null, date: '', loaded: false });
@@ -29,6 +30,7 @@ export default function BookkeepingStartDate({ businessId, readOnly = false }) {
         method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-business-id': businessId },
         body: JSON.stringify({ bookkeeping_start_date: draft }),
       });
+      invalidateModuleSnapshots('financials', businessId);
       setState({ businessId, date: result.bookkeeping_start_date, loaded: true });
       setEditing(false);
       setMessage('Start date saved.');
