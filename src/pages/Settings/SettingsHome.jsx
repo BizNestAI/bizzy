@@ -2547,6 +2547,16 @@ function IntegrationRow({ provider, manager, name, description, companyName = ""
               </div>
             ) : null}
           </div>
+        ) : provider === "quickbooks" && quickBooksWasConnected ? (
+          <button
+            type="button"
+            onClick={handleConnect}
+            disabled={connecting}
+            className="inline-flex min-h-11 items-center justify-center gap-2.5 whitespace-nowrap rounded-full border border-emerald-300/25 bg-emerald-300/10 px-5 py-2.5 text-sm font-medium text-emerald-100 shadow-sm transition-colors hover:border-emerald-300/45 hover:bg-emerald-300/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111713] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {connecting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
+            {ctaLabel()}
+          </button>
         ) : (
           <AccentButton onClick={handleConnect} disabled={connecting} className={INTEGRATION_ACTION_BUTTON_CLASS}>
             {ctaLabel()}
