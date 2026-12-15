@@ -10,7 +10,7 @@ import LiveModePlaceholder from './LiveModePlaceholder.jsx';
 
 // First-time users need connections; returning users can browse retained history.
 export default function FinancialConnectionsGate({ children, enabled = true }) {
-  const { currentBusiness, businessId: contextId, loading: businessLoading } = useBusiness();
+  const { currentBusiness, businessId: contextId, loading: businessLoading, error: businessError, refreshBusinessContext } = useBusiness();
   const adminView = useAdminView();
   useDemoMode();
   const businessId = adminView.active ? adminView.businessId : contextId || currentBusiness?.id;
@@ -42,10 +42,17 @@ export default function FinancialConnectionsGate({ children, enabled = true }) {
     return () => { cancelled = true; clearInterval(interval); window.removeEventListener('bizzy:onboarding-flags-updated', load); };
   }, [businessId, demo, retry, enabled]);
   if (!enabled || demo) return children;
+  if (businessError && !profileReady) return (
+    <LiveModePlaceholder title="Unable to load your workspace" message="Please try again to load your business and connection options."
+      cta="Try again" onConnect={refreshBusinessContext} />
+  );
+  if (!businessLoading && !businessId) return (
+    <LiveModePlaceholder title="Connect QuickBooks and your bank accounts to get started" />
+  );
   const connections = !businessLoading && businessId && state?.businessId === businessId ? state : null;
   if (!connections) return (
     <div role="status" aria-live="polite" className="flex min-h-[40vh] items-center justify-center text-sm text-white/55">
-      Loading your workspace…
+      Checking your connections…
     </div>
   );
   if (connections?.error) return (

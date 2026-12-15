@@ -133,13 +133,13 @@ function recoveryMapFromInstitutions(institutions = []) {
 export default function SettingsHome() {
   const SHOW_MARKETING_COMMS = false;
   const { user } = useAuth();
-  const { currentBusiness, setCurrentBusiness } = useBusiness();
+  const { currentBusiness, setCurrentBusiness, loading: businessLoading, error: businessError, refreshBusinessContext } = useBusiness();
   const adminView = useAdminView();
   const readOnly = adminView.active && adminView.readOnly;
   const { quota, quotaLoading, quotaError, refreshQuota } = useBizzyChatContext() || {};
   const navigate = useNavigate();
   const userId = adminView.active ? "admin_view" : (user?.id || localStorage.getItem("user_id"));
-  const businessId = adminView.active ? adminView.businessId : (currentBusiness?.id || localStorage.getItem("currentBusinessId"));
+  const businessId = adminView.active ? adminView.businessId : currentBusiness?.id || null;
   const isPrimaryOwner = !adminView.active && Boolean(userId && currentBusiness?.user_id && String(currentBusiness.user_id) === String(userId));
   const ownerAdministrationDisabled = readOnly || !isPrimaryOwner;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -564,6 +564,14 @@ useEffect(() => {
                 subtitle="Connect your books and bank data."
                 icon={PlugZap}
               >
+                {businessLoading && !currentBusiness ? (
+                  <p role="status" className="text-sm text-white/65">Preparing connection options…</p>
+                ) : businessError && !currentBusiness ? (
+                  <div role="alert" className="text-sm text-white/70">
+                    <p>Unable to load your business connection options.</p>
+                    <button type="button" onClick={refreshBusinessContext} className="mt-3 font-semibold text-emerald-300">Try again</button>
+                  </div>
+                ) : <>
                 <IntegrationRow provider="quickbooks" manager={integrationManager} companyName={qbCompanyName} businessId={businessId} disabled={ownerAdministrationDisabled} membershipActive={["active", "trialing"].includes(billingStatus?.subscription_status)} onOpenBilling={() => setActiveTab("Billing")} />
                 <FinancialReportingSetup
                   businessId={businessId}
@@ -573,9 +581,10 @@ useEffect(() => {
                   readOnly={ownerAdministrationDisabled}
                 />
                 <PlaidIntegrationCard businessId={businessId} readOnly={ownerAdministrationDisabled} />
-                {!isPrimaryOwner && !adminView.active ? (
+                {!isPrimaryOwner && !adminView.active && currentBusiness ? (
                   <p className="mt-3 text-xs" style={{ color: TEXT_MUTED }}>Only the primary business owner can manage integrations.</p>
                 ) : null}
+                </>}
               </Section>
 
               {SHOW_MARKETING_COMMS ? (

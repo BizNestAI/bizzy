@@ -4,6 +4,7 @@ import { supabase } from "../services/supabaseClient.js";
 import { ensureDemoBusinessNameStored } from "../services/demo/demoClient.js";
 import { useAuth } from "./AuthContext.jsx";
 import { useAdminView } from "./AdminViewContext.jsx";
+import { loadWorkspaceBusiness } from "../services/workspace/loadWorkspaceBusiness.js";
 
 export const BusinessContext = createContext(null);
 
@@ -13,6 +14,7 @@ export const BusinessProvider = ({ children }) => {
   const [businessId, setBusinessIdState] = useState(null);
   const [currentBusiness, setCurrentBusiness] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [refreshGeneration, setRefreshGeneration] = useState(0);
   const refreshBusinessContext = useCallback(() => {
     setLoading(true);
@@ -21,18 +23,30 @@ export const BusinessProvider = ({ children }) => {
 
   useEffect(() => {
     const recover = () => {
-      if (navigator.onLine !== false) setRefreshGeneration(value => value + 1);
+      if (navigator.onLine !== false) {
+        if (!adminView.active) {
+          const stored = localStorage.getItem('currentBusinessId') || localStorage.getItem('business_id');
+          setBusinessIdState(stored || null);
+        }
+        setRefreshGeneration(value => value + 1);
+      }
     };
     const visible = () => { if (document.visibilityState === 'visible') recover(); };
     window.addEventListener('online', recover);
     window.addEventListener('focus', recover);
+    window.addEventListener('bizzy:onboarding-flags-updated', recover);
+    window.addEventListener('bizzy:business-changed', recover);
+    window.addEventListener('bizzy:auth-principal-changed', recover);
     document.addEventListener('visibilitychange', visible);
     return () => {
       window.removeEventListener('online', recover);
       window.removeEventListener('focus', recover);
+      window.removeEventListener('bizzy:onboarding-flags-updated', recover);
+      window.removeEventListener('bizzy:business-changed', recover);
+      window.removeEventListener('bizzy:auth-principal-changed', recover);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, []);
+  }, [adminView.active]);
 
   // Load initial businessId from localStorage (SSR-safe)
   useEffect(() => {
@@ -42,7 +56,6 @@ export const BusinessProvider = ({ children }) => {
     const urlBusinessId = url.searchParams.get("business_id");
     const stored = urlBusinessId || localStorage.getItem("currentBusinessId") || localStorage.getItem("business_id");
     if (stored) setBusinessIdState(stored);
-    setLoading(false); // let UI render while we fetch profile below
   }, [adminView.active]);
 
   useEffect(() => {
@@ -109,13 +122,6 @@ export const BusinessProvider = ({ children }) => {
         return;
       }
       if (authLoading) return;
-      if (!businessId) {
-        if (alive) {
-          setCurrentBusiness(null);
-          setLoading(false);
-        }
-        return;
-      }
       if (!user?.id) {
         if (alive) {
           setBusinessIdState(null);
@@ -125,8 +131,22 @@ export const BusinessProvider = ({ children }) => {
         return;
       }
       try {
+        setError(null);
         // Background recovery must not unmount a loaded module or its form state.
-        if (currentBusiness?.id !== businessId) setLoading(true);
+        if (!businessId || currentBusiness?.id !== businessId) setLoading(true);
+        // A new sign-in may have no stored ID, or setup may have just created
+        // the profile. Discover the authenticated user's business independently
+        // of localStorage, which is only a navigation hint.
+        if (!businessId) {
+          const discovered = await loadWorkspaceBusiness(supabase, user.id, null);
+          if (!alive) return;
+          setCurrentBusiness(discovered);
+          if (discovered) {
+            setBusinessId(discovered.id);
+            ensureDemoBusinessNameStored(discovered);
+          }
+          return;
+        }
         const { data, error } = await supabase
           .from("business_profiles")
           .select("*")
@@ -136,8 +156,7 @@ export const BusinessProvider = ({ children }) => {
 
         if (!alive) return;
         if (error) {
-          console.warn("[BusinessContext] load profile error:", error);
-          // A failed read does not invalidate the verified business.
+          throw error;
         } else if (data) {
           setCurrentBusiness(data || null);
           ensureDemoBusinessNameStored(data);
@@ -178,6 +197,7 @@ export const BusinessProvider = ({ children }) => {
       } catch (e) {
         if (alive) {
           console.warn("[BusinessContext] unexpected error:", e);
+          setError(e);
           // Retain verified data until a successful response replaces it.
         }
       } finally {
@@ -199,12 +219,13 @@ export const BusinessProvider = ({ children }) => {
       // legacy fields you already used
       currentBusiness: verifiedBusiness,
       setCurrentBusiness,
-      loading: loading || authLoading || Boolean(businessId && !verifiedBusiness),
+      loading: loading || authLoading || Boolean(businessId && !verifiedBusiness && !error),
+      error,
       refreshBusinessContext,
       adminView: adminView.active,
       readOnly: adminView.active ? adminView.readOnly : false,
     }),
-    [businessId, verifiedBusiness, loading, authLoading, refreshBusinessContext, adminView.active, adminView.readOnly]
+    [businessId, verifiedBusiness, loading, error, authLoading, refreshBusinessContext, adminView.active, adminView.readOnly]
   );
 
   return <BusinessContext.Provider value={value}>{children}</BusinessContext.Provider>;
