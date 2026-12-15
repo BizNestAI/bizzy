@@ -4,10 +4,12 @@ import { reviewedCandidateIdentity, duplicateReviewSignature, isSupportedDuplica
 import { manualPostingRecoveryAction } from './manualPostingRecoveryActions.js';
 import { reviewHandledDuplicate } from './handledDuplicateReviewService.js';
 import { requestInteractiveTransactionPosting, getInteractivePostingCommandStatus, reconcileInteractivePostingCommandFromReceipts } from './interactivePostingCommandService.js';
+import { hasActualProviderWriteBoundary } from './providerBoundaryEvidence.js';
+import { qboEnvName } from '../../utils/qboEnv.js';
 
 async function data(query) { const result = await query; if (result.error) throw result.error; return result.data; }
-const boundary = command => (command?.qbo_receipt_ids || []).length > 0 || Object.values(command?.child_operations || {}).some(Boolean) ||
-  (command?.event_timeline || []).some(e => ['qbo_write_started', 'qbo_write_completed', 'receipt_confirmed'].includes(e.event));
+const boundary = command => (command?.qbo_receipt_ids || []).length > 0 || hasActualProviderWriteBoundary(command) ||
+  (command?.event_timeline || []).some(e => ['qbo_write_completed', 'receipt_confirmed'].includes(e.event));
 const key = c => reviewedCandidateIdentity(c).id;
 export function postingEvidenceChanges(before = [], after = []) {
   const old = new Map(before.map(c => [key(c), c])), next = new Map(after.map(c => [key(c), c]));
@@ -27,10 +29,21 @@ export async function buildMonthlyReviewPostingPreview({ db, businessId, transac
   ]);
   const command = commands.find(c => c.transaction_ids?.length === 1);
   const meta = cat.meta || {};
+  const matchFailure = [cat.post_error, meta.post_block_reason, meta.auto_post_block_reason].some(code =>
+    ['match_check_unavailable', 'duplicate_check_unavailable', 'incoming_deposit_needs_match', 'retained_posting_blocker'].includes(code));
+  let matchRecovery = null;
+  if (matchFailure) {
+    const result = await db.rpc('prepare_monthly_review_categorized_posting', {
+      p_business_id: businessId, p_transaction_id: transactionId, p_account_id: cat.final_qbo_account_id,
+      p_actor_id: null, p_apply: false, p_env: qboEnvName,
+    });
+    if (result.error) throw result.error;
+    matchRecovery = result.data;
+  }
   const receipt = intent?.status === 'posted' && Boolean(intent.qbo_txn_id);
-  const active = meta.posting_in_progress === true || ['processing', 'reconciling'].includes(job?.state) ||
-    (job?.lease_expires_at && Date.parse(job.lease_expires_at) > Date.now()) || commands.some(c => ['accepted', 'claimed', 'processing', 'posting'].includes(c.state));
-  const uncertain = !receipt && (Boolean(cat.qbo_txn_id) || meta.ambiguous_provider_outcome === true || meta.posting_reconcile_before_retry === true || meta.qbo_write_may_have_occurred === true ||
+  const active = matchRecovery?.recoverable !== true && (meta.posting_in_progress === true || ['processing', 'reconciling'].includes(job?.state) ||
+    (job?.lease_expires_at && Date.parse(job.lease_expires_at) > Date.now()) || commands.some(c => ['accepted', 'claimed', 'processing', 'posting'].includes(c.state)));
+  const uncertain = !receipt && matchRecovery?.recoverable !== true && (Boolean(cat.qbo_txn_id) || meta.ambiguous_provider_outcome === true || meta.posting_reconcile_before_retry === true || meta.qbo_write_may_have_occurred === true ||
     intent?.status === 'processing' || ['qbo_outcome_ambiguous', 'qbo_posting_receipt_update_failed'].includes(cat.post_error) ||
     [intent?.response_summary, intent?.last_error].some(x => x?.qbo_write_may_have_occurred === true || x?.ambiguous_provider_outcome === true) ||
     commands.some(boundary));
@@ -57,6 +70,9 @@ export async function buildMonthlyReviewPostingPreview({ db, businessId, transac
   catch (error) { compileError = error; }
   const code = compileError?.code || cat.post_error || command?.failure_code || job?.blocking_code || '';
   let recovery = manualPostingRecoveryAction(code, { receipt, uncertain, active, matched: matches.some(m => m.status === 'confirmed') || meta.matched_existing_qbo === true || meta.incoming_deposit_match_status === 'confirmed' || cat.status === 'matched_existing_qbo' });
+  if (!receipt && !active && !compileError && matchRecovery?.recoverable === true) {
+    recovery = { action: 'retry', label: 'Post now', message: 'Post this categorized transaction to the selected GL account.' };
+  }
   if (!receipt && !uncertain && !active && !compileError && recovery.action !== 'already_matched' && candidates.length) recovery = candidates.every(c => c.review_saved)
     ? manualPostingRecoveryAction('pre_provider_posting_failure') : manualPostingRecoveryAction('possible_qbo_duplicate');
   if (recovery.action === 'review_candidates' && candidates.some(candidate =>
@@ -66,7 +82,10 @@ export async function buildMonthlyReviewPostingPreview({ db, businessId, transac
       message: 'This candidate needs the matching or reconciliation workflow before a separate posting can be confirmed. Review its receipt ownership and transaction type; this confirmation cannot authorize another write.' };
   }
   const preview = { ...(canonical || { transaction_id: transactionId, date: bank.date, amount: Math.abs(Number(bank.amount)), approved_final_account_id: cat.final_qbo_account_id }),
-    recovery: { ...recovery, code, detail: compileError?.message || command?.failure_message || intent?.last_error?.user_message || null, operation_id: command?.operation_id || null, request_id: intent?.request_id || null,
+    recovery: { ...recovery, clear_superseded_match: matchRecovery?.recoverable === true,
+      code: matchRecovery?.recoverable === true ? '' : code,
+      detail: matchRecovery?.recoverable === true ? null : compileError?.message || command?.failure_message || intent?.last_error?.user_message || null,
+      operation_id: command?.operation_id || null, request_id: intent?.request_id || null,
       qbo_txn_id: intent?.qbo_txn_id || cat.qbo_txn_id || null }, candidates, requires_separate_charge_confirmation: recovery.action === 'review_candidates',
     evidence_changes: postingEvidenceChanges(previousCandidates || decision?.reviewed_candidates || [], candidates) };
   // Ignore incidental updated_at churn. Bind the visible accounting shape,
@@ -102,9 +121,17 @@ export async function submitMonthlyReviewPosting({ db, businessId, transactionId
   if (preview.requires_separate_charge_confirmation && body.separate_charge_confirmed !== true) return { ok: false, outcome: 'confirmation_required', preview, message: 'Confirm Post as a separate charge for the displayed records.' };
   if (preview.candidates.length) await reviewHandledDuplicate({ db, businessId, transactionId, actorId, accountId: preview.approved_final_account_id,
     candidates: preview.candidates, confirmed: true });
+  if (preview.recovery.clear_superseded_match) {
+    const result = await db.rpc('prepare_monthly_review_categorized_posting', {
+      p_business_id: businessId, p_transaction_id: transactionId, p_account_id: preview.approved_final_account_id,
+      p_actor_id: actorId, p_apply: true, p_env: qboEnvName,
+    });
+    if (result.error) throw result.error;
+    if (result.data?.recoverable !== true) return { ok: false, outcome: 'preview_changed', message: 'Posting state changed. Refresh the preview.' };
+  }
   const previous = preview.recovery.operation_id ? await data(db.from('bookkeeping_interactive_posting_commands').select('*').eq('business_id', businessId).eq('operation_id', preview.recovery.operation_id).single()) : null;
   const request = await requestInteractiveTransactionPosting({ db, businessId, transactionId, actorId, auditSource: 'monthly_review',
-    idempotencyKey: previous?.state === 'failed' && !boundary(previous) ? previous.idempotency_key : null });
+    idempotencyKey: !preview.recovery.clear_superseded_match && previous?.state === 'failed' && !boundary(previous) ? previous.idempotency_key : null });
   const execution = await executeCommand({ operationId: request.operation_id });
   const operation = await getInteractivePostingCommandStatus({ db, businessId, operationId: request.operation_id });
   const outcome = operation.state === 'posted' ? 'posted' : operation.ambiguous ? 'reconciliation_required' : operation.terminal ? 'failed' : 'processing';

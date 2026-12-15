@@ -7,10 +7,10 @@ import {build} from 'esbuild';
 import {renderManualPostingPreview} from './manualPostingPreviewRenderer.js';
 import {monthlyReviewHandledButtons} from './monthlyReviewHandledButtons.js';
 
-export async function verifyDistinctChargeWorker({db,businessId,transactionId,postAfter,existingReceipt,first=false,interactive=false,actorId=null,expectedWrites=null,amount=28,targetAccount='entertainment',targetName='Entertainment',receiptId=null,discoveredReceipts=[],expectBlock=null,previewWorkflow=null,deposit=false}) {
+export async function verifyDistinctChargeWorker({db,businessId,transactionId,postAfter,existingReceipt,first=false,interactive=false,actorId=null,expectedWrites=null,amount=28,targetAccount='entertainment',targetName='Entertainment',receiptId=null,discoveredReceipts=[],expectBlock=null,previewWorkflow=null,deposit=false,bank=false}) {
  const directory=fs.mkdtempSync('/private/tmp/bizzi-distinct-worker-'),RealDate=Date,writes=[...(existingReceipt?[structuredClone(existingReceipt)]:[]),...structuredClone(discoveredReceipts)];
  globalThis.__distinctChargeWorker={db,qbo:{
-  findAccounts(_criteria,cb){cb(null,{QueryResponse:{Account:[{Id:'source-card',Name:'CREDIT CARD',AccountType:deposit?'Bank':'Credit Card',Active:true},{Id:targetAccount,Name:targetName,AccountType:deposit?'Other Income':'Expense',Active:true}]}});},
+  findAccounts(_criteria,cb){cb(null,{QueryResponse:{Account:[{Id:'source-card',Name:'CREDIT CARD',AccountType:deposit||bank?'Bank':'Credit Card',Active:true},{Id:targetAccount,Name:targetName,AccountType:deposit?'Other Income':'Expense',Active:true}]}});},
   findDeposits(_criteria,cb){cb(null,{QueryResponse:{Deposit:writes}});},
   findPayments(_criteria,cb){cb(null,{QueryResponse:{Payment:[]}});},
   findSalesReceipts(_criteria,cb){cb(null,{QueryResponse:{SalesReceipt:[]}});},
@@ -19,7 +19,7 @@ export async function verifyDistinctChargeWorker({db,businessId,transactionId,po
   createDeposit(payload,cb){writes.push({Id:receiptId||'deposit-second',TotalAmt:amount,...structuredClone(payload)});cb(null,writes.at(-1));},
   findPurchases(_criteria,cb){cb(null,{QueryResponse:{Purchase:writes}});},
   findVendors(_criteria,cb){cb(null,{QueryResponse:{Vendor:[]}});},
-  createPurchase(payload,cb){writes.push({Id:receiptId||(first?'2209':'synthetic-second-receipt'),SyncToken:'0',...structuredClone(payload)});cb(null,writes.at(-1));},
+  createPurchase(payload,cb){writes.push({Id:receiptId||(first?'2209':'synthetic-second-receipt'),SyncToken:'0',TotalAmt:amount,...structuredClone(payload)});cb(null,writes.at(-1));},
  }};
  try {
   const stubs={
@@ -83,7 +83,7 @@ export async function verifyDistinctChargeWorker({db,businessId,transactionId,po
     }
   } else result=await worker.runBooksPostOnce({businessId,transactionIds:[transactionId],skipMerchantApprovalOperations:true});
   assert.equal(writes.length,expectedWrites??(first?1:2),JSON.stringify(result));
-  if (!deposit) assert.equal(writes.at(-1).PaymentType,'CreditCard');assert.equal(writes.at(-1).TotalAmt,amount);
+  if (!deposit) assert.equal(writes.at(-1).PaymentType,bank?'Cash':'CreditCard');assert.equal(writes.at(-1).TotalAmt,amount);
   assert.equal((deposit?writes.at(-1).DepositToAccountRef:writes.at(-1).AccountRef).value,'source-card');assert.equal((deposit?writes.at(-1).Line[0].DepositLineDetail:writes.at(-1).Line[0].AccountBasedExpenseLineDetail).AccountRef.value,targetAccount);
   const receipt=await db.from('qbo_posted_transactions').select('*').eq('business_id',businessId).eq('transaction_id',transactionId);
   assert.equal(receipt.error,null,JSON.stringify(receipt.error));assert.equal(receipt.data.length,1);assert.equal(receipt.data[0].status,'posted');assert.equal(receipt.data[0].qbo_txn_id,receiptId||(first?'2209':'synthetic-second-receipt'));

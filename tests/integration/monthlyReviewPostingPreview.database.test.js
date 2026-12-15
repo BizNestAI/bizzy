@@ -36,6 +36,11 @@ test('Actual Monthly Review Preview & post: overlapping settlements, new candida
   assert.throws(()=>sql(migration.replace("notify pgrst,'reload schema';","select 1/0;notify pgrst,'reload schema';")),/division by zero/);
   assert.equal(sql("select to_regprocedure('public.inspect_distinct_charge_schedule(uuid,uuid,text)') is null"),'t');
   sql(migration);
+  const matchRecoveryMigration=fs.readFileSync('supabase/migrations/20261215010000_monthly_review_categorized_posting.sql','utf8');
+  assert.throws(()=>sql(matchRecoveryMigration.replace("notify pgrst,'reload schema';","select 1/0;notify pgrst,'reload schema';")),/division by zero/);
+  assert.equal(sql("select to_regprocedure('public.prepare_monthly_review_categorized_posting(uuid,uuid,text,uuid,boolean,text)') is null"),'t');
+  sql(matchRecoveryMigration);sql(matchRecoveryMigration);
+  assert.equal(sql("select has_function_privilege('service_role','public.prepare_monthly_review_categorized_posting(uuid,uuid,text,uuid,boolean,text)','execute') and not has_function_privilege('authenticated','public.prepare_monthly_review_categorized_posting(uuid,uuid,text,uuid,boolean,text)','execute')"),'t');
   assert.equal(sql("select md5(pg_get_functiondef('public.auto_post_technical_block(public.transaction_categorizations,text,jsonb,date)'::regprocedure))"),previous);
   for(const signature of ['public.inspect_distinct_charge_schedule(uuid,uuid,text)','public.schedule_reviewed_distinct_charge(uuid,uuid,uuid,text,uuid,numeric,text)']) {
    assert.equal(sql(`select has_function_privilege('service_role','${signature}','execute') and not has_function_privilege('anon','${signature}','execute') and not has_function_privilege('authenticated','${signature}','execute')`),'t');
@@ -92,7 +97,7 @@ test('Actual Monthly Review Preview & post: overlapping settlements, new candida
    // review was saved before discovery returned different candidates.
    const microOther=randomUUID(),micro=randomUUID();
    await ok(db.from('qbo_accounts_cache').insert({business_id:business,realm_id:'museum-realm',qbo_env:'production',qbo_account_id:'meals',name:'Meals',account_type:'Expense'}));
-   await ok(db.from('bank_transactions').insert([microOther,micro].map((id,index)=>({id,business_id:business,plaid_item_id:'card',plaid_account_id:'card',plaid_transaction_id:id,plaid_env:'production',date:'2026-11-25',amount:-5.4,direction:'OUTFLOW',pending:false,name:'MICRO MART 650000013ATLANTA',merchant_name:'Micromart'}))));
+   await ok(db.from('bank_transactions').insert([microOther,micro].map(id=>({id,business_id:business,plaid_item_id:'card',plaid_account_id:'card',plaid_transaction_id:id,plaid_env:'production',date:'2026-11-25',amount:-5.4,direction:'OUTFLOW',pending:false,name:'MICRO MART 650000013ATLANTA',merchant_name:'Micromart'}))));
    await ok(db.from('transaction_categorizations').insert([microOther,micro].map(id=>({business_id:business,transaction_id:id,status:'approved',final_qbo_account_id:'meals',final_qbo_account_name:'Meals',post_after:new Date(Date.now()+3600000).toISOString(),meta:{safe_to_auto_post:true}}))));
    await verifyDistinctChargeWorker({db,businessId:business,transactionId:microOther,postAfter:new Date(Date.now()+3600000).toISOString(),first:true,amount:5.4,targetAccount:'meals',targetName:'Meals',receiptId:'2236'});
    const microReceipt=await ok(db.from('qbo_posted_transactions').select('*').eq('transaction_id',microOther).single());
@@ -161,6 +166,41 @@ test('Actual Monthly Review Preview & post: overlapping settlements, new candida
     assert.equal(finalized.outcome,'posted');assert.equal(forbiddenCalls,0);
    }
    assert.equal((await ok(db.from('bookkeeping_posting_jobs').select('id').eq('business_id',business).eq('transaction_id',micro))).length,1);
+   // Categorized fees recover in the actual preview -> admin confirmation ->
+   // worker flow, keeping the selected GL account and exactly one receipt.
+   await ok(db.from('qbo_accounts_cache').update({account_type:'Bank'}).eq('business_id',business).eq('qbo_account_id','source-card'));
+   await ok(db.from('plaid_qbo_account_mappings').update({qbo_account_type:'Bank'}).eq('business_id',business).eq('plaid_account_id','card'));
+   for (const failed of [false,true]) {
+    const fee=randomUUID();
+    await ok(db.from('bank_transactions').insert({id:fee,business_id:business,plaid_item_id:'card',plaid_account_id:'card',plaid_transaction_id:fee,plaid_env:'production',date:'2026-12-04',amount:-8.4,direction:'OUTFLOW',pending:false,name:'TRAN FEE INTUIT 06078643'}));
+    await ok(db.from('transaction_categorizations').insert({business_id:business,transaction_id:fee,status:failed?'failed':'approved',final_qbo_account_id:'entertainment',final_qbo_account_name:'Entertainment',post_error:failed?'retained_posting_blocker':'match_check_unavailable',meta:{post_block_reason:'match_check_unavailable',auto_post_block_reason:'match_check_unavailable',posting_in_progress:false}}));
+    const recoveryArgs={p_business_id:business,p_transaction_id:fee,p_account_id:'entertainment',p_actor_id:actor,p_apply:false,p_env:'production'};
+    if(failed){
+     await ok(db.from('qbo_posted_transactions').insert({business_id:business,transaction_id:fee,qbo_env:'production',realm_id:'museum-realm',status:'processing',processing_started_at:'2026-12-01T00:00:00Z',lease_expires_at:'2026-12-01T00:01:00Z',request_id:`fee-${fee}`,idempotency_key:`fee-${fee}`,qbo_txn_type:'Purchase'}));
+     assert.equal((await ok(db.rpc('prepare_monthly_review_categorized_posting',recoveryArgs))).recoverable,false,'An expired intent alone does not prove a failed pre-provider guard');
+     await ok(db.from('bookkeeping_post_attempts').insert({business_id:business,transaction_id:fee,status:'failed',attempted_at:'2026-12-01T00:02:00Z',error_message:'retained_posting_blocker'}));
+     await ok(db.from('bookkeeping_interactive_posting_commands').insert({operation_id:`fee-${fee}`,business_id:business,actor_id:actor,idempotency_key:`fee-${fee}`,transaction_ids:[fee],selected_qbo_account_id:'entertainment',remember_for_future:false,state:'failed',stage:'failed',failure_code:'retained_posting_blocker',child_operations:{[fee]:`fee-${fee}`},event_timeline:[]}));
+    }
+    assert.equal((await ok(db.rpc('prepare_monthly_review_categorized_posting',recoveryArgs))).recoverable,true);
+    assert.equal((await ok(db.rpc('prepare_monthly_review_categorized_posting',{...recoveryArgs,p_account_id:'meals'}))).recoverable,false);
+    const before=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',fee).single());
+    for(const protection of [{ambiguous_provider_outcome:true},{posting_reconcile_before_retry:true},{provider_write_started_at:new Date().toISOString()},{qbo_duplicate_candidates:[{deterministic:true}]}]){
+     await ok(db.from('transaction_categorizations').update({meta:{...before.meta,...protection}}).eq('transaction_id',fee));
+     assert.equal((await ok(db.rpc('prepare_monthly_review_categorized_posting',recoveryArgs))).recoverable,false);
+    }
+    await ok(db.from('transaction_categorizations').update({meta:before.meta}).eq('transaction_id',fee));
+    await assert.rejects(()=>ok(db.rpc('prepare_monthly_review_categorized_posting',{...recoveryArgs,p_apply:true,p_actor_id:randomUUID()})));
+    await verifyDistinctChargeWorker({db,businessId:business,transactionId:fee,postAfter:new Date().toISOString(),interactive:true,bank:true,actorId:actor,amount:8.4,receiptId:`posted-${fee}`,expectedWrites:1,
+     previewWorkflow:async({ui,latest})=>{
+      assert.equal(latest.recovery.action,'retry');assert.equal(latest.recovery.clear_superseded_match,true);
+      assert.doesNotMatch(ui.text(),/An earlier write is uncertain/);
+      await ui.doubleClick('Post now');
+      assert.match(ui.text(),/Posted to QuickBooks/,JSON.stringify({cat:await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',fee).single()),intent:await ok(db.from('qbo_posted_transactions').select('*').eq('transaction_id',fee).maybeSingle())}));
+     }});
+    const posted=await ok(db.from('transaction_categorizations').select('*').eq('transaction_id',fee).single());
+    assert.equal(posted.final_qbo_account_id,'entertainment');assert.equal(posted.meta.monthly_review_match_recovery.actor_id,actor);
+    assert.equal((await ok(db.rpc('prepare_monthly_review_categorized_posting',recoveryArgs))).recoverable,false);
+   }
    await microButtons.confirm();assert.match(microButtons.state.errors[micro],/confirmed_or_posted_transaction_protected/);
    await microButtons.preview();assert.match(microButtons.state.errors[micro],/already posted/);
   });
