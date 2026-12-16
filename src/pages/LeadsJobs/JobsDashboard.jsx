@@ -6086,14 +6086,6 @@ function CandidateBucketCard({ candidate, jobs = [], busyId, creating = false, o
         </div>
       </div>
 
-      <div className="mt-3 flex min-h-[56px] flex-wrap content-start gap-1.5 overflow-hidden">
-        {candidate.reasons.length ? candidate.reasons.slice(0, 3).map((reason) => (
-          <span key={reason} className="max-w-full truncate rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-white/50">{reason}</span>
-        )) : (
-          <span className="text-[11px] text-white/38">No resolver reasons available.</span>
-        )}
-      </div>
-
       <div className="mt-auto grid grid-cols-2 gap-2">
         <button type="button" onClick={() => onApproveNew?.(candidate.raw)} disabled={busy || readOnly} title={readOnly ? "Suggested job changes are unavailable in read-only Admin View." : undefined} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-emerald-300/28 bg-emerald-300/[0.1] px-2.5 py-1.5 text-[11px] font-semibold text-emerald-50 hover:bg-emerald-300/[0.16] disabled:opacity-50">
           <Plus className="h-3.5 w-3.5" />

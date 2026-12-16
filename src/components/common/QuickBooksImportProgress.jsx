@@ -11,7 +11,7 @@ const stages = {
   tax_classification: ['Classifying your expenses', 'Applying tax categories and preparing your deductions overview. This page will update automatically.'],
 };
 
-export default function QuickBooksImportProgress({ progress, compact = false, onRetry, retryLabel = 'Check again' }) {
+export default function QuickBooksImportProgress({ progress, compact = false, hasSavedOverview = false, onRetry, retryLabel = 'Check again' }) {
   const [now, setNow] = useState(Date.now);
   const [history, setHistory] = useState(null);
   useEffect(() => {
@@ -42,6 +42,7 @@ export default function QuickBooksImportProgress({ progress, compact = false, on
   const [title, description] = failed
     ? [progress.stage === 'tax_overview' ? 'Your deductions overview is not ready yet' : progress.stage === 'tax_classification' ? 'Expense classification needs attention' : 'QuickBooks import needs attention', progress.status === 'unavailable' ? 'We could not check import progress. Your saved data is still available.' : failureDescription]
     : stages[progress.stage] || stages.transactions;
+  const routineUpdate = !failed && hasSavedOverview && ['tax_classification', 'tax_overview', 'tax_preparation'].includes(progress.stage);
   const hasCount = Number(progress.total) > 0 && Number.isFinite(Number(progress.completed));
   const completed = Math.max(0, Math.min(Number(progress.completed) || 0, Number(progress.total) || 0));
   return (
@@ -52,9 +53,9 @@ export default function QuickBooksImportProgress({ progress, compact = false, on
           {failed ? <AlertTriangle className="h-5 w-5" aria-hidden="true" /> : <RefreshCcw className="h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-base font-semibold text-white">{title}</h3>
-          <p className="mt-1 text-sm leading-relaxed text-white/55">{description}</p>
-          {progress.active && hasCount ? (
+          <h3 className="text-base font-semibold text-white">{routineUpdate ? 'Updating your deductions' : title}</h3>
+          <p className="mt-1 text-sm leading-relaxed text-white/55">{routineUpdate ? 'Updating tax calculations for transaction changes. Your saved deductions and answers remain available.' : description}</p>
+          {progress.active && !routineUpdate && hasCount ? (
             <div className="mt-4">
               <div role="progressbar" aria-label={progress.unit === 'transactions' ? 'Expense classification progress' : 'QuickBooks import steps'} aria-valuemin={0} aria-valuemax={Number(progress.total)} aria-valuenow={completed} className="h-1.5 overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full bg-emerald-300/75 transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${100 * completed / Number(progress.total)}%` }} />
@@ -62,7 +63,7 @@ export default function QuickBooksImportProgress({ progress, compact = false, on
               <p className="mt-2 text-xs text-white/40">{completed.toLocaleString()} of {Number(progress.total).toLocaleString()} {progress.unit === 'transactions' ? 'transactions processed' : 'import steps completed'}</p>
             </div>
           ) : null}
-          {progress.active ? <div className="mt-4 space-y-2 text-sm leading-relaxed text-white/60">
+          {progress.active && !routineUpdate ? <div className="mt-4 space-y-2 text-sm leading-relaxed text-white/60">
             {timing.elapsedMinutes !== null ? <p>{timing.elapsedMinutes < 1 ? 'Started just now' : `${timing.elapsedMinutes} minutes elapsed`}</p> : null}
             <p>{timing.delayed
               ? 'Processing is taking longer than expected. A reliable time estimate is not available yet.'

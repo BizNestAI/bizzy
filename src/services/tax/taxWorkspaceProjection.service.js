@@ -627,7 +627,7 @@ export async function getLatestTaxWorkspaceProjection({ supabase, businessId, ta
 
 export async function getTaxWorkspaceRefreshState({ supabase, businessId, taxYear } = {}) {
   const scopes = [
-    ["tax_workspace_projection_requests", ["pending", "processing", "failed"]],
+    ["tax_workspace_projection_requests", ["pending", "processing"]],
     ["tax_history_import_requests", ["pending", "processing"]],
     ["tax_classification_runs", ["queued", "running"]],
   ];

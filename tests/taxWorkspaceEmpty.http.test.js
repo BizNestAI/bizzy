@@ -145,3 +145,12 @@ test('overview-only recovery does not publish while classification is running', 
   const res=await request({overviewOnly:true,extraStore:{tax_classification_runs:[{id:'running',business_id:BUSINESS,tax_year:2026,status:'running'}]}});
   assert.equal(res.statusCode,409);
 });
+
+test('projection work is not reported as a new classification run', async () => {
+  const res = await request({ year: 2026, extraStore: {
+    tax_workspace_projection_requests: [{ business_id: BUSINESS, tax_year: 2026, status: 'processing' }],
+  } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.importProgress.active, true);
+  assert.equal(res.body.data.importProgress.stage, 'tax_overview');
+});

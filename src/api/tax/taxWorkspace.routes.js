@@ -111,7 +111,7 @@ router.get("/workspace", async (req, res) => {
     let importProgress = sharedImport.active ? sharedImport : manualActive
       ? { active: true, status: 'running', stage: historyImport?.stage === 'classification_handoff' ? 'tax_classification' : 'transactions', completed: 0, total: null }
       : classificationFailed ? { active: false, status: 'failed', stage: 'tax_classification', errorCode: classification.last_error_code || 'tax_classification_failed' }
-        : preparingTax ? { active: true, status: 'running', stage: 'tax_classification', completed: 0, total: null }
+        : preparingTax ? { active: true, status: 'running', stage: ['queued', 'running'].includes(classification?.status) ? 'tax_classification' : 'tax_overview', completed: 0, total: null }
           : historyFailureIsCurrent ? { active: false, status: 'failed', stage: historyImport?.failure_stage || historyImport?.stage || 'transactions', errorCode: historyImport?.error_code || null }
           : historyImportStatus === 'completed' ? { active: false, status: 'complete', stage: 'complete' } : sharedImport;
     if (importProgress.active && importProgress.stage === 'tax_classification') {

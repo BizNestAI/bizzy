@@ -91,3 +91,26 @@ test('mounted import progress polls to completion and reloads once', async () =>
     await server.close();
   }
 });
+
+test('saved tax overview uses routine update copy while first import and failures retain their status', async () => {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { createServer } = await import('vite');
+  const server = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, hmr: false } });
+  try {
+    const { default: Progress } = await server.ssrLoadModule('/src/components/common/QuickBooksImportProgress.jsx');
+    const progress = { active: true, status: 'running', stage: 'tax_classification', unit: 'transactions', total: 1396, completed: 0 };
+    const render = (props) => renderToStaticMarkup(createElement(Progress, props));
+    const initial = render({ progress });
+    assert.match(initial, /Classifying your expenses/);
+    assert.match(initial, /transactions processed/);
+    for (const stage of ['tax_classification', 'tax_overview']) {
+      const update = render({ progress: { ...progress, stage }, hasSavedOverview: true, compact: true });
+      assert.match(update, /Updating your deductions/);
+      assert.match(update, /saved deductions and answers remain available/);
+      assert.doesNotMatch(update, /Classifying your expenses|transactions processed|tens of minutes/);
+    }
+    assert.match(render({ progress: { active: false, status: 'failed', stage: 'tax_classification' }, hasSavedOverview: true }), /Expense classification needs attention/);
+    assert.equal(render({ progress: { active: false, status: 'complete' }, hasSavedOverview: true }), '');
+  } finally { await server.close(); }
+});

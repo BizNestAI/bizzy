@@ -942,7 +942,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
         </div>
       </div>
 
-      <div className="mt-4"><QuickBooksImportProgress progress={deductions.importProgress} compact onRetry={deductions.importProgress?.stage === 'tax_classification' ? retryClassification : refreshDeductions}
+      <div className="mt-4"><QuickBooksImportProgress progress={deductions.importProgress} compact hasSavedOverview={Number(deductions.workspaceProjection?.evaluatedTransactionCount || 0) > 0} onRetry={deductions.importProgress?.stage === 'tax_classification' ? retryClassification : refreshDeductions}
         retryLabel={deductions.importProgress?.stage === 'tax_classification' ? 'Retry classification' : 'Retry import'} /></div>
       {deductions.historyImportStatus === "failed" && !deductions.importProgress ? (
         <p role="status" className="mt-4 text-sm text-amber-100">
