@@ -21,7 +21,11 @@ const DEFAULT_PREVIEW_TTL_SECONDS = 10 * 60;
 export async function createGroupedDecisionPreview({ supabase, businessId, taxYear, groupId, projectionId = null, sourceFingerprint = null, actor = {}, now = new Date(), diagnostics = {} } = {}) {
   diagnostics.stage = "customer_authorization";
   requireQuestionActor(actor, businessId);
-  let workspaceProjection = await requireCurrentWorkspaceProjection({ supabase, businessId, taxYear, projectionId, sourceFingerprint, groupId, diagnostics });
+  const [currentProjection, classificationSnapshot] = await Promise.all([
+    requireCurrentWorkspaceProjection({ supabase, businessId, taxYear, projectionId, sourceFingerprint, groupId, diagnostics }),
+    listTaxClassifications({ supabase, businessId, taxYear, limit: 10_000 }),
+  ]);
+  let workspaceProjection = currentProjection;
   const publishedProjection = workspaceProjection;
   if (workspaceProjection) {
     diagnostics.stage = "workspace_membership_reconciliation";
@@ -32,11 +36,11 @@ export async function createGroupedDecisionPreview({ supabase, businessId, taxYe
     // population. Compare against that same question representation, while
     // retaining the persisted ID/fingerprint and the exact membership guard.
     workspaceProjection = { ...workspaceProjection, projection_data: await reconcileTaxWorkspaceProjection({
-      supabase, record: workspaceProjection, businessId, taxYear,
+      supabase, record: workspaceProjection, businessId, taxYear, classificationSnapshot,
     }) };
   }
   diagnostics.stage = "live_group_resolution";
-  const rows = await decisionGroupRows({ supabase, businessId, taxYear, groupId });
+  const rows = (classificationSnapshot.rows || []).filter((row) => decisionIdentity({ businessId, taxYear, row }) === groupId);
   if (!rows.length) throw notFoundError("grouped_decision_group_not_found", "This Tax question is no longer available.");
   diagnostics.resolvedGroupId = taxDiagnosticIdentity(groupId);
   const manifest = buildGroupedDecisionManifest({ businessId, taxYear, rows });
@@ -71,9 +75,6 @@ export async function createGroupedDecisionPreview({ supabase, businessId, taxYe
     protected_transaction_ids: rows.filter((row) => !isActionable(row)).map((row) => String(row.transaction_id)).sort(),
     expires_at: expiresAt,
   };
-  diagnostics.stage = "preview_persistence";
-  const { error } = await supabase.from("tax_grouped_deduction_decision_previews").insert(record);
-  if (error) throw error;
   diagnostics.stage = "transaction_hydration";
   const sourceRows = actionable.length ? await listTaxQuestionBankRowsByIds({
     supabase, businessId, taxYear, transactionIds: record.actionable_transaction_ids,
@@ -85,6 +86,9 @@ export async function createGroupedDecisionPreview({ supabase, businessId, taxYe
   }));
   diagnostics.stage = "preview_construction";
   const result = customerPreview(record, rows, summaries, workspaceProjection, diagnostics);
+  diagnostics.stage = "preview_persistence";
+  const { error } = await supabase.from("tax_grouped_deduction_decision_previews").insert(record);
+  if (error) throw error;
   if (record.decision_type !== "vehicle_method") return result;
   diagnostics.stage = "optional_vehicle_context";
   return {

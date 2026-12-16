@@ -46,7 +46,7 @@ export async function buildAndPersistTaxWorkspaceAfterDecision({ supabase, busin
 
 // Recompute treatment-derived workspace sections from current classifications
 // while retaining the immutable projection's exact evaluated population.
-export async function reconcileTaxWorkspaceProjection({ supabase, record, businessId, taxYear, onStage, signal, requestId, diagnosticLogger = console.error, metricLogger = console.warn, publishDecisionRevision = false } = {}) {
+export async function reconcileTaxWorkspaceProjection({ supabase, record, businessId, taxYear, onStage, signal, requestId, diagnosticLogger = console.error, metricLogger = console.warn, publishDecisionRevision = false, classificationSnapshot = null } = {}) {
   if (!supabase || !businessId || !Number.isInteger(Number(taxYear))) throw coded("invalid_tax_workspace_scope");
   const baselinePayload = record?.projection_data;
   const evidence = baselinePayload?.identityEvidence || {};
@@ -56,7 +56,7 @@ export async function reconcileTaxWorkspaceProjection({ supabase, record, busine
   // Both reads must observe the committed command, but neither depends on the
   // other. Keep the post-write snapshot fresh without serial network waits.
   const [classificationPage, vehicleDeductions] = await Promise.all([
-    timedWorkspaceStage("live_classifications", onStage, () => listTaxWorkspaceClassificationSnapshot({
+    timedWorkspaceStage("live_classifications", onStage, () => classificationSnapshot || listTaxWorkspaceClassificationSnapshot({
       supabase, businessId, taxYear: Number(taxYear), signal,
     })),
     timedWorkspaceStage("vehicle_deductions", onStage, () => listVehicleDeductionWorkflows({ supabase, businessId, taxYear: Number(taxYear) })),

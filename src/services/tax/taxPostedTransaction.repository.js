@@ -249,21 +249,28 @@ export async function listTaxQuestionBankRowsByIds({ supabase, businessId, taxYe
   if (!ids.length || uniqueIds.length !== ids.length) {
     throw dataUnavailableError("The Tax question transaction population is unavailable.", { reason: "invalid_question_membership" });
   }
+  // Display facts only: fetching raw QuickBooks payloads here multiplies the
+  // cost of every batch. Scope/connection/deduplication remain in the view.
+  const select = "id,business_id,date,name,merchant_name,counterparty_name,signed_amount,amount";
+  const batches = boundedIdChunks(uniqueIds);
   const rows = [];
-  for (const chunk of chunks(uniqueIds, CHUNK_SIZE)) {
-    const query = boundedTaxQuery(supabase.from("tax_transaction_bank_context").select(BANK_SELECT)
-      .eq("business_id", businessId)
-      .gte("date", range.dateFrom)
-      .lte("date", range.dateTo)
-      .eq("is_archived", false)
-      .eq("pending", false)
-      .in("id", chunk));
-    const { data, error } = await boundedTaxQuery(query);
-    if (error) throw error;
-    rows.push(...(data || []));
+  for (let offset = 0; offset < batches.length; offset += RELATED_ROW_CONCURRENCY) {
+    const pages = await Promise.all(batches.slice(offset, offset + RELATED_ROW_CONCURRENCY).map(async (chunk) => {
+      const query = boundedTaxQuery(supabase.from("tax_transaction_bank_context").select(select)
+        .eq("business_id", businessId)
+        .gte("date", range.dateFrom)
+        .lte("date", range.dateTo)
+        .eq("is_archived", false)
+        .eq("pending", false)
+        .in("id", chunk));
+      const { data, error } = await query;
+      if (error) throw error;
+      return data || [];
+    }));
+    rows.push(...pages.flat());
   }
   const returnedIds = rows.map((row) => String(row.id));
-  if (rows.length !== uniqueIds.length || new Set(returnedIds).size !== uniqueIds.length || returnedIds.some((id) => !uniqueIds.includes(id))) {
+  if (rows.some((row) => String(row.business_id) !== String(businessId)) || rows.length !== uniqueIds.length || new Set(returnedIds).size !== uniqueIds.length || returnedIds.some((id) => !uniqueIds.includes(id))) {
     throw dataUnavailableError("The Tax question transaction population is unavailable.", { reason: "question_source_population_mismatch" });
   }
   return rows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(a.id).localeCompare(String(b.id)));

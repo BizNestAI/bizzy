@@ -54,21 +54,30 @@ export async function listTaxClassifications({
   signal,
 } = {}) {
   const year = requireTaxYear(taxYear);
-  let query = supabase
-    .from("transaction_tax_classifications")
-    .select(CLASSIFICATION_SELECT)
-    .eq("business_id", businessId)
-    .eq("tax_year", year)
-    .order("transaction_date", { ascending: false })
-    .order("updated_at", { ascending: false });
-  if (status) query = query.eq("classification_status", status);
-  if (deductibilityStatus) query = query.eq("deductibility_status", deductibilityStatus);
-  if (taxCategory) query = query.eq("tax_category", taxCategory);
-  if (requiresReview != null) query = query.eq("requires_review", requiresReview === true || requiresReview === "true");
-  if (typeof query.range === "function") query = query.range(Number(offset || 0), Number(offset || 0) + Number(limit || 100) - 1);
-  if (signal && typeof query.abortSignal === "function") query = query.abortSignal(signal);
-  const { data, error } = await query;
-  if (error) throw error;
+  const data = [];
+  const requested = Number(limit || 100);
+  const start = Number(offset || 0);
+  // PostgREST caps responses at 1,000 even when limit=10,000. Read bounded
+  // pages so a new customer's first year cannot silently lose question members.
+  for (let read = 0; read < requested;) {
+    const size = Math.min(500, requested - read);
+    let query = supabase.from("transaction_tax_classifications").select(CLASSIFICATION_SELECT)
+      .eq("business_id", businessId).eq("tax_year", year)
+      .order("transaction_date", { ascending: false }).order("updated_at", { ascending: false })
+      .order("transaction_id", { ascending: true });
+    if (status) query = query.eq("classification_status", status);
+    if (deductibilityStatus) query = query.eq("deductibility_status", deductibilityStatus);
+    if (taxCategory) query = query.eq("tax_category", taxCategory);
+    if (requiresReview != null) query = query.eq("requires_review", requiresReview === true || requiresReview === "true");
+    const paged = typeof query.range === "function";
+    if (paged) query = query.range(start + read, start + read + size - 1);
+    if (signal && typeof query.abortSignal === "function") query = query.abortSignal(signal);
+    const { data: page, error } = await query;
+    if (error) throw error;
+    data.push(...(page || []));
+    if (!paged || (page || []).length < size) break;
+    read += size;
+  }
   const rows = (data || []).filter((row) => matchesSearch(row, search));
   return { rows, pagination: { limit: Number(limit || 100), offset: Number(offset || 0), returned: rows.length } };
 }
@@ -80,19 +89,22 @@ export async function listTaxWorkspaceClassificationSnapshot({ supabase, busines
   if (!supabase || !businessId) throw validationError("invalid_workspace_classification_scope", "A valid workspace classification scope is required.");
   if (signal?.aborted) throw abortedSnapshotError(signal.reason);
   const year = requireTaxYear(taxYear);
-  let query = supabase
-    .from("transaction_tax_classifications")
-    .select(WORKSPACE_SNAPSHOT_SELECT)
-    .eq("business_id", businessId)
-    .eq("tax_year", year);
-  if (typeof query.limit === "function") query = query.limit(10_000);
-  if (signal && typeof query.abortSignal === "function") query = query.abortSignal(signal);
-  const { data, error, status, statusText } = await query;
-  if (error) {
-    if (signal?.aborted) throw abortedSnapshotError(signal.reason);
-    if (status != null && error.status == null) error.status = status;
-    if (statusText && error.statusText == null) error.statusText = statusText;
-    throw error;
+  const data = [];
+  for (let offset = 0;; offset += 500) {
+    let query = supabase.from("transaction_tax_classifications").select(WORKSPACE_SNAPSHOT_SELECT)
+      .eq("business_id", businessId).eq("tax_year", year);
+    const paged = typeof query.range === "function";
+    if (paged) query = query.order("transaction_id", { ascending: true }).range(offset, offset + 499);
+    if (signal && typeof query.abortSignal === "function") query = query.abortSignal(signal);
+    const { data: page, error, status, statusText } = await query;
+    if (error) {
+      if (signal?.aborted) throw abortedSnapshotError(signal.reason);
+      if (status != null && error.status == null) error.status = status;
+      if (statusText && error.statusText == null) error.statusText = statusText;
+      throw error;
+    }
+    data.push(...(page || []));
+    if (!paged || (page || []).length < 500) break;
   }
   return { rows: data || [], queryShape: "business_year_snapshot_v1" };
 }

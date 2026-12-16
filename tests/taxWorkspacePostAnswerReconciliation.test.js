@@ -189,7 +189,7 @@ test("production-shaped classification snapshot serializes as a narrow indexed P
   await listTaxWorkspaceClassificationSnapshot({ supabase: client, businessId: "business-a", taxYear: 2026 });
   const url = new URL(requestUrl);
   assert.notEqual(url.searchParams.get("select"), "*");
-  assert.equal(url.searchParams.has("order"), false);
+  assert.equal(url.searchParams.get("order"), "transaction_id.asc");
   assert.equal(url.searchParams.has("transaction_id"), false);
   assert.ok(requestUrl.length < 2_000);
 });
