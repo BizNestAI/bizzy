@@ -51,6 +51,7 @@ test('Tax history migration preserves tenant identity, review sources, deduplica
     sql(readFileSync(join(directory, 'prerequisites.sql'), 'utf8'));
     const migration = readFileSync('supabase/migrations/20261217010000_tax_qbo_history_workspace.sql', 'utf8');
     sql(`set role postgres;${migration}`);
+    sql(readFileSync("supabase/migrations/20261218010000_tax_history_read_performance.sql", "utf8"));
     sql(`insert into business_profiles(id,business_name,industry,team_size,state) values('${A}','Synthetic A','trades',1,'NC'),('${B}','Synthetic B','trades',1,'NC');
       insert into quickbooks_tokens(business_id,realm_id,qbo_env,is_active,status,access_token,refresh_token) values('${A}','realm','production',true,'active','local','local'),('${B}','realm-b','production',true,'active','local','local');`);
     await t.test('install performs no import and grants only service access', () => {
@@ -113,6 +114,18 @@ test('Tax history migration preserves tenant identity, review sources, deduplica
       assert.equal(sql(`select canonical_bank_transaction_id from tax_qbo_history where id='${history}';`).stdout.trim(), existingBank);
       assert.equal(sql(`select count(*) from tax_transaction_bank_context where id='${history}';`).stdout.trim(), '0');
       assert.equal(sql(`select (raw->'tax_history') is null from tax_transaction_bank_context where id='${existingBank}';`).stdout.trim(), 't');
+    });
+    await t.test('view filters expose real tenant and source keys before JSON expansion', () => {
+      const definition = sql("select pg_get_viewdef('tax_transaction_bank_context'::regclass,true);").stdout;
+      assert.match(definition, /b.business_id/);
+      assert.match(definition, /h.business_id/);
+      assert.doesNotMatch(definition, /to_jsonb\(b\.\*\)/);
+      const plan = JSON.parse(sql(`explain (format json) select id from tax_transaction_bank_context where business_id='${A}' and id='${ID}';`).stdout);
+      const text = JSON.stringify(plan);
+      assert.match(text, /tax_qbo_history/);
+      assert.match(text, /id =/);
+      assert.doesNotMatch(text, /ctx.business_id/);
+      assert.equal(sql("select has_table_privilege('authenticated','tax_transaction_bank_context','SELECT');").stdout.trim(), 'f');
     });
     await t.test('expired final import attempt terminates instead of polling forever', () => {
       sql(`insert into tax_history_import_requests(business_id,tax_year,status,attempts,lease_until) values('${A}',2026,'processing',5,now()-interval '1 minute');set role service_role;select count(*) from claim_tax_history_imports(2);reset role;`);

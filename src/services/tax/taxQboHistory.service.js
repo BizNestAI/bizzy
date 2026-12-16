@@ -72,8 +72,11 @@ export async function persistTaxHistoryEntity({ db, businessId, realmId, taxYear
 
 export async function publishImportedTaxHistory({ db, businessId, taxYear }) {
   const { synchronizeTaxDataChange, TAX_CHANGE_TYPES } = await import('./taxChangeEvents.js');
-  return synchronizeTaxDataChange({ supabase: db, businessId, taxYear: Number(taxYear), changeType: TAX_CHANGE_TYPES.QBO_TRANSACTION_UPDATED,
+  const result = await synchronizeTaxDataChange({ supabase: db, businessId, taxYear: Number(taxYear), changeType: TAX_CHANGE_TYPES.QBO_TRANSACTION_UPDATED,
     metadata: { source: 'quickbooks_tax_history', sourceRevision: new Date().toISOString() } });
+  if (result.classificationStatus === 'classification_context_missing') throw Object.assign(new Error('Tax profile context is required.'), { code: 'tax_profile_required' });
+  if (result.classificationStatus === 'suppressed_repeated_failure') throw Object.assign(new Error('Tax classification needs attention.'), { code: 'tax_classification_blocked' });
+  return result;
 }
 
 export async function enqueueTaxHistoryImport({ db, businessId, taxYear }) {
@@ -86,17 +89,31 @@ export async function enqueueTaxHistoryImport({ db, businessId, taxYear }) {
   return { queued: true, ...queued.data };
 }
 
-export async function getTaxHistoryImportStatus({ db, businessId, taxYear }) {
-  if (db.store) return [...(db.store.tax_history_import_requests || [])]
-    .filter(row => row.business_id === businessId && Number(row.tax_year) === Number(taxYear))
-    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.status || null;
-  const { data, error } = await db.from('tax_history_import_requests').select('status')
+export async function getTaxHistoryImportStatus({ db, businessId, taxYear, details = false }) {
+  if (db.store) {
+    const row = [...(db.store.tax_history_import_requests || [])]
+      .filter(row => row.business_id === businessId && Number(row.tax_year) === Number(taxYear))
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+    return details ? row : row?.status || null;
+  }
+  const { data, error } = await db.from('tax_history_import_requests').select(details ? 'status,stage,failure_stage,error_code,created_at' : 'status')
     .eq('business_id', businessId).eq('tax_year', Number(taxYear)).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw error;
-  return data?.status || null;
+  return details ? data : data?.status || null;
 }
 
-export async function importTaxYearHistory({ db, businessId, taxYear, now = new Date(), transport, fetchImpl, publish = publishImportedTaxHistory, refreshBankEvidence = refreshUnresolvedTaxPurchaseEvidence }) {
+// Lightweight lifecycle read; never rebuild a source snapshot while polling.
+export async function getTaxHistoryClassificationStatus({ db, businessId, taxYear }) {
+  if (db.store) return [...(db.store.tax_classification_runs || [])]
+    .filter(row => row.business_id === businessId && Number(row.tax_year) === Number(taxYear))
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+  const { data, error } = await db.from('tax_classification_runs').select('status,created_at')
+    .eq('business_id', businessId).eq('tax_year', Number(taxYear)).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function importTaxYearHistory({ db, businessId, taxYear, now = new Date(), transport, fetchImpl, publish = publishImportedTaxHistory, refreshBankEvidence = refreshUnresolvedTaxPurchaseEvidence, onProgress = async () => {} }) {
   const year = Number(taxYear);
   if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error('invalid_tax_year');
   const run = async (accessToken, context) => {
@@ -104,14 +121,18 @@ export async function importTaxYearHistory({ db, businessId, taxYear, now = new 
     const endDate = [now.toISOString().slice(0, 10), `${year}-12-31`].sort()[0];
     const read = (entity, dated = true) => transport ? transport.fetchAll({ entity, startDate: dated ? `${year}-01-01` : null, endDate })
       : readQboHistoryEntity({ accessToken, realmId, entity, startDate: dated ? `${year}-01-01` : null, endDate, fetchImpl });
+    await onProgress('chart_of_accounts');
     const [accounts, items] = await Promise.all([read('Account', false), read('Item', false)]);
     let imported = 0;
     for (const entity of TAX_HISTORY_ENTITIES) {
+      await onProgress(`reading_${entity}`);
       const documents = await read(entity);
+      await onProgress(`saving_${entity}`);
       imported += (await persistTaxHistoryEntity({ db, businessId, realmId, taxYear: year, entity, documents, accounts, items, now })).imported;
     }
     // Retain the existing targeted recovery of unresolved Bizzi posting evidence.
     // It runs off the browser request path and does not alter saved tax decisions.
+    await onProgress('bank_evidence');
     let bankEvidenceRefreshDeferred = false;
     try { await refreshBankEvidence({ supabase: db, businessId, taxYear: year, now }); }
     catch (error) {
@@ -120,7 +141,15 @@ export async function importTaxYearHistory({ db, businessId, taxYear, now = new 
       bankEvidenceRefreshDeferred = true;
       console.warn('[tax-history] bank evidence refresh deferred', error?.code || 'source_refresh_failed');
     }
-    await publish({ db, businessId, taxYear: year });
+    await onProgress('classification_handoff');
+    // Publication is idempotent (the classification queue uses source identity).
+    // A transient read failure retries only this handoff, never provider reads.
+    for (let attempt = 0; ; attempt++) {
+      try { await publish({ db, businessId, taxYear: year }); break; }
+      catch (error) {
+        if (attempt >= 1 || !['57014', '40001', '40P01'].includes(String(error.code))) throw error;
+      }
+    }
     return { imported, bankEvidenceRefreshDeferred };
   };
   return transport ? run(null, {}) : withQuickBooksAuth(businessId, run);
@@ -130,13 +159,21 @@ export async function processTaxHistoryImports({ db, importHistory = importTaxYe
   const { data, error } = await db.rpc('claim_tax_history_imports', { p_limit: 2 });
   if (error) throw error;
   for (const request of data || []) {
+    let stage = 'authorization';
+    const onProgress = async next => {
+      stage = next;
+      const saved = await db.from('tax_history_import_requests').update({ stage, updated_at: new Date().toISOString() })
+        .eq('id', request.id).eq('attempts', request.attempts).eq('status', 'processing');
+      if (saved.error) throw saved.error;
+    };
     try {
-      if (!(await isEntitled(request.business_id, { db }))) throw new Error('subscription_required');
-      await importHistory({ db, businessId: request.business_id, taxYear: request.tax_year });
-      const saved = await db.from('tax_history_import_requests').update({ status: 'completed', lease_until: null, error_code: null, updated_at: new Date().toISOString() }).eq('id', request.id).eq('attempts', request.attempts).eq('status', 'processing');
+      if (!(await isEntitled(request.business_id, { db }))) throw Object.assign(new Error('subscription_required'), { code: 'subscription_required' });
+      await importHistory({ db, businessId: request.business_id, taxYear: request.tax_year, onProgress });
+      const saved = await db.from('tax_history_import_requests').update({ status: 'completed', stage: 'complete', failure_stage: null, lease_until: null, error_code: null, updated_at: new Date().toISOString() }).eq('id', request.id).eq('attempts', request.attempts).eq('status', 'processing');
       if (saved.error) throw saved.error;
     } catch (cause) {
-      const saved = await db.from('tax_history_import_requests').update({ status: 'failed', lease_until: null, error_code: String(cause.code || 'tax_history_import_failed').slice(0, 100), updated_at: new Date().toISOString() }).eq('id', request.id).eq('attempts', request.attempts).eq('status', 'processing');
+      console.warn('[tax-history-import]', { stage, code: String(cause.code || 'tax_history_import_failed').slice(0, 100) });
+      const saved = await db.from('tax_history_import_requests').update({ status: 'failed', failure_stage: stage, lease_until: null, error_code: String(cause.code || 'tax_history_import_failed').slice(0, 100), updated_at: new Date().toISOString() }).eq('id', request.id).eq('attempts', request.attempts).eq('status', 'processing');
       if (saved.error) throw saved.error;
     }
   }

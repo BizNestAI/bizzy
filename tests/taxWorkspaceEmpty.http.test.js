@@ -79,3 +79,23 @@ test('Tax stays refreshing through shared import and classification, then finish
   assert.equal(finished.body.data.importProgress.status, 'complete');
   assert.deepEqual(finished.reads, ['business_profiles', 'business_profiles']);
 });
+
+
+test('failed classification handoff exposes a safe distinct phase, not a connection diagnosis', async () => {
+  const res = await request({extraStore:{tax_history_import_requests:[{business_id:BUSINESS,tax_year:2026,status:'failed',failure_stage:'classification_handoff',error_code:'57014'}]}});
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.importProgress.status, 'failed');
+  assert.equal(res.body.data.importProgress.stage, 'classification_handoff');
+  assert.equal(res.body.data.importProgress.errorCode, '57014');
+});
+
+
+test('a failed downstream classifier is not presented as a completed import', async () => {
+  const res = await request({extraStore:{
+    tax_history_import_requests:[{business_id:BUSINESS,tax_year:2026,status:'completed',created_at:'2026-12-15T00:00:00Z'}],
+    tax_classification_runs:[{business_id:BUSINESS,tax_year:2026,status:'dead_letter',created_at:'2026-12-15T00:01:00Z'}],
+  }});
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.importProgress.status, 'failed');
+  assert.equal(res.body.data.importProgress.stage, 'tax_classification');
+});

@@ -919,8 +919,8 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
         </div>
       </div>
 
-      <div className="mt-4"><QuickBooksImportProgress progress={deductions.importProgress} compact onRetry={refreshDeductions} /></div>
-      {deductions.historyImportStatus === "failed" ? (
+      <div className="mt-4"><QuickBooksImportProgress progress={deductions.importProgress} compact onRetry={refreshDeductions} retryLabel="Retry import" /></div>
+      {deductions.historyImportStatus === "failed" && deductions.importProgress?.status !== "failed" ? (
         <p role="status" className="mt-4 text-sm text-amber-100">
           QuickBooks history could not be refreshed. Your saved deductions are still available. Use Refresh / import QuickBooks to try again.
         </p>

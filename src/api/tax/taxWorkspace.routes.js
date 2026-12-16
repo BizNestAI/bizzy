@@ -1,4 +1,4 @@
-import { enqueueTaxHistoryImport, getTaxHistoryImportStatus } from "../../services/tax/taxQboHistory.service.js";
+import { enqueueTaxHistoryImport, getTaxHistoryImportStatus, getTaxHistoryClassificationStatus } from "../../services/tax/taxQboHistory.service.js";
 import { getTransactionImportProgress } from "../../services/quickbooks/qboTransactionImportProgress.js";
 import { refreshUnresolvedTaxPurchaseEvidence } from "../../services/tax/taxPurchaseEvidenceRefresh.service.js";
 import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
@@ -86,18 +86,23 @@ router.get("/workspace", async (req, res) => {
     const projectionReadStartedAt = Date.now();
     const recordPromise = getLatestTaxWorkspaceProjection({ supabase: db, businessId, taxYear, projectionVersion })
       .finally(() => { stageTimings.projection = Date.now() - projectionReadStartedAt; });
-    const [savedRecord, refreshState, historyImportStatus, sharedImport] = await Promise.all([
+    const [savedRecord, refreshState, historyImport, sharedImport, classification] = await Promise.all([
       recordPromise,
       getTaxWorkspaceRefreshState({ supabase: db, businessId, taxYear }),
-      getTaxHistoryImportStatus({ db, businessId, taxYear }),
+      getTaxHistoryImportStatus({ db, businessId, taxYear, details: true }),
       getTransactionImportProgress({ db, businessId, taxYear, area: 'tax' }),
+      getTaxHistoryClassificationStatus({ db, businessId, taxYear }),
     ]);
+    const historyImportStatus = historyImport?.status || null;
     const manualActive = ['pending', 'processing'].includes(historyImportStatus);
     const preparingTax = refreshState === 'refreshing';
+    const classificationFailed = ['failed', 'dead_letter'].includes(classification?.status)
+      && (!historyImport?.created_at || String(classification.created_at) >= String(historyImport.created_at));
     const importProgress = sharedImport.active ? sharedImport : manualActive
-      ? { active: true, status: 'running', stage: 'transactions', completed: 0, total: null }
+      ? { active: true, status: 'running', stage: historyImport?.stage === 'classification_handoff' ? 'tax_classification' : 'transactions', completed: 0, total: null }
       : preparingTax ? { active: true, status: 'running', stage: 'tax_classification', completed: 0, total: null }
-        : historyImportStatus === 'failed' ? { active: false, status: 'failed', stage: 'transactions' }
+        : historyImportStatus === 'failed' ? { active: false, status: 'failed', stage: historyImport?.failure_stage || historyImport?.stage || 'transactions', errorCode: historyImport?.error_code || null }
+          : classificationFailed ? { active: false, status: 'failed', stage: 'tax_classification', errorCode: 'tax_classification_failed' }
           : historyImportStatus === 'completed' ? { active: false, status: 'complete', stage: 'complete' } : sharedImport;
     const record = savedRecord || emptyTaxWorkspaceRecord({ businessId, taxYear, projectionVersion });
     const projection = !record.empty_bootstrap && projectionVersion === TAX_WORKSPACE_PROJECTION_VERSION

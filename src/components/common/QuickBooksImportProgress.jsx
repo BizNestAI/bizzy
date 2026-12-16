@@ -8,11 +8,20 @@ const stages = {
   tax_classification: ['Classifying your expenses', 'Applying tax categories and preparing your deductions overview. This page will update automatically.'],
 };
 
-export default function QuickBooksImportProgress({ progress, compact = false, onRetry }) {
+export default function QuickBooksImportProgress({ progress, compact = false, onRetry, retryLabel = 'Check again' }) {
   if (!progress || (!progress.active && !['failed', 'interrupted', 'unavailable'].includes(progress.status))) return null;
   const failed = !progress.active;
+  const failureDescription = progress.stage === 'tax_classification'
+    ? 'Your history was imported, but expense classification did not finish. Your saved deductions are retained. Use Refresh / import QuickBooks to retry.'
+    : progress.errorCode === 'tax_profile_required'
+    ? 'Your transactions were imported. Complete your business tax profile before classification can begin.'
+    : progress.stage === 'classification_handoff'
+      ? 'Your transaction history was saved, but expense classification could not start. Use Refresh / import QuickBooks to retry.'
+      : progress.errorCode === '57014'
+        ? 'A database query timed out while preparing your history. Saved data is retained. Use Refresh / import QuickBooks to retry.'
+        : 'The import did not finish. Your saved data is still available. Use Refresh / import QuickBooks to retry.';
   const [title, description] = failed
-    ? ['QuickBooks import needs attention', progress.status === 'unavailable' ? 'We could not check import progress. Your saved data is still available.' : 'The import did not finish. Your saved data is still available. Check the connection and use Refresh to try again.']
+    ? ['QuickBooks import needs attention', progress.status === 'unavailable' ? 'We could not check import progress. Your saved data is still available.' : failureDescription]
     : stages[progress.stage] || stages.transactions;
   const hasCount = Number(progress.total) > 0 && Number.isFinite(Number(progress.completed));
   const completed = Math.max(0, Math.min(Number(progress.completed) || 0, Number(progress.total) || 0));
@@ -34,7 +43,7 @@ export default function QuickBooksImportProgress({ progress, compact = false, on
               <p className="mt-2 text-xs text-white/40">{completed} of {Number(progress.total)} import steps completed</p>
             </div>
           ) : null}
-          {failed && onRetry ? <button type="button" onClick={onRetry} className="mt-3 rounded-full border border-white/15 px-3 py-1 text-xs text-white/80 hover:bg-white/10">Check again</button> : null}
+          {failed && onRetry ? <button type="button" onClick={onRetry} className="mt-3 rounded-full border border-white/15 px-3 py-1 text-xs text-white/80 hover:bg-white/10">{retryLabel}</button> : null}
         </div>
       </div>
     </section>

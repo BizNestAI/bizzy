@@ -94,7 +94,7 @@ export async function getPostedTransactionsForTaxByIds({ supabase, businessId, t
     bankRows.push(...(data || []));
   }
   const catRows = [], qboRows = [];
-  for (const chunk of evidenceChunks(ids)) {
+  for (const chunk of evidenceChunks(bankRows.filter(row => !row.tax_history && !row.raw?.tax_history).map(row => String(row.id)))) {
     const batch = await readTaxPostingEvidence({ supabase, businessId, ids: chunk });
     catRows.push(...batch.catRows); qboRows.push(...batch.qboRows);
   }
@@ -119,7 +119,7 @@ export async function getPostedTransactionForTax({ supabase, businessId, transac
   if (error) throw error;
   if (!bankTransaction) throw notFoundError("transaction_not_found", "Posted transaction was not found.");
 
-  const related = await fetchRelatedRows({ supabase, businessId, transactionIds: [transactionId] });
+  const related = await fetchRelatedRows({ supabase, businessId, transactionIds: bankTransaction.tax_history || bankTransaction.raw?.tax_history ? [] : [transactionId] });
   const row = buildTaxRow({
     bankTransaction,
     categorization: related.catMap.get(String(transactionId)),
@@ -323,7 +323,11 @@ async function readTaxClassificationSourceSnapshot({ supabase, businessId, taxYe
   const unresolvedFallbackCount = currentClassifications.filter(isUnresolvedFallbackClassification).length;
   const dueIds = unclassified.map((row) => String(row.transactionId));
   const dueBankRows = [];
-  for (const ids of chunks(dueIds, CHUNK_SIZE)) {
+  // Historical index rows already contain the complete normalized accounting line.
+  // Only bank sources need another detail/evidence read.
+  const historical = new Map(indexBankRows.filter(row => row.tax_history).map(row => [String(row.id), row]));
+  dueBankRows.push(...dueIds.filter(id => historical.has(id)).map(id => historical.get(id)));
+  for (const ids of chunks(dueIds.filter(id => !historical.has(id)), CHUNK_SIZE)) {
     const { data, error } = await boundedTaxQuery(supabase.from("tax_transaction_bank_context").select(BANK_SCAN_SELECT).eq("business_id", businessId).in("id", ids));
     if (error) throw error;
     assertRowsBelongToBusiness(data || [], businessId, "bank_transactions");
@@ -433,7 +437,7 @@ async function fetchBankRowsUncached({ supabase, businessId, range, accountId, d
 
 async function scanTaxListPopulation({ supabase, businessId, bankRows, indexOnly = false }) {
   const cats = [], receipts = [];
-  for (const ids of evidenceChunks(bankRows.map((row) => row.id))) {
+  for (const ids of evidenceChunks(bankRows.filter(row => !row.tax_history && !row.raw?.tax_history).map((row) => row.id))) {
     const batch = await readTaxPostingEvidence({ supabase, businessId, ids });
     cats.push(...batch.catRows.map(row => ({ ...row, meta: row.meta || { taxonomy_type: row.taxonomy_type } })));
     receipts.push(...batch.qboRows.map(receiptAccountRefs));
@@ -453,7 +457,7 @@ function receiptAccountRefs(row) {
 }
 
 async function hydrateRows({ supabase, businessId, bankRows }) {
-  const ids = [...new Set(bankRows.map((row) => row.id).filter(Boolean).map(String))];
+  const ids = [...new Set(bankRows.filter(row => !row.tax_history && !row.raw?.tax_history).map((row) => row.id).filter(Boolean).map(String))];
   const { catMap, qboMap, accountMap } = await fetchRelatedRows({ supabase, businessId, transactionIds: ids });
   return bankRows.map((bankTransaction) => buildTaxRow({
     bankTransaction,

@@ -458,14 +458,15 @@ test("recovery eligibility reads scale by bounded chunks and reuse scope within 
 test("bulk source IDs respect an encoded URL budget and skip heavy payload projections", async () => {
   const { getPostedTransactionsForTaxByIds } = await import("../src/services/tax/taxPostedTransaction.repository.js");
   const calls = [], projections = [];
-  const db = makeSupabase({ business_profiles: [{ id: BUSINESS_ID }] }, calls);
+  const ids = Array.from({ length: 60 }, (_, i) => `${i}-${"long id ".repeat(12)}`);
+  const db = makeSupabase({ business_profiles: [{ id: BUSINESS_ID }], bank_transactions: ids.map(id => bankTxn({id})) }, calls);
   const from = db.from.bind(db);
   db.from = (table) => {
     const query = from(table), select = query.select;
     query.select = function (columns) { projections.push({ table, columns }); return select.call(this, columns); };
     return query;
   };
-  await getPostedTransactionsForTaxByIds({ supabase: db, businessId: BUSINESS_ID, transactionIds: Array.from({ length: 60 }, (_, i) => `${i}-${"long id ".repeat(12)}`) });
+  await getPostedTransactionsForTaxByIds({ supabase: db, businessId: BUSINESS_ID, transactionIds: ids });
   assert.ok(calls.length > 6, "encoded bytes split batches before the 50-ID count cap");
   assert.ok(calls.every((call) => new URLSearchParams({ transaction_id: `in.(${call.values.join(",")})` }).toString().length <= 2500));
   for (const { columns } of projections) assert.doesNotMatch(columns, /(?:^|,)(?:raw|location|counterparties|payload|response)(?:,|$)/);
@@ -611,4 +612,32 @@ test("server batch RPC preserves tax source output while combining 250 receipt/c
   assert.equal(rpcCalls[0].p_ids.length, 250);
   assert.equal(fastCalls.filter(call => call.table === 'qbo_posted_transactions').length, 0);
   assert.ok(fallbackCalls.filter(call => call.table === 'qbo_posted_transactions').length >= 5);
+});
+
+
+test("historical classification snapshot reuses normalized lines without bank evidence or detail rereads", async () => {
+  const { getTaxClassificationSourceSnapshot } = await import("../src/services/tax/taxPostedTransaction.repository.js");
+  const { normalizeTaxHistoryDocument } = await import("../src/services/tax/taxQboHistory.service.js");
+  const rows = Array.from({length: 1400}, (_, i) => {
+    const history = normalizeTaxHistoryDocument({ businessId: BUSINESS_ID, realmId: 'realm', entity: 'Purchase',
+      document: { Id: String(i), TxnDate: '2026-03-15', Line: [{ Id: '1', Amount: 20, AccountBasedExpenseLineDetail: { AccountRef: {value:'software'} } }] },
+      accounts: [{Id:'software', Name:'Software', AccountType:'Expense'}] })[0];
+    return bankTxn({ ...history.bank_context, tax_history: history.bank_context.raw.tax_history });
+  });
+  const calls = [];
+  const db = makeSupabase({ bank_transactions: rows }, calls);
+  const from = db.from.bind(db); const reads = [];
+  db.from = table => { reads.push(table); return from(table); };
+  const snapshot = await getTaxClassificationSourceSnapshot({ supabase: db, businessId: BUSINESS_ID, taxYear: 2026 });
+  assert.equal(snapshot.candidateCount, 1400);
+  assert.equal(snapshot.rows.length, 1400);
+  assert.ok(snapshot.rows.every(row => row.qboAccountId === 'software'));
+  assert.equal(calls.filter(call => ['transaction_categorizations','qbo_posted_transactions'].includes(call.table)).length, 0);
+  assert.equal(reads.filter(table => table === 'tax_transaction_bank_context').length, 1);
+  assert.equal(reads.filter(table => ['transaction_categorizations','qbo_posted_transactions'].includes(table)).length, 0);
+  reads.length = 0;
+  const detail = await getPostedTransactionForTax({supabase:db,businessId:BUSINESS_ID,transactionId:rows[0].id});
+  assert.equal(detail.qboAccountId, 'software');
+  assert.equal(reads.filter(table => ['transaction_categorizations','qbo_posted_transactions'].includes(table)).length, 0);
+
 });

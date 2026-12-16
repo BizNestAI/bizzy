@@ -112,3 +112,32 @@ test('durable worker requires entitlement, records bounded failures, and fences 
   assert.equal(imported, true);
   assert.equal(updates[0].status, 'completed');
 });
+
+
+test('handoff timeout retries publication without rereading or resaving imported entities', async () => {
+  let publications = 0, writes = 0; const stages = [], reads = [];
+  await importTaxYearHistory({ businessId: BUSINESS, taxYear: 2026, now,
+    db: { rpc: async () => { writes++; return { error: null }; } },
+    transport: { realmId: 'realm', fetchAll: async ({entity}) => { reads.push(entity); return []; } },
+    refreshBankEvidence: async () => {}, onProgress: async stage => stages.push(stage),
+    publish: async () => { if (++publications === 1) throw Object.assign(Error('timeout'), {code:'57014'}); },
+  });
+  assert.equal(publications, 2);
+  assert.equal(writes, TAX_HISTORY_ENTITIES.length);
+  assert.equal(reads.length, TAX_HISTORY_ENTITIES.length + 2);
+  assert.equal(stages.at(-1), 'classification_handoff');
+  assert.ok(stages.includes('saving_Purchase'));
+});
+
+test('worker records exact failure stage, retains SQLSTATE and never reports failed publication as completed', async () => {
+  const updates = [];
+  const db = { rpc: async () => ({data:[{id:'request',business_id:BUSINESS,tax_year:2026,attempts:1}]}),
+    from: () => ({ update(patch) { updates.push(patch); return {eq(){return this;}, then(resolve){return Promise.resolve({error:null}).then(resolve);} }; } }) };
+  await processTaxHistoryImports({db, isEntitled: async () => true, importHistory: async ({onProgress}) => {
+    await onProgress('classification_handoff'); throw Object.assign(Error('private database detail'), {code:'57014'});
+  }});
+  assert.equal(updates.at(-1).status, 'failed');
+  assert.equal(updates.at(-1).failure_stage, 'classification_handoff');
+  assert.equal(updates.at(-1).error_code, '57014');
+  assert.ok(!JSON.stringify(updates).includes('private database detail'));
+});
