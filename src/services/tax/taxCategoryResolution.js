@@ -46,6 +46,17 @@ export const CATEGORY_RESOLUTION_POLICIES = Object.freeze(Object.fromEntries([
 export const CATEGORY_RESOLUTION_OPTIONS = Object.freeze(Object.values(CATEGORY_RESOLUTION_POLICIES)
   .map(({ value, label }) => Object.freeze({ value, label })));
 
+// Meals is a workflow choice, never an ordinary flat-rate GL default.
+export const CATEGORY_REVIEW_OPTIONS = Object.freeze([
+  ...CATEGORY_RESOLUTION_OPTIONS,
+  Object.freeze({ value: 'business_meals', label: 'Meals — review business use' }),
+]);
+
+export function confirmedMealsTreatment() {
+  return { taxCategory: 'business_meals', deductibilityStatus: 'partially_deductible',
+    deductiblePercent: 50, taxTreatment: 'business_meals_business_purpose_confirmed' };
+}
+
 // Ordinary GL defaults never bypass the dedicated business-use workflows.
 export const GL_CATEGORY_DEFAULT_OPTIONS = Object.freeze(CATEGORY_RESOLUTION_OPTIONS.filter(
   ({ value }) => !["rent_lease", "equipment_rental", "utilities"].includes(value)
@@ -92,6 +103,12 @@ export function assertFinalTaxCategory(category) {
 export function categoryTreatmentForAnswer(input = {}, decisionType) {
   const category = String(input.taxCategory || '');
   assertFinalTaxCategory(category);
+  if (category === 'business_meals' && decisionType === 'category_confirmation') {
+    if (input.businessPurposeConfirmed !== true) {
+      throw validationError('business_purpose_required', 'Confirm these are qualifying business meals before saving.');
+    }
+    return confirmedMealsTreatment();
+  }
   if (!CATEGORY_RESOLUTION_OPTIONS.some(option => option.value === category)) {
     throw validationError('unsupported_tax_category', 'Choose a supported expense category or use the dedicated review workflow.');
   }

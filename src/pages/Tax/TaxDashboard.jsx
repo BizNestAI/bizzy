@@ -9,7 +9,7 @@ import AdminTaxTreatmentConfirmation from "../../components/Tax/AdminTaxTreatmen
 import { canConfirmSimpleTaxTreatment } from "../../services/tax/taxSimpleTreatmentConfirmation.js";
 import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
 import ModuleDataStatus from '../../components/UI/ModuleDataStatus.jsx';
-import { CATEGORY_RESOLUTION_OPTIONS, CATEGORY_RESOLUTION_POLICIES, TEMPORARY_TAX_CATEGORIES, categoryTreatmentForAnswer } from "../../services/tax/taxCategoryResolution.js";
+import { CATEGORY_REVIEW_OPTIONS, CATEGORY_RESOLUTION_OPTIONS, CATEGORY_RESOLUTION_POLICIES, TEMPORARY_TAX_CATEGORIES, categoryTreatmentForAnswer } from "../../services/tax/taxCategoryResolution.js";
 import { formatTaxCurrency as formatCurrencyLocal } from "../../components/Tax/taxCurrency.js";
 import BusinessMileagePanel from "../../components/Tax/BusinessMileagePanel.jsx";
 import VehicleTreatmentEditor from "../../components/Tax/VehicleTreatmentEditor.jsx";
@@ -3020,7 +3020,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
   const changingReviewedEstimate = Boolean(group.completed && (action.kind === "business_use_percent" || action.kind === "utility_allocation"));
   const actionGrossTotal = Math.abs(Number(serverPreview?.grossAmountCents ?? group.actionableGrossAmountCents ?? 0)) / 100;
   const actionEstimatedTotal = Number(serverPreview?.estimatedDeductionCents ?? group.actionableEstimatedDeductibleAmountCents ?? 0) / 100;
-  const actionButtonLabel = simpleCategoryQuestion ? "Save category" : decisionActionLabel(action, businessUseAnswer, group.qboAccountName);
+  const actionButtonLabel = simpleCategoryQuestion ? (resolutionTaxCategory === "business_meals" ? "Confirm business meals" : "Save category") : decisionActionLabel(action, businessUseAnswer, group.qboAccountName);
   let selectedCategoryEstimate = null;
   if (simpleCategoryQuestion && resolutionTaxCategory) {
     try {
@@ -3212,7 +3212,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               ariaLabel="Resolution tax category"
               value={resolutionTaxCategory}
               onChange={value => { setResolutionTaxCategory(value); setBusinessPurposeConfirmed(false); setBusinessUseAnswer(""); }}
-              options={[{ value: "", label: "Choose a tax category" }, ...CATEGORY_RESOLUTION_OPTIONS]}
+              options={[{ value: "", label: "Choose a tax category" }, ...CATEGORY_REVIEW_OPTIONS]}
               menuZIndex={30000}
             />
             {(action.kind === "rent_treatment" || ["rent_lease","equipment_rental"].includes(resolutionTaxCategory)) ? <>
@@ -3223,7 +3223,7 @@ function ReviewDecisionModal({ decision, businessId, taxYear, readOnly, workspac
               <label className="flex gap-2 text-xs"><input type="checkbox" checked={currentYearConfirmed} onChange={event=>setCurrentYearConfirmed(event.target.checked)} />This payment covers use during {taxYear}.</label>
               {rentUse && !["business_premises","equipment_rental"].includes(rentUse) ? <p role="status" className="text-xs text-amber-100">Keep this expense in Needs Input. Review vehicle treatment, home-office eligibility or payment timing in All transactions before confirming.</p> : null}
             </> : null}
-            <label className="flex gap-2 text-xs"><input type="checkbox" checked={businessPurposeConfirmed} onChange={event=>{setBusinessPurposeConfirmed(event.target.checked);setBusinessUseAnswer(event.target.checked ? "all_business" : "");}} />{CATEGORY_RESOLUTION_POLICIES[resolutionTaxCategory]?.confirmation || "I confirm this category applies to these expenses."}</label>
+            <label className="flex gap-2 text-xs"><input type="checkbox" checked={businessPurposeConfirmed} onChange={event=>{setBusinessPurposeConfirmed(event.target.checked);setBusinessUseAnswer(event.target.checked ? "all_business" : "");}} />{(resolutionTaxCategory === "business_meals" ? "I confirm these were qualifying business meals, not personal meals or office convenience meals. Apply the Meals treatment to these transactions." : CATEGORY_RESOLUTION_POLICIES[resolutionTaxCategory]?.confirmation) || "I confirm this category applies to these expenses."}</label>
             {action.kind === "category_confirmation" && GL_CATEGORY_DEFAULT_OPTIONS.some(option => option.value === resolutionTaxCategory) ? <p className="text-xs text-white/50">Also saves this setting for future expenses in this account for {taxYear}.</p> : null}
             {simpleCategoryQuestion ? <div className="border-t border-white/10 pt-4 text-sm tabular-nums" aria-live="polite">
               <p className="text-white/60">Estimated deduction</p>

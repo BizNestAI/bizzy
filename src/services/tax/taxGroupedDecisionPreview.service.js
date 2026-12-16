@@ -1,6 +1,6 @@
 import { hasAdminBookkeepingWriteCapability } from "../adminBookkeepingAccess.js";
 import { mapDeductionTransactionRow } from "../../components/Tax/Deductions/deductionsWorkspaceViewModel.js";
-import { categoryResolutionFacts, categoryTreatmentForAnswer } from "./taxCategoryResolution.js";
+import { categoryResolutionFacts, categoryTreatmentForAnswer, confirmedMealsTreatment } from "./taxCategoryResolution.js";
 import { withTaxPreviewDeadline } from "./taxPreviewDeadline.js";
 import { createHash, randomUUID } from "node:crypto";
 import { listTaxClassifications } from "./taxClassification.repository.js";
@@ -224,11 +224,12 @@ function treatmentForAnswer(row, input) {
 function completedBusinessPurposeTreatment(row = {}) {
   const taxCategory = text(row.tax_category);
   const meals = taxCategory === "business_meals";
+  if (meals) return confirmedMealsTreatment();
   return {
     taxCategory,
-    deductibilityStatus: meals ? "partially_deductible" : "fully_deductible",
-    deductiblePercent: meals ? 50 : 100,
-    taxTreatment: meals ? "business_meals_business_purpose_confirmed" : "business_purpose_confirmed",
+    deductibilityStatus: "fully_deductible",
+    deductiblePercent: 100,
+    taxTreatment: "business_purpose_confirmed",
   };
 }
 

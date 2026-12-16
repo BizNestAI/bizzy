@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CATEGORY_RESOLUTION_OPTIONS } from '../src/services/tax/taxCategoryResolution.js';
+import { CATEGORY_REVIEW_OPTIONS as CATEGORY_RESOLUTION_OPTIONS } from '../src/services/tax/taxCategoryResolution.js';
 import { installDom, elements, button } from './fixtures/taxMountedDom.js';
 
 test('category question renders exact groups, requires confirmation, and keeps uncertain rent pending', async () => {
@@ -61,6 +61,17 @@ test('category question renders exact groups, requires confirmation, and keeps u
     assert.equal(apply.length, 1);
     assert.equal(apply[0].command.taxCategory, 'supplies');
     assert.equal(apply[0].command.businessPurposeConfirmed, true);
+    await renderModal({ ...groups[0], id: 'meals-correction' });
+    await change('Resolution tax category', 'business_meals');
+    assert.match(document.body.textContent, /qualifying business meals/);
+    assert.match(document.body.textContent, /50% deductible/);
+    const mealsSave = button(document.body, 'Confirm business meals');
+    assert.equal(mealsSave.hasAttribute('disabled'), true);
+    const mealsConfirm = elements(document.body, n => n.tagName === 'INPUT' && handler(n)?.type === 'checkbox')[0];
+    await act(async () => handler(mealsConfirm).onChange({ target: { checked: true } }));
+    await act(async () => mealsSave.click());
+    assert.equal(apply.at(-1).command.taxCategory, 'business_meals');
+    assert.equal(apply.at(-1).command.businessPurposeConfirmed, true);
     await renderModal(groups[1]);
     const rentSelect = elements(document.body, n => n.getAttribute('aria-label') === 'What was rented')[0];
     assert.equal(rentSelect.getAttribute('role'), 'combobox');
@@ -72,7 +83,7 @@ test('category question renders exact groups, requires confirmation, and keeps u
     await change('What was rented', 'not_sure');
     assert.match(document.body.textContent, /Keep this expense in Needs Input/);
     assert.equal(save().hasAttribute('disabled'), true);
-    assert.equal(apply.length, 1);
+    assert.equal(apply.length, 2);
     await renderModal({ ...groups[0], id: 'generic', resolutionTitle: 'Choose a tax category', resolutionFacts: {} });
     assert.equal(save().hasAttribute('disabled'), true);
     await change('Resolution tax category', 'entertainment');
@@ -92,9 +103,9 @@ test('category question renders exact groups, requires confirmation, and keeps u
     assert.equal(save().hasAttribute('disabled'), false);
     await act(async () => save().click());
     assert.match(document.body.textContent, /saves this setting for future/);
-    assert.equal(apply.length, 2);
-    assert.equal(apply[1].command.taxCategory, 'interest_expense');
-    assert.equal(apply[1].command.previewId, 'preview');
+    assert.equal(apply.length, 3);
+    assert.equal(apply[2].command.taxCategory, 'interest_expense');
+    assert.equal(apply[2].command.previewId, 'preview');
     // The amount is shown once as the primary figure; zero remains a reviewed
     // result, and automatic estimates never claim human review.
     for (const [authority, status, amount, label] of [

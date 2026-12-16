@@ -39,3 +39,14 @@ test('counter and alternate-workflow count cannot drift from the exact pending i
  assert.throws(()=>workspace.validatePayload({...p,questionGroupCount:p.questionGroupCount+1}),e=>e.code==='tax_workspace_question_membership_mismatch');
  assert.throws(()=>workspace.validatePayload({...p,resolutionWorkflows:{...p.resolutionWorkflows,transactionCount:0}}),e=>e.code==='tax_workspace_resolution_path_mismatch');
 });
+
+test('Meals correction uses dedicated confirmed Meals treatment and never an ordinary GL default', async () => {
+ const {CATEGORY_REVIEW_OPTIONS, CATEGORY_RESOLUTION_OPTIONS, GL_CATEGORY_DEFAULT_OPTIONS, categoryTreatmentForAnswer, confirmedMealsTreatment} = await import('../src/services/tax/taxCategoryResolution.js');
+ assert.ok(CATEGORY_REVIEW_OPTIONS.some(o=>o.value==='business_meals'));
+ assert.ok(!CATEGORY_RESOLUTION_OPTIONS.some(o=>o.value==='business_meals'));
+ assert.ok(!GL_CATEGORY_DEFAULT_OPTIONS.some(o=>o.value==='business_meals'));
+ assert.throws(()=>categoryTreatmentForAnswer({taxCategory:'business_meals'},'category_confirmation'),e=>e.code==='business_purpose_required');
+ assert.deepEqual(categoryTreatmentForAnswer({taxCategory:'business_meals',businessPurposeConfirmed:true},'category_confirmation'),confirmedMealsTreatment());
+ assert.equal(confirmedMealsTreatment().deductiblePercent,50);
+ assert.throws(()=>categoryTreatmentForAnswer({taxCategory:'business_meals',businessPurposeConfirmed:true},'rent_treatment'),e=>e.code==='unsupported_tax_category');
+});
