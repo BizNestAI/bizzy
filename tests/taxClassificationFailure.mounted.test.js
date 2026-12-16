@@ -69,6 +69,8 @@ test("classification failure shows the current error and retries classification 
   window.addEventListener("bizzy:toast", (event) => toasts.push(event.detail));
   globalThis.__taxP1 = { ...p1, projection: {...p1.projection,evaluatedTransactionCount:0,questionGroups:[],initialization:{state:'not_initialized'}} };
   globalThis.__classificationRetries = 0;
+  globalThis.__overviewBuilds = 0;
+  globalThis.__taxProgress={active:false,status:'failed',stage:'tax_classification',errorCode:'candidate_snapshot_mismatch'};
   globalThis.__imports = 0;
   globalThis.__taxP2 = p2;
   const { act } = await import("react");
@@ -96,8 +98,8 @@ test("classification failure shows the current error and retries classification 
       const [refreshing, setRefreshing] = useState(false);
       const [refreshError, setRefreshError] = useState(null);
       globalThis.__completeTaxRefresh = () => { setSnapshot(globalThis.__taxP2); setRefreshing(false); };
-      const refresh = () => { globalThis.__imports++; setRefreshError(null); setRefreshing(true); return Promise.resolve({ status: "updating" }); };
-      const value = { importProgress:{active:false,status:'failed',stage:'tax_classification',errorCode:'candidate_snapshot_mismatch'},
+      const refresh = (options = {}) => { if(options.overviewOnly){globalThis.__overviewBuilds++;return Promise.resolve({status:"updating"});} globalThis.__imports++; setRefreshError(null); setRefreshing(true); return Promise.resolve({ status: "updating" }); };
+      const value = { importProgress:globalThis.__taxProgress,
         prepareDeductions:async()=>{globalThis.__classificationRetries++;}, overview: { projection: snapshot.projection, totals: { estimatedDeductibleAmount: 0 } }, workspaceProjection: snapshot.projection, workspaceProjectionId: snapshot.projectionId, workspaceSnapshot: snapshot, allTransactions: [], transactions: [], postedTransactions: [], classificationRows: [], classificationCoverage: {}, classificationJobStatus: null, decisionRules: [], loading: false, error: null, resourceErrors: {}, sectionStatus: { overview: "success", matrix: "success", classification: "success" }, refreshing, rebuildPending: refreshing, refreshError, lastRefreshedAt: snapshot.generatedAt, isDemo: false, refresh, refetch: async()=>null, retryTransactionDetails: async () => null, retryQuestions: async () => null, previewGroupedDeductionDecision: async () => ({ status: "ready", previewId: "preview-1", group: snapshot.projection.questionGroups[0], transactions: [] }), confirmGroupedDeductionDecision: async () => null, getGroupedDeductionDecisionOperation: async () => null, createVehicle: async () => null, getMatrixCellDetail: async (_scope, options) => { globalThis.__matrixProjectionId = options.projectionId; return { rows: [] }; }, refreshWorkspaceSnapshot: async () => ({ workspaceSnapshot: snapshot }), isCurrentWorkspaceProjection: (id) => id === snapshot.projectionId };
       globalThis.__mountedTaxHook = value;
       return value;
@@ -113,5 +115,13 @@ test("classification failure shows the current error and retries classification 
     await act(async()=>button(container,'Retry classification').click());
     assert.equal(globalThis.__classificationRetries,1);
     assert.equal(globalThis.__imports,0);
+    globalThis.__taxProgress={active:false,status:'failed',stage:'tax_overview',errorCode:'tax_overview_missing'};
+    await act(async()=>root.render(React.createElement(TaxDashboardDeductions,{businessId:'business-1',year:2026})));
+    assert.match(container.textContent,/Classification has finished/);
+    await act(async()=>button(container,'Build deductions overview').click());
+    assert.equal(globalThis.__overviewBuilds,1);
+    assert.equal(globalThis.__imports,0);
+    assert.equal(globalThis.__classificationRetries,1);
+
   } finally { await act(async () => root.unmount()); await vite.close(); }
 });

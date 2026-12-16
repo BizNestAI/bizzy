@@ -28,7 +28,9 @@ export default function QuickBooksImportProgress({ progress, compact = false, on
   const timing = importProgressTiming(progress, history?.key === currentKey ? history.samples : [], now);
   if (!progress || (!progress.active && !['failed', 'interrupted', 'unavailable'].includes(progress.status))) return null;
   const failed = !progress.active;
-  const failureDescription = progress.stage === 'tax_classification'
+  const failureDescription = progress.errorCode === 'tax_overview_missing'
+    ? 'Classification has finished. Your deductions overview still needs to be prepared from the saved transactions.'
+    : progress.stage === 'tax_classification'
     ? 'Your transactions are saved, but expense classification did not finish. Your saved deductions are retained.'
     : progress.errorCode === 'tax_profile_required'
     ? 'Your transactions were imported. Complete your business tax profile before classification can begin.'
@@ -38,7 +40,7 @@ export default function QuickBooksImportProgress({ progress, compact = false, on
         ? 'A database query timed out while preparing your history. Saved data is retained. Use Refresh / import QuickBooks to retry.'
         : 'The import did not finish. Your saved data is still available. Use Refresh / import QuickBooks to retry.';
   const [title, description] = failed
-    ? [progress.stage === 'tax_classification' ? 'Expense classification needs attention' : 'QuickBooks import needs attention', progress.status === 'unavailable' ? 'We could not check import progress. Your saved data is still available.' : failureDescription]
+    ? [progress.stage === 'tax_overview' ? 'Your deductions overview is not ready yet' : progress.stage === 'tax_classification' ? 'Expense classification needs attention' : 'QuickBooks import needs attention', progress.status === 'unavailable' ? 'We could not check import progress. Your saved data is still available.' : failureDescription]
     : stages[progress.stage] || stages.transactions;
   const hasCount = Number(progress.total) > 0 && Number.isFinite(Number(progress.completed));
   const completed = Math.max(0, Math.min(Number(progress.completed) || 0, Number(progress.total) || 0));

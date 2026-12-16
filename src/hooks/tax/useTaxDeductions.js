@@ -548,7 +548,7 @@ export function useTaxDeductions({
       if (refreshInFlight.current) return refreshInFlight.current;
       const operationOwner = workspaceOperationTrackerRef.current.acquire("manual-workspace-refresh");
       setRefreshError(null);
-      const operation = scheduleTaxWorkspaceRefresh({ businessId, year, signal: options.signal })
+      const operation = scheduleTaxWorkspaceRefresh({ businessId, year, overviewOnly: options.overviewOnly === true, signal: options.signal })
         .then(() => { setRebuildPending(true); return load({ ...options, refresh: true }); })
         .catch((err) => {
           setRefreshError(err);

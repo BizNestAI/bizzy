@@ -892,19 +892,20 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
   const retryClassification = async () => {
     if (classificationRetry.scope === classificationRetryScope && classificationRetry.pending) return;
     setClassificationRetry({ pending: true, error: null, scope: classificationRetryScope });
-    try { await deductions.prepareDeductions(); await deductions.refetch(); }
+    try { if (deductions.importProgress?.stage === 'tax_overview') await deductions.refresh({ overviewOnly: true });
+      else { await deductions.prepareDeductions(); await deductions.refetch(); } }
     catch { setClassificationRetry(current => current.scope === classificationRetryScope
       ? { ...current, error: 'Classification could not be queued. Please try again.' } : current); }
     finally { setClassificationRetry(current => current.scope === classificationRetryScope ? { ...current, pending: false } : current); }
   };
-  if (deductions.importProgress?.status === 'failed' && deductions.importProgress?.stage === 'tax_classification'
+  if (deductions.importProgress?.status === 'failed' && ['tax_classification', 'tax_overview'].includes(deductions.importProgress?.stage)
       && !Number(deductions.workspaceProjection?.evaluatedTransactionCount || 0)) {
     return <div className="space-y-4">
       <QuickBooksImportProgress progress={deductions.importProgress} />
       <p className="text-sm text-white/60">Your transactions are saved. The deductions overview will appear after classification finishes.</p>
       {!readOnly ? <button type="button" className="rounded-full border border-emerald-200/30 px-4 py-2 text-sm text-emerald-100"
         disabled={classificationRetry.scope === classificationRetryScope && classificationRetry.pending} onClick={retryClassification}>
-        {classificationRetry.scope === classificationRetryScope && classificationRetry.pending ? 'Queuing classification…' : 'Retry classification'}
+        {classificationRetry.scope === classificationRetryScope && classificationRetry.pending ? 'Preparing…' : deductions.importProgress?.stage === 'tax_overview' ? 'Build deductions overview' : 'Retry classification'}
       </button> : null}
       {classificationRetry.scope === classificationRetryScope && classificationRetry.error ? <p role="alert" className="text-sm text-amber-100">{classificationRetry.error}</p> : null}
     </div>;

@@ -268,7 +268,10 @@ export async function processOneTaxClassificationRun({ supabase, run, transactio
       const terminalStatus = remaining > 0 || Number(lifecycle.needsReviewCount || 0) > 0 || repaired.failures > 0
         ? TAX_CLASSIFICATION_RUN_STATUSES.REVIEW_REQUIRED
         : TAX_CLASSIFICATION_RUN_STATUSES.COMPLETED;
-      return completeTaxClassificationRun({ supabase, runId: run.id, status: terminalStatus, progress, now });
+      const completed = await completeTaxClassificationRun({ supabase, runId: run.id, status: terminalStatus, progress, now });
+      await enqueueTaxWorkspaceProjection({ supabase, businessId, taxYear, reason: 'classification_repair_completed',
+        requestKey: `tax-workspace:${businessId}:${taxYear}:classification-run:${run.id}` });
+      return completed;
     }
     const batchLimit = Math.min(Math.max(Number(transactionBatchSize || DEFAULT_TRANSACTION_BATCH_SIZE), 1), DEFAULT_TRANSACTION_BATCH_SIZE);
     let selectedTotal = 0;

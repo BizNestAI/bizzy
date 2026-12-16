@@ -41,6 +41,13 @@ router.post("/workspace/refresh", async (req, res) => {
     if (req.tenantContext?.mode === "admin_view" && !hasAdminBookkeepingWriteCapability(req.tenantContext)) throw safeError("admin_view_read_only", 403, "Bookkeeping Access is required to refresh this Tax workspace.");
     if (!(await businessHasPaidEntitlement(businessId, { db }))) throw safeError("paid_entitlement_required", 403, "A paid subscription is required to refresh this Tax workspace.");
     const taxYear = optionalTaxYear(req.body?.year ?? req.body?.taxYear, new Date().getFullYear());
+    if (req.body?.overviewOnly === true) {
+      const classification = await getTaxHistoryClassificationStatus({ db, businessId, taxYear });
+      if (!['completed', 'review_required'].includes(classification?.status)) throw safeError('tax_classification_not_finished', 409, 'Classification must finish before building the overview.');
+      const request = await enqueueTaxWorkspaceProjection({ supabase: db, businessId, taxYear, reason: 'classification_overview_recovery',
+        requestKey: `tax-workspace:${businessId}:${taxYear}:classification-run:${classification.id}` });
+      return sendTaxSuccess(res, { status: 'updating', workspaceRequestId: request.id, workspaceStatus: 'queued' });
+    }
     const previousProjectionId = String(req.body?.previousProjectionId || "").trim();
     if (previousProjectionId) {
       if (!isValidUuid(previousProjectionId)) throw safeError("invalid_projection_id", 422, "A valid previous projection ID is required.");
@@ -119,6 +126,9 @@ router.get("/workspace", async (req, res) => {
       } else if (classification && ['completed', 'review_required'].includes(classification.status)) {
         importProgress = { ...importProgress, stage: 'tax_overview', startedAt: classification.started_at || classification.created_at };
       }
+    }
+    if (!savedRecord && !importProgress.active && ['completed', 'review_required'].includes(classification?.status)) {
+      importProgress = { active: false, status: 'failed', stage: 'tax_overview', errorCode: 'tax_overview_missing' };
     }
     const record = savedRecord || emptyTaxWorkspaceRecord({ businessId, taxYear, projectionVersion });
     const projection = !record.empty_bootstrap && projectionVersion === TAX_WORKSPACE_PROJECTION_VERSION

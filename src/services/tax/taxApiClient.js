@@ -275,11 +275,11 @@ export function getCachedTaxWorkspace({ businessId, year } = {}) {
   catch { cache.delete(cacheKey); return null; }
 }
 
-export async function scheduleTaxWorkspaceRefresh({ businessId, year, previousProjectionId, signal } = {}) {
+export async function scheduleTaxWorkspaceRefresh({ businessId, year, previousProjectionId, overviewOnly = false, signal } = {}) {
   requireBusinessId(businessId);
   const result = unwrap(await request(`/api/tax/workspace/refresh?${query({ businessId })}`, {
     method: "POST",
-    body: compact({ businessId, year, previousProjectionId }),
+    body: compact({ businessId, year, previousProjectionId, ...(overviewOnly ? { overviewOnly: true } : {}) }),
     signal,
   }));
   clearBusinessCache(businessId);

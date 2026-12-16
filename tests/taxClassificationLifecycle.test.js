@@ -1665,3 +1665,15 @@ test('large stale membership updates use bounded ID filters and retain the run s
   assert.equal(result.length,1395);assert.ok(calls.length>1);
   assert.ok(calls.every(call=>call.ids.length<=50 && call.scope[0]==='run_id' && call.scope[1]==='run-a'));
 });
+
+
+test('completed fallback repair queues the deductions overview even when review is required', async () => {
+  const {processOneTaxClassificationRun}=await import('../src/services/tax/taxClassificationWorker.service.js');
+  const db=makeSupabase(baseStore({transactionCount:0}));
+  const run={id:'repair-finished',business_id:BUSINESS_ID,tax_year:2026,status:'running',metadata:{repairMode:'unresolved_fallback'},attempt_count:1};
+  db.store.tax_classification_runs.push(run);
+  await processOneTaxClassificationRun({supabase:db,run});
+  assert.equal(run.status,'completed');
+  assert.equal(db.store.tax_workspace_projection_requests.length,1);
+  assert.match(db.store.tax_workspace_projection_requests[0].request_key,/repair-finished/);
+});

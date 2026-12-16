@@ -11,7 +11,7 @@ const { qboEnvName } = await import('../src/utils/qboEnv.js');
 const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const handle = router.stack.find(layer => layer.route?.path === '/workspace' && layer.route.methods.get).route.stack[0].handle;
 
-async function request({ schemaError = false, claimedBusiness = BUSINESS, userId = USER, extraStore = {}, year = 2026 } = {}) {
+async function request({ schemaError = false, claimedBusiness = BUSINESS, userId = USER, extraStore = {}, year = 2026, overviewOnly = false } = {}) {
   const reads = [];
   const store = { business_profiles: [{ id: BUSINESS, user_id: USER }], business_billing: [{ business_id: BUSINESS, subscription_status_test: 'active' }], tax_workspace_projections: [], tax_history_import_requests: [], ...extraStore };
   const db = { ...(schemaError ? {} : { store }), from(table) {
@@ -25,10 +25,11 @@ async function request({ schemaError = false, claimedBusiness = BUSINESS, userId
       order() { return this; }, limit(count) { rows = rows.slice(0, count); return this; },
       maybeSingle: async () => result(true), then(resolve) { return Promise.resolve(result(false)).then(resolve); } };
   } };
-  const req = Object.assign(new EventEmitter(), { query: { businessId: claimedBusiness, year, projectionVersion: 'tax-workspace-v2' },
+  const req = Object.assign(new EventEmitter(), { body: { year, overviewOnly }, query: { businessId: claimedBusiness, year, projectionVersion: 'tax-workspace-v2' },
     auth: userId ? { userId } : {}, headers: {}, app: { locals: { supabase: db } } });
   const response = { statusCode: 200, set() { return this; }, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-  await handle(req, response);
+  const handler = overviewOnly ? router.stack.find(layer => layer.route?.path === '/workspace/refresh' && layer.route.methods.post).route.stack[0].handle : handle;
+  await handler(req, response);
   return { ...response, reads };
 }
 
@@ -76,7 +77,7 @@ test('Tax stays refreshing through shared import and classification, then finish
   const finished = await request({ year, extraStore });
   assert.equal(finished.body.data.state, 'complete');
   assert.equal(finished.body.data.importProgress.active, false);
-  assert.equal(finished.body.data.importProgress.status, 'complete');
+  assert.equal(finished.body.data.importProgress.errorCode, 'tax_overview_missing');
   assert.deepEqual(finished.reads, ['business_profiles', 'business_profiles']);
 });
 
@@ -127,5 +128,20 @@ test('new completed classification does not revive an old import timeout', async
     tax_history_import_requests:[{business_id:BUSINESS,tax_year:2026,status:'failed',error_code:'57014',created_at:'2026-12-16T01:34:00Z'}],
     tax_classification_runs:[{business_id:BUSINESS,tax_year:2026,status:'completed',created_at:'2026-12-16T01:37:00Z'}],
   }});
-  assert.notEqual(res.body.data.importProgress.status,'failed');
+  assert.equal(res.body.data.importProgress.errorCode,'tax_overview_missing');
+});
+
+
+test('completed classification can queue its missing overview without importing or classifying again', async () => {
+  const extraStore={tax_workspace_projection_requests:[],tax_classification_runs:[{id:'finished-run',business_id:BUSINESS,tax_year:2026,status:'review_required'}]};
+  const res=await request({overviewOnly:true,extraStore});
+  assert.equal(res.statusCode,200,JSON.stringify(res.body));
+  assert.equal(res.body.data.workspaceStatus,'queued');
+  assert.equal(res.body.data.historyImportQueued,undefined);
+  assert.equal(extraStore.tax_workspace_projection_requests.length,1);
+});
+
+test('overview-only recovery does not publish while classification is running', async () => {
+  const res=await request({overviewOnly:true,extraStore:{tax_classification_runs:[{id:'running',business_id:BUSINESS,tax_year:2026,status:'running'}]}});
+  assert.equal(res.statusCode,409);
 });
