@@ -7,12 +7,13 @@ process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'test-only';
 process.env.STRIPE_MODE = 'test';
 const { default: router } = await import('../src/api/tax/taxWorkspace.routes.js');
 const BUSINESS = '11111111-1111-4111-8111-111111111111';
+const { qboEnvName } = await import('../src/utils/qboEnv.js');
 const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const handle = router.stack.find(layer => layer.route?.path === '/workspace' && layer.route.methods.get).route.stack[0].handle;
 
-async function request({ schemaError = false, claimedBusiness = BUSINESS, userId = USER } = {}) {
+async function request({ schemaError = false, claimedBusiness = BUSINESS, userId = USER, extraStore = {}, year = 2026 } = {}) {
   const reads = [];
-  const store = { business_profiles: [{ id: BUSINESS, user_id: USER }], business_billing: [{ business_id: BUSINESS, subscription_status_test: 'active' }], tax_workspace_projections: [], tax_history_import_requests: [] };
+  const store = { business_profiles: [{ id: BUSINESS, user_id: USER }], business_billing: [{ business_id: BUSINESS, subscription_status_test: 'active' }], tax_workspace_projections: [], tax_history_import_requests: [], ...extraStore };
   const db = { ...(schemaError ? {} : { store }), from(table) {
     reads.push(table);
     let rows = [...(store[table] || [])];
@@ -24,7 +25,7 @@ async function request({ schemaError = false, claimedBusiness = BUSINESS, userId
       order() { return this; }, limit(count) { rows = rows.slice(0, count); return this; },
       maybeSingle: async () => result(true), then(resolve) { return Promise.resolve(result(false)).then(resolve); } };
   } };
-  const req = Object.assign(new EventEmitter(), { query: { businessId: claimedBusiness, year: 2026, projectionVersion: 'tax-workspace-v2' },
+  const req = Object.assign(new EventEmitter(), { query: { businessId: claimedBusiness, year, projectionVersion: 'tax-workspace-v2' },
     auth: userId ? { userId } : {}, headers: {}, app: { locals: { supabase: db } } });
   const response = { statusCode: 200, set() { return this; }, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
   await handle(req, response);
@@ -53,4 +54,28 @@ test('missing database schema remains a real unavailable response, not a fabrica
   assert.equal(res.statusCode, 503);
   assert.equal(res.body.ok, false);
   assert.notEqual(res.body.error, 'projection_unavailable');
+});
+
+
+test('Tax stays refreshing through shared import and classification, then finishes without a write', async () => {
+  const year = new Date().getUTCFullYear();
+  const shared = { id: 'import-1', business_id: BUSINESS, qbo_env: qboEnvName,
+    job_type: 'transaction_history_import', status: 'running', started_at: new Date().toISOString(),
+    result_details: [{ stage: 'transactions', completed: 2, total: 8, realm_id: 'realm-a' }] };
+  const extraStore = { quickbooks_tokens: [{ business_id: BUSINESS, qbo_env: qboEnvName, realm_id: 'realm-a' }], qbo_backfill_jobs: [shared] };
+  const importing = await request({ year, extraStore });
+  assert.equal(importing.statusCode, 200);
+  assert.equal(importing.body.data.state, 'refreshing');
+  assert.equal(importing.body.data.importProgress.stage, 'transactions');
+  shared.status = 'completed';
+  extraStore.tax_classification_runs = [{ business_id: BUSINESS, tax_year: year, status: 'running' }];
+  const classifying = await request({ year, extraStore });
+  assert.equal(classifying.body.data.state, 'refreshing');
+  assert.equal(classifying.body.data.importProgress.stage, 'tax_classification');
+  extraStore.tax_classification_runs[0].status = 'completed';
+  const finished = await request({ year, extraStore });
+  assert.equal(finished.body.data.state, 'complete');
+  assert.equal(finished.body.data.importProgress.active, false);
+  assert.equal(finished.body.data.importProgress.status, 'complete');
+  assert.deepEqual(finished.reads, ['business_profiles', 'business_profiles']);
 });

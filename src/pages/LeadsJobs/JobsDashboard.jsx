@@ -1,3 +1,5 @@
+import QuickBooksImportProgress from "../../components/common/QuickBooksImportProgress.jsx";
+import useQuickBooksImportProgress from "../../hooks/useQuickBooksImportProgress.js";
 import { historyStartDate } from "../../utils/jobCostingHistory.js";
 import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 import { readModuleSnapshot, writeModuleSnapshot, invalidateModuleSnapshots, moduleSessionIdentity } from '../../services/modules/moduleSessionCache.js';
@@ -7943,6 +7945,15 @@ function JobCostingPage({ businessId, usingDemo, readOnly = false, allowTransact
     : 0;
   const pickerRoleMeta = assignmentPickerTxn ? getTransactionRoleMeta(assignmentPickerTxn) : null;
 
+  const historyImport = useQuickBooksImportProgress({ businessId, enabled: !usingDemo && Boolean(businessId),
+    onComplete: () => Promise.all([loadJobCosting(), loadJobCandidates()]) });
+  if (historyImport.progress?.active && !transactions.length && !jobs.length) {
+    return <div className="mx-auto w-full max-w-[1180px] px-4 pb-28">
+      <ModuleHeader module="jobs" title="Job Costing" subtitle="Your QuickBooks transaction history is being prepared." />
+      <QuickBooksImportProgress progress={historyImport.progress} onRetry={historyImport.checkAgain} />
+    </div>;
+  }
+
   return (
     <div className="w-full px-3 pb-28 pt-0 md:px-4">
       <div className="mx-auto max-w-[1180px] space-y-4">
@@ -7954,11 +7965,12 @@ function JobCostingPage({ businessId, usingDemo, readOnly = false, allowTransact
           />
         </div>
 
+        <QuickBooksImportProgress progress={historyImport.progress} compact onRetry={historyImport.checkAgain} />
         {error ? (
           <div className="rounded-[18px] border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">{error}</div>
         ) : null}
 
-        <div className="-mt-16 sm:-mt-20 lg:-mt-24">
+        <div className={historyImport.progress?.active || ["failed", "interrupted", "unavailable"].includes(historyImport.progress?.status) ? "mt-4" : "-mt-16 sm:-mt-20 lg:-mt-24"}>
           <JobAssignmentBoard
             transactions={transactions}
             jobs={currentJobRows}

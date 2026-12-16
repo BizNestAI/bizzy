@@ -1,3 +1,4 @@
+import QuickBooksImportProgress from "../../components/common/QuickBooksImportProgress.jsx";
 import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 import { separateMileageMatrixRows } from "./separateMileageMatrixRows.js";
 import { groupDeductionRules } from "./deductionRulesPresentation.js";
@@ -886,6 +887,9 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
     });
   }, [matrix]);
 
+  if (deductions.importProgress?.active && !Number(deductions.workspaceProjection?.evaluatedTransactionCount || 0)) {
+    return <QuickBooksImportProgress progress={deductions.importProgress} />;
+  }
   if (showOpeningAnimation) return <DeductionsLoadingState year={year} />;
 
   return (
@@ -915,6 +919,7 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
         </div>
       </div>
 
+      <div className="mt-4"><QuickBooksImportProgress progress={deductions.importProgress} compact onRetry={refreshDeductions} /></div>
       {deductions.historyImportStatus === "failed" ? (
         <p role="status" className="mt-4 text-sm text-amber-100">
           QuickBooks history could not be refreshed. Your saved deductions are still available. Use Refresh / import QuickBooks to try again.

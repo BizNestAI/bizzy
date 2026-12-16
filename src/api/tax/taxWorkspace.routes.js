@@ -1,4 +1,5 @@
 import { enqueueTaxHistoryImport, getTaxHistoryImportStatus } from "../../services/tax/taxQboHistory.service.js";
+import { getTransactionImportProgress } from "../../services/quickbooks/qboTransactionImportProgress.js";
 import { refreshUnresolvedTaxPurchaseEvidence } from "../../services/tax/taxPurchaseEvidenceRefresh.service.js";
 import { hasAdminBookkeepingWriteCapability } from "../../services/adminBookkeepingAccess.js";
 import { Router } from "express";
@@ -85,11 +86,19 @@ router.get("/workspace", async (req, res) => {
     const projectionReadStartedAt = Date.now();
     const recordPromise = getLatestTaxWorkspaceProjection({ supabase: db, businessId, taxYear, projectionVersion })
       .finally(() => { stageTimings.projection = Date.now() - projectionReadStartedAt; });
-    const [savedRecord, refreshState, historyImportStatus] = await Promise.all([
+    const [savedRecord, refreshState, historyImportStatus, sharedImport] = await Promise.all([
       recordPromise,
       getTaxWorkspaceRefreshState({ supabase: db, businessId, taxYear }),
       getTaxHistoryImportStatus({ db, businessId, taxYear }),
+      getTransactionImportProgress({ db, businessId, taxYear, area: 'tax' }),
     ]);
+    const manualActive = ['pending', 'processing'].includes(historyImportStatus);
+    const preparingTax = refreshState === 'refreshing';
+    const importProgress = sharedImport.active ? sharedImport : manualActive
+      ? { active: true, status: 'running', stage: 'transactions', completed: 0, total: null }
+      : preparingTax ? { active: true, status: 'running', stage: 'tax_classification', completed: 0, total: null }
+        : historyImportStatus === 'failed' ? { active: false, status: 'failed', stage: 'transactions' }
+          : historyImportStatus === 'completed' ? { active: false, status: 'complete', stage: 'complete' } : sharedImport;
     const record = savedRecord || emptyTaxWorkspaceRecord({ businessId, taxYear, projectionVersion });
     const projection = !record.empty_bootstrap && projectionVersion === TAX_WORKSPACE_PROJECTION_VERSION
       ? await reconcileTaxWorkspaceProjection({
@@ -99,7 +108,8 @@ router.get("/workspace", async (req, res) => {
       })
       : record.projection_data;
     const response = {
-      state: refreshState,
+      state: importProgress.active ? 'refreshing' : refreshState,
+      importProgress,
       historyImportStatus,
       projectionId: record.id,
       projectionVersion: record.projection_version,

@@ -91,13 +91,14 @@ export async function getJobById(id) {
   return data || null;
 }
 
-export async function getLatestJob({ business_id, status = null }) {
+export async function getLatestJob({ business_id, status = null, job_type = "health_snapshot_backfill" }) {
   if (!business_id) throw new Error("business_id required");
   let query = supabase
     .from(TABLE)
     .select("*")
     .eq("business_id", business_id)
     .eq("qbo_env", qboEnvName);
+  query = query.eq("job_type", job_type);
   if (status) query = query.eq("status", status);
   const { data, error } = await query
     .order("started_at", { ascending: false, nullsLast: true })

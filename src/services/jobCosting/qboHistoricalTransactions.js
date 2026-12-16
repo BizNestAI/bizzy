@@ -1,3 +1,4 @@
+import { trackTransactionImport } from "../quickbooks/qboTransactionImportProgress.js";
 import { readQboHistoryEntity as queryAll } from "../quickbooks/qboHistoryRead.js";
 import { historyStartDate } from "../../utils/jobCostingHistory.js";
 export { historyStartDate } from "../../utils/jobCostingHistory.js";
@@ -65,10 +66,11 @@ export function normalizeHistoricalDocument({ businessId, realmId, entity, docum
 
 // Only GET requests reach QuickBooks. Persist completed entity snapshots locally;
 // a failed page never removes the previous successful history for that entity.
-export async function syncHistoricalJobTransactions({ businessId, db = defaultDb, now = new Date(), fetchImpl = fetch, transport = null, syncCandidates = runQboJobCostingSync, persistTaxHistory, publishTaxHistory } = {}) {
-  const run = async (accessToken, context) => {
+export async function syncHistoricalJobTransactions({ businessId, db = defaultDb, now = new Date(), fetchImpl = fetch, transport = null, syncCandidates = runQboJobCostingSync, persistTaxHistory, publishTaxHistory, trackImport = trackTransactionImport } = {}) {
+  const run = async (accessToken, context, onProgress) => {
     const realmId = transport?.realmId || context.realmId;
     if (!realmId) throw new Error('quickbooks_realm_id_missing');
+    await onProgress({ realm_id: String(realmId) });
     const startDate = [historyStartDate(365, now), `${now.getUTCFullYear()}-01-01`].sort()[0];
     const taxYear = now.getUTCFullYear();
     const { persistTaxHistoryEntity, publishImportedTaxHistory } = await import("../tax/taxQboHistory.service.js");
@@ -93,14 +95,18 @@ export async function syncHistoricalJobTransactions({ businessId, db = defaultDb
       if (error) throw error;
       imported += payload.length;
       await (persistTaxHistory || persistTaxHistoryEntity)({ db, businessId, realmId, taxYear, entity, documents, accounts, items, now });
+      await onProgress({ completed: HISTORICAL_ENTITIES.indexOf(entity) + 1 });
     }
+    await onProgress({ stage: "job_suggestions" });
     const candidates = await syncCandidates({ businessId, db, now, mode: 'backfill',
       qboTransport: { realmId, fetchAll: ({ entity }) => candidateDocuments[entity] || [] } });
     if (!candidates.ok) throw new Error('QuickBooks invoice job suggestions could not be refreshed');
+    await onProgress({ stage: "tax_preparation" });
     await (publishTaxHistory || publishImportedTaxHistory)({ db, businessId, taxYear });
     return { imported, startDate, endDate, candidates: candidates.jobCandidates };
   };
-  return transport ? run(null, {}) : withQuickBooksAuth(businessId, run);
+  return trackImport({ db, businessId, total: HISTORICAL_ENTITIES.length, run: onProgress =>
+    transport ? run(null, {}, onProgress) : withQuickBooksAuth(businessId, (token, context) => run(token, context, onProgress)) });
 }
 
 export async function fetchHistoricalJobTransactions({ businessId, db = defaultDb, startDate = null, today = new Date().toISOString().slice(0, 10), includeInactive = false }) {

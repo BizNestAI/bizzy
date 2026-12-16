@@ -1,4 +1,6 @@
 import { syncHistoricalJobTransactions } from "../../services/jobCosting/qboHistoricalTransactions.js";
+import { getTransactionImportProgress } from "../../services/quickbooks/qboTransactionImportProgress.js";
+import { assertTaxBusinessAccess } from "../tax/taxRouteUtils.js";
 /* global process */
 import express from "express";
 import { supabase } from "../../services/supabaseAdmin.js"; // your existing helper
@@ -2340,6 +2342,22 @@ async function handleHistoricalTransactionsSync(req, res) {
   }
 }
 
+async function handleTransactionImportStatus(req, res) {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const businessId = ensureBusinessId(req, res);
+    if (!businessId) return;
+    const db = req.app?.locals?.supabase || supabase;
+    if (req.tenantContext?.businessId && String(req.tenantContext.businessId) !== String(businessId)) {
+      return res.status(403).json({ ok: false, error: 'business_scope_conflict' });
+    }
+    await assertTaxBusinessAccess({ req, businessId, supabase: db });
+    return res.json({ ok: true, progress: await getTransactionImportProgress({ db, businessId }) });
+  } catch (error) {
+    return res.status(error?.status || 503).json({ ok: false, error: 'import_status_unavailable', message: 'Import progress is temporarily unavailable.' });
+  }
+}
+
 async function handleQboJobCostingSync(req, res) {
   try {
     const businessId = ensureBusinessId(req, res);
@@ -2943,6 +2961,7 @@ router.delete("/jobs/:jobId/manual", requireRouteAuth, handleManualJobDelete);
 router.delete("/job-costing/jobs/:jobId/manual", requireRouteAuth, handleManualJobDelete);
 router.delete("/jobs/:jobId", requireRouteAuth, handleJobBucketDelete);
 router.delete("/job-costing/jobs/:jobId", requireRouteAuth, handleJobBucketDelete);
+router.get("/job-costing/history/status", requireRouteAuth, handleTransactionImportStatus);
 router.post("/job-costing/history/sync", requireRouteAuth, highCostJobRouteRateLimit, handleHistoricalTransactionsSync);
 router.post("/qbo/job-costing/sync", requireRouteAuth, highCostJobRouteRateLimit, handleQboJobCostingSync);
 router.post("/job-costing/qbo/sync", requireRouteAuth, highCostJobRouteRateLimit, handleQboJobCostingSync);

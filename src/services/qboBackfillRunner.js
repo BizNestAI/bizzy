@@ -242,14 +242,6 @@ export async function runQboBackfill({
   const finalDetails = expectedMonths.map((month) => details.find((row) => row.month === month) || { month, status: "failed", error: "month_not_attempted" });
   const finalCounts = countResults(finalDetails);
   const finalStatus = finalJobStatus({ counts: finalCounts, expectedTotal: expectedMonths.length });
-  await persistJobProgress({
-    jobId,
-    expectedMonths,
-    details: finalDetails,
-    currentMonth: padMonthKey(anchorParts.year, anchorParts.month),
-    status: finalStatus,
-    finished: true,
-  });
   if (finalStatus === "completed") {
     await ensureForecastV1Run({ businessId: business_id, reason: "backfill" }).catch((err) => {
       console.warn("[QBO BACKFILL] forecast_v1 generation skipped", err?.message || err);
@@ -259,6 +251,15 @@ export async function runQboBackfill({
   // bank-feed start date. Provider requests here only read accounting documents.
   await syncHistoricalJobTransactions({ businessId: business_id }).catch(async (error) => {
     await appendLog({ id: jobId, message: `[QBO BACKFILL] Job Costing history import failed: ${error.message}` });
+  });
+  // Keep onboarding active through its transaction-level phase.
+  await persistJobProgress({
+    jobId,
+    expectedMonths,
+    details: finalDetails,
+    currentMonth: padMonthKey(anchorParts.year, anchorParts.month),
+    status: finalStatus,
+    finished: true,
   });
 }
 

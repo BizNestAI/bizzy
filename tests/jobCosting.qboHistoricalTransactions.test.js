@@ -55,7 +55,7 @@ test('history import uses the inclusive 365 day window and refreshes invoice sug
   const calls = [], saves = [];
   let candidatesCalled = false, taxPublished = false;
   const taxEntities = [];
-  const result = await syncHistoricalJobTransactions({ businessId: 'business', now,
+  const result = await syncHistoricalJobTransactions({ businessId: 'business', now, trackImport: ({run}) => run(async () => {}),
     db: { rpc: async (name, args) => { saves.push({ name, args }); return { error: null }; } },
     transport: { realmId: 'realm', fetchAll: async request => {
       calls.push(request);
@@ -84,7 +84,7 @@ test('history import uses the inclusive 365 day window and refreshes invoice sug
 
 test('failed provider entity read does not replace its last good history', async () => {
   let writes = 0;
-  await assert.rejects(syncHistoricalJobTransactions({ businessId: 'business', now,
+  await assert.rejects(syncHistoricalJobTransactions({ businessId: 'business', now, trackImport: ({run}) => run(async () => {}),
     transport: { realmId: 'realm', fetchAll: async ({ entity }) => { if (entity === 'Invoice') throw new Error('provider unavailable'); return []; } },
     db: { rpc: async () => { writes++; return { error: null }; } },
   }), /provider unavailable/);
