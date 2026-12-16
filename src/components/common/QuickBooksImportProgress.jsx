@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { importProgressTiming, recordImportProgress } from '../../utils/importProgressTiming.js';
 import { RefreshCcw, AlertTriangle } from 'lucide-react';
 
 const stages = {
@@ -5,14 +7,29 @@ const stages = {
   transactions: ['Importing QuickBooks transactions', 'Bringing in your posted transaction history. This page will update automatically when it is ready.'],
   job_suggestions: ['Preparing your jobs', 'Finding invoice-based job suggestions and finishing your transaction history.'],
   tax_preparation: ['Preparing your deductions', 'Your expenses are imported. Tax classification is being prepared.'],
+  tax_overview: ['Preparing your deductions overview', 'Classification is complete. We are finishing your deductions overview.'],
   tax_classification: ['Classifying your expenses', 'Applying tax categories and preparing your deductions overview. This page will update automatically.'],
 };
 
 export default function QuickBooksImportProgress({ progress, compact = false, onRetry, retryLabel = 'Check again' }) {
+  const [now, setNow] = useState(Date.now);
+  const [history, setHistory] = useState(null);
+  useEffect(() => {
+    const at = Date.now();
+    setNow(at);
+    setHistory(previous => recordImportProgress(previous, progress, at));
+  }, [progress]);
+  useEffect(() => {
+    if (!progress?.active) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [progress?.active]);
+  const currentKey = recordImportProgress(null, progress, now).key;
+  const timing = importProgressTiming(progress, history?.key === currentKey ? history.samples : [], now);
   if (!progress || (!progress.active && !['failed', 'interrupted', 'unavailable'].includes(progress.status))) return null;
   const failed = !progress.active;
   const failureDescription = progress.stage === 'tax_classification'
-    ? 'Your history was imported, but expense classification did not finish. Your saved deductions are retained. Use Refresh / import QuickBooks to retry.'
+    ? 'Your transactions are saved, but expense classification did not finish. Your saved deductions are retained.'
     : progress.errorCode === 'tax_profile_required'
     ? 'Your transactions were imported. Complete your business tax profile before classification can begin.'
     : progress.stage === 'classification_handoff'
@@ -21,7 +38,7 @@ export default function QuickBooksImportProgress({ progress, compact = false, on
         ? 'A database query timed out while preparing your history. Saved data is retained. Use Refresh / import QuickBooks to retry.'
         : 'The import did not finish. Your saved data is still available. Use Refresh / import QuickBooks to retry.';
   const [title, description] = failed
-    ? ['QuickBooks import needs attention', progress.status === 'unavailable' ? 'We could not check import progress. Your saved data is still available.' : failureDescription]
+    ? [progress.stage === 'tax_classification' ? 'Expense classification needs attention' : 'QuickBooks import needs attention', progress.status === 'unavailable' ? 'We could not check import progress. Your saved data is still available.' : failureDescription]
     : stages[progress.stage] || stages.transactions;
   const hasCount = Number(progress.total) > 0 && Number.isFinite(Number(progress.completed));
   const completed = Math.max(0, Math.min(Number(progress.completed) || 0, Number(progress.total) || 0));
@@ -37,12 +54,21 @@ export default function QuickBooksImportProgress({ progress, compact = false, on
           <p className="mt-1 text-sm leading-relaxed text-white/55">{description}</p>
           {progress.active && hasCount ? (
             <div className="mt-4">
-              <div role="progressbar" aria-label="QuickBooks import steps" aria-valuemin={0} aria-valuemax={Number(progress.total)} aria-valuenow={completed} className="h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div role="progressbar" aria-label={progress.unit === 'transactions' ? 'Expense classification progress' : 'QuickBooks import steps'} aria-valuemin={0} aria-valuemax={Number(progress.total)} aria-valuenow={completed} className="h-1.5 overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full bg-emerald-300/75 transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${100 * completed / Number(progress.total)}%` }} />
               </div>
-              <p className="mt-2 text-xs text-white/40">{completed} of {Number(progress.total)} import steps completed</p>
+              <p className="mt-2 text-xs text-white/40">{completed.toLocaleString()} of {Number(progress.total).toLocaleString()} {progress.unit === 'transactions' ? 'transactions processed' : 'import steps completed'}</p>
             </div>
           ) : null}
+          {progress.active ? <div className="mt-4 space-y-2 text-sm leading-relaxed text-white/60">
+            {timing.elapsedMinutes !== null ? <p>{timing.elapsedMinutes < 1 ? 'Started just now' : `${timing.elapsedMinutes} minutes elapsed`}</p> : null}
+            <p>{timing.delayed
+              ? 'Processing is taking longer than expected. A reliable time estimate is not available yet.'
+              : timing.estimate ? `Estimated classification time remaining: ${timing.estimate}. This estimate updates as processing continues.`
+                : progress.stage === 'tax_overview' ? 'Finishing the overview. A time estimate is not available for this final step.'
+                  : 'Large histories can take tens of minutes. We’ll estimate the remaining time once enough progress is available.'}</p>
+            <p className="text-emerald-100/75">You can leave this page or close the tab. Processing continues in the background.</p>
+          </div> : null}
           {failed && onRetry ? <button type="button" onClick={onRetry} className="mt-3 rounded-full border border-white/15 px-3 py-1 text-xs text-white/80 hover:bg-white/10">{retryLabel}</button> : null}
         </div>
       </div>

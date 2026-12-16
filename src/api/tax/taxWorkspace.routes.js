@@ -96,14 +96,30 @@ router.get("/workspace", async (req, res) => {
     const historyImportStatus = historyImport?.status || null;
     const manualActive = ['pending', 'processing'].includes(historyImportStatus);
     const preparingTax = refreshState === 'refreshing';
-    const classificationFailed = ['failed', 'dead_letter'].includes(classification?.status)
-      && (!historyImport?.created_at || String(classification.created_at) >= String(historyImport.created_at));
-    const importProgress = sharedImport.active ? sharedImport : manualActive
+    const classificationIsNewer = classification && (!historyImport?.created_at
+      || Date.parse(classification.created_at) >= Date.parse(historyImport.created_at));
+    const classificationFailed = ['failed', 'dead_letter'].includes(classification?.status) && classificationIsNewer;
+    const historyFailureIsCurrent = historyImportStatus === 'failed' && !(classificationIsNewer
+      && ['queued', 'running', 'completed', 'review_required'].includes(classification.status));
+    let importProgress = sharedImport.active ? sharedImport : manualActive
       ? { active: true, status: 'running', stage: historyImport?.stage === 'classification_handoff' ? 'tax_classification' : 'transactions', completed: 0, total: null }
-      : preparingTax ? { active: true, status: 'running', stage: 'tax_classification', completed: 0, total: null }
-        : historyImportStatus === 'failed' ? { active: false, status: 'failed', stage: historyImport?.failure_stage || historyImport?.stage || 'transactions', errorCode: historyImport?.error_code || null }
-          : classificationFailed ? { active: false, status: 'failed', stage: 'tax_classification', errorCode: 'tax_classification_failed' }
+      : classificationFailed ? { active: false, status: 'failed', stage: 'tax_classification', errorCode: classification.last_error_code || 'tax_classification_failed' }
+        : preparingTax ? { active: true, status: 'running', stage: 'tax_classification', completed: 0, total: null }
+          : historyFailureIsCurrent ? { active: false, status: 'failed', stage: historyImport?.failure_stage || historyImport?.stage || 'transactions', errorCode: historyImport?.error_code || null }
           : historyImportStatus === 'completed' ? { active: false, status: 'complete', stage: 'complete' } : sharedImport;
+    if (importProgress.active && importProgress.stage === 'tax_classification') {
+      if (['queued', 'running'].includes(classification?.status)) {
+        const total = Math.max(0, Number(classification.total_eligible) || 0);
+        importProgress = { ...importProgress, jobId: classification.id, unit: 'transactions',
+          completed: Math.min(total, Math.max(0, Number(classification.processed_count) || 0)), total: total || null,
+          startedAt: classification.started_at || classification.created_at,
+          updatedAt: classification.updated_at || classification.heartbeat_at,
+          attempt: Number(classification.attempt_count) || 0, failedCount: Number(classification.failed_count) || 0,
+          queued: classification.status === 'queued' };
+      } else if (classification && ['completed', 'review_required'].includes(classification.status)) {
+        importProgress = { ...importProgress, stage: 'tax_overview', startedAt: classification.started_at || classification.created_at };
+      }
+    }
     const record = savedRecord || emptyTaxWorkspaceRecord({ businessId, taxYear, projectionVersion });
     const projection = !record.empty_bootstrap && projectionVersion === TAX_WORKSPACE_PROJECTION_VERSION
       ? await reconcileTaxWorkspaceProjection({

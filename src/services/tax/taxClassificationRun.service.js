@@ -1,3 +1,4 @@
+import { boundedIdChunks } from './boundedPostgrestIds.js';
 import { withTaxSourceReadScope } from "./taxSourceReadScope.js";
 import { createHash } from "node:crypto";
 import {
@@ -253,10 +254,14 @@ export async function updateTaxClassificationRunItems({ supabase, runId, transac
     }
     return updated;
   }
-  const { data, error } = await supabase.from("tax_classification_run_items").update(safePatch)
-    .eq("run_id", runId).in("stable_transaction_id", ids).select("id,stable_transaction_id,lifecycle_state,attempt_count,next_retry_at,completed_at");
-  if (error) throw error;
-  return data || [];
+  const updated = [];
+  for (const chunk of boundedIdChunks(ids)) {
+    const { data, error } = await supabase.from("tax_classification_run_items").update(safePatch)
+      .eq("run_id", runId).in("stable_transaction_id", chunk).select("id,stable_transaction_id,lifecycle_state,attempt_count,next_retry_at,completed_at");
+    if (error) throw error;
+    updated.push(...(data || []));
+  }
+  return updated;
 }
 
 function insertMemoryRunItems({ supabase, run, rows, now }) {
@@ -277,6 +282,8 @@ function insertMemoryRunItems({ supabase, run, rows, now }) {
     });
   }
   run.metadata = { ...(run.metadata || {}), exact_membership: true };
+  const stored = (supabase.store.tax_classification_runs || []).find(row => row.id === run.id);
+  if (stored) stored.metadata = { ...(stored.metadata || {}), exact_membership: true };
 }
 
 export async function getActiveTaxClassificationRun({

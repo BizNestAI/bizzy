@@ -887,6 +887,28 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
     });
   }, [matrix]);
 
+  const [classificationRetry, setClassificationRetry] = useState({ pending: false, error: null, scope: null });
+  const classificationRetryScope = `${businessId}:${year}`;
+  const retryClassification = async () => {
+    if (classificationRetry.scope === classificationRetryScope && classificationRetry.pending) return;
+    setClassificationRetry({ pending: true, error: null, scope: classificationRetryScope });
+    try { await deductions.prepareDeductions(); await deductions.refetch(); }
+    catch { setClassificationRetry(current => current.scope === classificationRetryScope
+      ? { ...current, error: 'Classification could not be queued. Please try again.' } : current); }
+    finally { setClassificationRetry(current => current.scope === classificationRetryScope ? { ...current, pending: false } : current); }
+  };
+  if (deductions.importProgress?.status === 'failed' && deductions.importProgress?.stage === 'tax_classification'
+      && !Number(deductions.workspaceProjection?.evaluatedTransactionCount || 0)) {
+    return <div className="space-y-4">
+      <QuickBooksImportProgress progress={deductions.importProgress} />
+      <p className="text-sm text-white/60">Your transactions are saved. The deductions overview will appear after classification finishes.</p>
+      {!readOnly ? <button type="button" className="rounded-full border border-emerald-200/30 px-4 py-2 text-sm text-emerald-100"
+        disabled={classificationRetry.scope === classificationRetryScope && classificationRetry.pending} onClick={retryClassification}>
+        {classificationRetry.scope === classificationRetryScope && classificationRetry.pending ? 'Queuing classification…' : 'Retry classification'}
+      </button> : null}
+      {classificationRetry.scope === classificationRetryScope && classificationRetry.error ? <p role="alert" className="text-sm text-amber-100">{classificationRetry.error}</p> : null}
+    </div>;
+  }
   if (deductions.importProgress?.active && !Number(deductions.workspaceProjection?.evaluatedTransactionCount || 0)) {
     return <QuickBooksImportProgress progress={deductions.importProgress} />;
   }
@@ -919,8 +941,9 @@ export function TaxDashboardDeductions({ businessId, year, readOnly = false, que
         </div>
       </div>
 
-      <div className="mt-4"><QuickBooksImportProgress progress={deductions.importProgress} compact onRetry={refreshDeductions} retryLabel="Retry import" /></div>
-      {deductions.historyImportStatus === "failed" && deductions.importProgress?.status !== "failed" ? (
+      <div className="mt-4"><QuickBooksImportProgress progress={deductions.importProgress} compact onRetry={deductions.importProgress?.stage === 'tax_classification' ? retryClassification : refreshDeductions}
+        retryLabel={deductions.importProgress?.stage === 'tax_classification' ? 'Retry classification' : 'Retry import'} /></div>
+      {deductions.historyImportStatus === "failed" && !deductions.importProgress ? (
         <p role="status" className="mt-4 text-sm text-amber-100">
           QuickBooks history could not be refreshed. Your saved deductions are still available. Use Refresh / import QuickBooks to try again.
         </p>

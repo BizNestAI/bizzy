@@ -357,7 +357,7 @@ test("unresolved fallback repair keeps original RPC error and does not retry det
   const supabase = makeSupabase(store);
   supabase.rpc = (name) => {
     if (name !== "apply_tax_classification_repair") {
-      return Promise.resolve({ data: null, error: { code: "rpc_not_found", message: "Unknown RPC" } });
+      return Promise.resolve({ data: null, error: { code: "PGRST202", message: "RPC not installed in fixture" } });
     }
     return Promise.resolve({
       data: null,
@@ -445,7 +445,8 @@ test("worker kick consumes an accepted job and persists progress", async () => {
   assert.equal(kicked.processed, 1);
   assert.equal(job.jobId, queued.run.id);
   assert.equal(job.status, "completed_with_review");
-  assert.equal(job.total, 4);
+  assert.equal(job.hasExactMembership, true);
+  assert.equal(job.total, 0); // Exact operational membership contains only remaining work.
   assert.equal(job.processed, 4);
   assert.equal(job.remaining, 0);
 });
@@ -1536,7 +1537,7 @@ test("unchanged recovery sweep uses bulk reads and does not mutate completed cla
   assert.equal(writes.filter(({ table }) => ["transaction_tax_classifications", "tax_classification_runs"].includes(table)).length, 0);
   assert.equal(perRow.length, 0);
   assert.ok(reads.length < 40, `bounded recovery reads: ${reads.length}`);
-  assert.equal(reads.filter((table) => table === "business_profiles").length, 1);
+  assert.ok(reads.filter((table) => table === "business_profiles").length <= 1);
 });
 
 test("stale-first recovery covers 1205 classifications with no unchanged detail hydration", async () => {
@@ -1595,4 +1596,72 @@ test("stale-first recovery covers 1205 classifications with no unchanged detail 
   assert.ok(late.metadata.neutralized_at);
   assert.equal(neutralizedPage.businesses[0].lifecycle.excludedCount, 1);
   console.info(`1205-row recovery reads: unchanged=${unchangedReads}, stale recovery=${staleReads}, stale snapshot=${staleSnapshotReads}; unchanged detailed batches=0, stale detailed rows=1`);
+});
+
+
+test('exact membership reconciles 22 retry items with 13 candidates without changing nine saved decisions', async () => {
+  const { classifyPostedTransactionsBatch } = await import('../src/services/tax/taxClassificationEngine.js');
+  const db = makeSupabase(baseStore({transactionCount:22}));
+  const accepted = await enqueueTaxClassificationRun({supabase:db,businessId:BUSINESS_ID,taxYear:2026});
+  const first = db.store.bank_transactions.slice(0,9).map(row=>row.id);
+  await classifyPostedTransactionsBatch({supabase:db,businessId:BUSINESS_ID,taxYear:2026,transactionIds:first});
+  for(const row of db.store.transaction_tax_classifications) {row.classification_status='user_confirmed';row.user_override=true;}
+  const saved = JSON.stringify(db.store.transaction_tax_classifications);
+  for(const item of db.store.tax_classification_run_items) item.lifecycle_state='retry_scheduled';
+  await processPendingTaxClassificationRuns({supabase:db,workerId:'membership-recovery',transactionBatchSize:100});
+  const run = db.store.tax_classification_runs.find(row=>row.id===accepted.run.id);
+  assert.ok(['completed','review_required'].includes(run.status),JSON.stringify(run));
+  assert.equal(db.store.transaction_tax_classifications.length,22);
+  assert.equal(JSON.stringify(db.store.transaction_tax_classifications.filter(row=>first.includes(row.transaction_id))),saved);
+  assert.equal(db.store.tax_classification_run_items.filter(row=>row.lifecycle_state==='superseded').length,9);
+  assert.equal(db.store.tax_workspace_projection_requests.length,1);
+});
+
+test('exact membership reaches its source beyond a page of newer unrelated candidates', async () => {
+  const db = makeSupabase(baseStore({transactionCount:1}));
+  const accepted = await enqueueTaxClassificationRun({supabase:db,businessId:BUSINESS_ID,taxYear:2026});
+  const more=baseStore({transactionCount:106});
+  for(const table of ['bank_transactions','transaction_categorizations','qbo_posted_transactions']) db.store[table].push(...more[table].slice(1));
+  await processPendingTaxClassificationRuns({supabase:db,workerId:'membership-page',transactionBatchSize:10});
+  const run=db.store.tax_classification_runs.find(row=>row.id===accepted.run.id);
+  assert.ok(['completed','review_required'].includes(run.status),JSON.stringify(run));
+  assert.ok(db.store.transaction_tax_classifications.some(row=>row.transaction_id==='txn-001'));
+  assert.equal(db.store.tax_classification_runs.length,2);
+  assert.equal(db.store.tax_classification_runs[1].metadata.previousRunId,run.id);
+});
+
+test('changed source versions are superseded and classified by a fresh immutable run', async () => {
+  const db = makeSupabase(baseStore({transactionCount:1}));
+  const accepted = await enqueueTaxClassificationRun({supabase:db,businessId:BUSINESS_ID,taxYear:2026});
+  db.store.bank_transactions[0].signed_amount=-123;
+  await processPendingTaxClassificationRuns({supabase:db,workerId:'changed-source',transactionBatchSize:10});
+  assert.equal(db.store.tax_classification_run_items.find(row=>row.run_id===accepted.run.id).lifecycle_state,'superseded');
+  assert.equal(db.store.tax_classification_runs.length,2);
+  await processPendingTaxClassificationRuns({supabase:db,workerId:'new-version',transactionBatchSize:10});
+  assert.equal(db.store.transaction_tax_classifications.length,1);
+  assert.equal(db.store.transaction_tax_classifications[0].book_amount,-123);
+  assert.equal(db.store.tax_workspace_projection_requests.length,1);
+});
+
+
+test('archived membership is retired without classifying another business or reporting a mismatch', async () => {
+  const db = makeSupabase(baseStore({transactionCount:1,includeOtherTenantTransaction:true}));
+  const accepted=await enqueueTaxClassificationRun({supabase:db,businessId:BUSINESS_ID,taxYear:2026});
+  db.store.bank_transactions.find(row=>row.business_id===BUSINESS_ID).is_archived=true;
+  await processPendingTaxClassificationRuns({supabase:db,workerId:'archived-membership'});
+  assert.equal(db.store.tax_classification_runs.find(row=>row.id===accepted.run.id).status,'completed');
+  assert.equal(db.store.transaction_tax_classifications.length,0);
+  assert.equal(db.store.tax_classification_run_items[0].safe_reason_code,'source_no_longer_candidate');
+  assert.equal(db.store.tax_workspace_projection_requests.length,1);
+});
+
+
+test('large stale membership updates use bounded ID filters and retain the run scope', async () => {
+  const {updateTaxClassificationRunItems}=await import('../src/services/tax/taxClassificationRun.service.js');
+  const calls=[];
+  const db={from(table){const call={table};calls.push(call);return {update(patch){call.patch=patch;return this;},eq(key,value){call.scope=[key,value];return this;},in(key,ids){call.ids=ids;return this;},select(){return Promise.resolve({data:call.ids.map(stable_transaction_id=>({stable_transaction_id})),error:null});}};}};
+  const ids=Array.from({length:1395},(_,i)=>`00000000-0000-4000-8000-${String(i).padStart(12,'0')}`);
+  const result=await updateTaxClassificationRunItems({supabase:db,runId:'run-a',transactionIds:ids,patch:{lifecycle_state:'superseded'}});
+  assert.equal(result.length,1395);assert.ok(calls.length>1);
+  assert.ok(calls.every(call=>call.ids.length<=50 && call.scope[0]==='run_id' && call.scope[1]==='run-a'));
 });

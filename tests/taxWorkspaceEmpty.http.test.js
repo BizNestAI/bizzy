@@ -99,3 +99,33 @@ test('a failed downstream classifier is not presented as a completed import', as
   assert.equal(res.body.data.importProgress.status, 'failed');
   assert.equal(res.body.data.importProgress.stage, 'tax_classification');
 });
+
+
+test('active classifier exposes bounded transaction progress and timing without source scans', async () => {
+  const res = await request({extraStore:{tax_classification_runs:[{
+    id:'run-a',business_id:BUSINESS,tax_year:2026,status:'running',total_eligible:1395,processed_count:664,
+    queued_count:740,attempt_count:3,failed_count:0,started_at:'2026-12-16T01:37:00Z',updated_at:'2026-12-16T02:20:00Z',
+  }]}});
+  const p = res.body.data.importProgress;
+  assert.equal(p.completed,664); assert.equal(p.total,1395); assert.equal(p.unit,'transactions');
+  assert.equal(p.attempt,3); assert.equal(p.jobId,'run-a'); assert.equal(p.startedAt,'2026-12-16T01:37:00Z');
+  assert.deepEqual(res.reads,['business_profiles','business_profiles']);
+});
+
+
+test('new classification mismatch takes precedence over stale import timeout', async () => {
+  const res=await request({extraStore:{
+    tax_history_import_requests:[{business_id:BUSINESS,tax_year:2026,status:'failed',error_code:'57014',created_at:'2026-12-16T01:34:00Z'}],
+    tax_classification_runs:[{business_id:BUSINESS,tax_year:2026,status:'failed',last_error_code:'candidate_snapshot_mismatch',created_at:'2026-12-16T01:37:00Z'}],
+  }});
+  assert.equal(res.body.data.importProgress.stage,'tax_classification');
+  assert.equal(res.body.data.importProgress.errorCode,'candidate_snapshot_mismatch');
+});
+
+test('new completed classification does not revive an old import timeout', async () => {
+  const res=await request({extraStore:{
+    tax_history_import_requests:[{business_id:BUSINESS,tax_year:2026,status:'failed',error_code:'57014',created_at:'2026-12-16T01:34:00Z'}],
+    tax_classification_runs:[{business_id:BUSINESS,tax_year:2026,status:'completed',created_at:'2026-12-16T01:37:00Z'}],
+  }});
+  assert.notEqual(res.body.data.importProgress.status,'failed');
+});

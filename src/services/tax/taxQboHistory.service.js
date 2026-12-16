@@ -107,7 +107,7 @@ export async function getTaxHistoryClassificationStatus({ db, businessId, taxYea
   if (db.store) return [...(db.store.tax_classification_runs || [])]
     .filter(row => row.business_id === businessId && Number(row.tax_year) === Number(taxYear))
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
-  const { data, error } = await db.from('tax_classification_runs').select('status,created_at')
+  const { data, error } = await db.from('tax_classification_runs').select('id,status,last_error_code,created_at,started_at,updated_at,heartbeat_at,total_eligible,processed_count,queued_count,attempt_count,failed_count')
     .eq('business_id', businessId).eq('tax_year', Number(taxYear)).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw error;
   return data;

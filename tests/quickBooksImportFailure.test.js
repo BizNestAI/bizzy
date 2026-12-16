@@ -16,5 +16,12 @@ test('failure copy distinguishes saved history awaiting classification and does 
     assert.doesNotMatch(markup, /Check the connection|animate-spin/);
     assert.match(markup, /aria-busy="false"/);
     assert.equal(renderToStaticMarkup(createElement(Progress, {progress:{active:false,status:'complete'}})), '');
+    const active = renderToStaticMarkup(createElement(Progress, {progress:{active:true,stage:'tax_classification',unit:'transactions',total:1395,completed:664,startedAt:new Date(Date.now()-12*60000).toISOString(),attempt:3}}));
+    assert.match(active,/664 of 1,395 transactions processed/);
+    assert.match(active,/12 minutes elapsed/);
+    assert.match(active,/reliable time estimate is not available/);
+    assert.match(active,/leave this page or close the tab/);
+    assert.doesNotMatch(active,/Estimated classification time remaining:/);
+
   } finally { await server.close(); }
 });

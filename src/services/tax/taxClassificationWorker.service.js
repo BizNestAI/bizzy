@@ -20,7 +20,7 @@ import {
 } from "./taxClassificationRun.service.js";
 import { classifyPostedTransactionsBatch } from "./taxClassificationEngine.js";
 import { repairUnresolvedFallbackClassifications } from "./taxClassificationFallbackRepair.service.js";
-import { listUnclassifiedPostedTransactions } from "./taxPostedTransaction.repository.js";
+import { getTaxClassificationSourceSnapshot, listUnclassifiedPostedTransactions } from "./taxPostedTransaction.repository.js";
 import { listDeductionRules } from "./taxDeductionRule.repository.js";
 import { getTaxProfile } from "./taxProfile.service.js";
 import { evaluateTaxCalculationPrerequisites } from "./taxCalculationPrerequisites.service.js";
@@ -220,10 +220,6 @@ export async function processOneTaxClassificationRun({ supabase, run, transactio
     }
     await validateDeductionRuleConfiguration({ supabase, businessId, taxYear });
     const exactMembership = run.metadata?.exact_membership === true;
-    const runItems = exactMembership ? await listTaxClassificationRunItems({
-      supabase, businessId, taxYear, runId: run.id,
-      lifecycleStates: ["queued", "retry_scheduled", "failed_retryable"],
-    }) : [];
     if ((run.metadata || run.meta)?.repairMode === "unresolved_fallback") {
       const repaired = await repairUnresolvedFallbackClassifications({
         supabase,
@@ -277,21 +273,30 @@ export async function processOneTaxClassificationRun({ supabase, run, transactio
     const batchLimit = Math.min(Math.max(Number(transactionBatchSize || DEFAULT_TRANSACTION_BATCH_SIZE), 1), DEFAULT_TRANSACTION_BATCH_SIZE);
     let selectedTotal = 0;
     for (let batchIndex = 0; batchIndex < DEFAULT_MAX_BATCHES_PER_CLAIM; batchIndex += 1) {
-      const page = await listUnclassifiedPostedTransactions({
-        supabase,
-        businessId,
-        taxYear,
-        limit: batchLimit,
-        offset: 0,
-      });
-      const allowedIds = exactMembership ? new Set(runItems.map((item) => String(item.stable_transaction_id))) : null;
-      const currentById = new Map((page.rows || []).map((row) => [String(row.transactionId), row]));
-      const staleIds = exactMembership ? runItems.filter((item) => {
-        const current = currentById.get(String(item.stable_transaction_id));
-        return current && String(current.sourceFingerprint || "") !== String(item.source_fingerprint || "");
-      }).map((item) => String(item.stable_transaction_id)) : [];
-      if (staleIds.length) await updateTaxClassificationRunItems({ supabase, runId: run.id, transactionIds: staleIds, patch: { lifecycle_state: "superseded", safe_reason_code: "source_version_changed" } });
-      const ids = (page.rows || []).map((row) => row.transactionId).filter((id) => !allowedIds || allowedIds.has(String(id))).filter((id) => !staleIds.includes(String(id)));
+      // Reconcile against the full current candidate population. A global first
+      // page can contain other runs' sources and starve this run's exact IDs.
+      let ids;
+      if (exactMembership) {
+        const snapshot = await getTaxClassificationSourceSnapshot({ supabase, businessId, taxYear });
+        const items = await listTaxClassificationRunItems({ supabase, businessId, taxYear, runId: run.id,
+          lifecycleStates: ["queued", "retry_scheduled", "failed_retryable", "processing"] });
+        const current = new Map(snapshot.rows.map(row => [String(row.transactionId), row]));
+        const obsolete = [], changed = [], eligible = [];
+        for (const item of items) {
+          const id = String(item.stable_transaction_id), row = current.get(id);
+          if (!row) obsolete.push(id); // Already evaluated, reviewed or no longer eligible.
+          else if (String(row.sourceFingerprint || '') !== String(item.source_fingerprint || '')) changed.push(id);
+          else eligible.push(id);
+        }
+        await updateTaxClassificationRunItems({ supabase, runId: run.id, transactionIds: obsolete,
+          patch: { lifecycle_state: 'superseded', safe_reason_code: 'source_no_longer_candidate', next_retry_at: null } });
+        await updateTaxClassificationRunItems({ supabase, runId: run.id, transactionIds: changed,
+          patch: { lifecycle_state: 'superseded', safe_reason_code: 'source_version_changed', next_retry_at: null } });
+        ids = eligible.slice(0, batchLimit);
+      } else {
+        const page = await listUnclassifiedPostedTransactions({ supabase, businessId, taxYear, limit: batchLimit, offset: 0 });
+        ids = (page.rows || []).map(row => row.transactionId);
+      }
       if (!ids.length) break;
       if (exactMembership) await updateTaxClassificationRunItems({ supabase, runId: run.id, transactionIds: ids, patch: {
         lifecycle_state: "processing", attempt_count: Number(run.attempt_count || 0), last_attempt_at: now.toISOString(), next_retry_at: null,
@@ -323,17 +328,15 @@ export async function processOneTaxClassificationRun({ supabase, run, transactio
     const activeExactItems = exactMembership
       ? await listTaxClassificationRunItems({ supabase, businessId, taxYear, runId: run.id, lifecycleStates: ["queued", "retry_scheduled", "processing", "failed_retryable"] })
       : null;
-    if (selectedTotal <= 0 && (!exactMembership || activeExactItems.length > 0) && (Number(run.queued_count || run.queuedCount || 0) > 0 || Number(run.total_eligible || run.totalEligible || 0) > 0)) {
-      throw classificationWorkerInvariantError("candidate_snapshot_mismatch", "Classification run expected remaining transactions but selected none.", {
-        selectedCount: 0,
-        expectedRemaining: Number(run.queued_count || run.queuedCount || 0),
-        totalEligible: Number(run.total_eligible || run.totalEligible || 0),
-      });
-    }
     const lifecycle = await getTaxClassificationLifecycleStatus({ supabase, businessId, taxYear });
     const remainingCandidateCount = exactMembership
       ? activeExactItems.length
       : Number(lifecycle.missingEvaluationCount ?? lifecycle.remainingCount ?? lifecycle.unclassifiedCount ?? 0);
+    if (selectedTotal <= 0 && remainingCandidateCount > 0) {
+      throw classificationWorkerInvariantError('candidate_snapshot_mismatch', 'Current classification sources could not be selected.', {
+        selectedCount: 0, expectedRemaining: remainingCandidateCount, totalEligible: lifecycle.eligiblePostedCount,
+      });
+    }
     const progress = progressFromLifecycle(lifecycle, remainingCandidateCount);
     if (remainingCandidateCount > 0) {
       console.log("[tax-classification-worker] progress", {
@@ -357,6 +360,15 @@ export async function processOneTaxClassificationRun({ supabase, run, transactio
       ? TAX_CLASSIFICATION_RUN_STATUSES.REVIEW_REQUIRED
       : TAX_CLASSIFICATION_RUN_STATUSES.COMPLETED;
     const completed = await completeTaxClassificationRun({ supabase, runId: run.id, status: terminalStatus, progress, now });
+    // Superseded source versions/new arrivals belong to a fresh immutable run.
+    // Never expand the old run's membership or overwrite reviewed decisions.
+    if (exactMembership && Number(lifecycle.missingEvaluationCount ?? lifecycle.remainingCount ?? 0) > 0) {
+      const followup = await enqueueTaxClassificationRun({ supabase, businessId, taxYear,
+        triggerSource: TAX_CLASSIFICATION_TRIGGER_SOURCES.RECOVERY_SCAN,
+        metadata: { source: 'classification_membership_reconciled', previousRunId: run.id } });
+      if (followup.queued || followup.outcome === 'existing_active_run') return completed;
+      throw classificationWorkerInvariantError('classification_followup_not_queued', 'Remaining source versions could not be queued for classification.');
+    }
     await enqueueTaxWorkspaceProjection({
       supabase, businessId, taxYear, reason: "classification_run_completed",
       requestKey: `tax-workspace:${businessId}:${taxYear}:classification-run:${run.id}`,
