@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {__taxWorkspaceProjectionTestInternals as projection} from '../src/services/tax/taxWorkspaceProjection.service.js';
 const businessId='business';
-test('Gas and Auto:Gas share mileage context without resolving pending vehicle decisions', async () => {
+test('Gas, Auto:Gas and Vehicle Expenses share mileage context without resolving pending vehicle decisions', async () => {
  const { buildGasContext } = await import('../src/services/tax/taxVehicleMileagePresentation.js');
  const entries = Array.from({ length: 109 }, (_, index) => ({
   id: `fuel-${index}`, outcome: index < 69 ? 'reviewed' : 'customer_input_required',
-  row: { qboAccountName: index < 95 ? 'Gas' : 'Auto:Gas', date: index < 31 ? '2026-05-01' : '2026-11-01',
+  row: { qboAccountName: ['Gas', 'Auto:Gas', 'Vehicle Expenses'][index % 3], date: index < 31 ? '2026-05-01' : '2026-11-01',
    signedAmount: -10, taxCategory: 'vehicle_expense', status: index < 69 ? 'user_confirmed' : 'needs_review',
    businessId, taxYear: 2026, vehicleId: index < 69 ? 'v' : null,
    taxTreatment: index < 69 ? 'vehicle_standard_mileage_no_separate_gas' : 'vehicle_expense',

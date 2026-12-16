@@ -129,3 +129,39 @@ test('vehicle amendments accept an optional reason while other corrections requi
   assert.match(normalizeVehicleCommand({ ...input, reason: 'ok' }).reason, /Note: ok/);
   assert.throws(() => normalizeVehicleCommand({ ...input, action: 'exclude' }), /Enter a reason/);
 });
+
+test('new accounts can open vehicle setup and preview actual expenses through the existing primary vehicle command', async () => {
+  const container = installDom();
+  const React = await import('react');
+  const { act } = React;
+  const { createRoot } = await import('react-dom/client');
+  const { createServer } = await import('vite');
+  const { default: react } = await import('@vitejs/plugin-react');
+  const vite = await createServer({ configFile: false, plugins: [react()], optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  const { default: Panel } = await vite.ssrLoadModule('/src/components/Tax/BusinessMileagePanel.jsx');
+  const root = createRoot(container), previews = [];
+  const change = async (label, value) => {
+    const node = elements(document.body, n => n.getAttribute('aria-label') === label)[0];
+    assert.ok(node, label);
+    const handlers = node[Object.keys(node).find(k => k.startsWith('__reactProps$'))];
+    await act(async () => handlers.onChange({ target: { value, type: 'text' } }));
+  };
+  try {
+    await act(async () => root.render(React.createElement(Panel, { workflows: { vehicles: [] }, taxYear: 2026, onMethodPreview: async input => { previews.push(input); return { previewId: 'setup', affectedCount: 127, afterDeduction: 7729.5 }; } })));
+    assert.match(container.textContent, /Set Up Vehicle Deductions/);
+    await act(async () => button(container, 'Set up vehicle deductions').click());
+    assert.match(document.body.textContent, /Standard Mileage/);
+    await act(async () => elements(document.body, n => n.getAttribute('aria-label') === 'Ownership status')[0].click());
+    await act(async () => elements(document.body, n => n.getAttribute('role') === 'option' && n.textContent === 'Owned')[0].click());
+    await change('Business-use percentage', '75');
+    const checkbox = elements(document.body, n => n.tagName === 'INPUT' && n.type === 'checkbox').at(-1);
+    const checkboxHandlers = checkbox[Object.keys(checkbox).find(k => k.startsWith('__reactProps$'))];
+    await act(async () => checkboxHandlers.onChange({ target: { type: 'checkbox', checked: true } }));
+    await act(async () => button(document.body, 'Preview change').click());
+    assert.equal(previews.length, 1);
+    assert.equal(previews[0].primaryVehicle, true);
+    assert.equal(previews[0].vehicleId, null);
+    assert.equal(previews[0].method, 'actual_expenses');
+    assert.equal(previews[0].businessUsePercent, '75');
+  } finally { await act(async () => root.unmount()); await vite.close(); }
+});

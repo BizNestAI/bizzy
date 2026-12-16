@@ -12,6 +12,11 @@ const fieldClass = 'mt-1 w-full rounded-lg border border-white/15 bg-black/30 px
 export default function BusinessMileagePanel({ workflows, gasContext, projectionKey = '', taxYear, expanded = false, readOnly, methodReadOnly = readOnly, onPreview, onSave, onMethodPreview, onMethodApply }) {
   const vehicles = workflows?.vehicles || [];
   return <div data-admin-bookkeeping-tax-vehicle className="mt-4 space-y-3">
+    {(!vehicles.length || vehicles.some(v => !v.election)) ? <section className="rounded-xl border border-emerald-300/20 bg-emerald-300/[0.035] p-4">
+      <h3 className="font-semibold text-white">Set Up Vehicle Deductions</h3>
+      <p className="mt-2 text-sm text-white/60">Choose Standard Mileage or Actual Expenses for your vehicle expenses. Mileage includes fuel and charging; these expenses will not be deducted twice.</p>
+      {(vehicles.length ? vehicles.filter(v => !v.election) : [{ id: "primary" }]).map(vehicle => <VehicleTreatmentEditor key={vehicle.id} vehicles={vehicles} vehicleId={vehicle.id} defaultAction="amend" triggerLabel={vehicles.length > 1 ? `Set up ${vehicle.displayName || "vehicle"} deductions` : "Set up vehicle deductions"} compact methodOnly taxYear={taxYear || workflows?.taxYear} readOnly={methodReadOnly} onPreview={onMethodPreview} onApply={onMethodApply} />)}
+    </section> : null}
     {vehicles.filter(v => v.election?.method === 'standard_mileage').map(vehicle => <MileageVehicle
       key={`${vehicle.id}:${vehicle.election.id}:${JSON.stringify(vehicle.mileage?.periods || [])}`}
       {...{ vehicle, vehicles, gasContext, projectionKey, taxYear: taxYear || workflows?.taxYear || gasContext?.taxYear || Number(vehicle.election.effectiveStart?.slice(0,4) || vehicle.availableRates?.[0]?.effectiveStart?.slice(0,4)), expanded, readOnly, methodReadOnly, onPreview, onSave, onMethodPreview, onMethodApply }} />)}

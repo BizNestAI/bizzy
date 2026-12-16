@@ -9,7 +9,7 @@ const id='11111111-1111-4111-8111-111111111111';
 const actor={userId:id,source:'bizzi_operator',tenantMode:'admin_view',businessId:id,capabilities:['admin_bookkeeping_write']};
 const choices={action:'amend',reason:'Confirm vehicle method',projectionId:id,sourceFingerprint:'a'.repeat(64)};
 test('fuel GL aliases route to vehicle expense without a category question or invented deduction',async()=>{
- for(const name of ['Gas','Fuel','Auto:Gas','Auto:Fuel','Vehicle:Gas','Truck:Diesel','Petrol','Gasoline']) {
+ for(const name of ['Vehicle Expenses','Vehicle Expense','Gas','Fuel','Auto:Gas','Auto:Fuel','Vehicle:Gas','Truck:Diesel','Petrol','Gasoline']) {
   assert.equal(isVehicleFuelAccount(name),true,name);
   assert.equal(isVehicleExpenseRow({source_qbo_account_name:name}),true,name);
   const classified=await classifyNormalizedTransaction({businessId:id,taxYear:2026,transaction:{transactionId:id,date:'2026-11-10',signedAmount:-20,qboAccountName:name},rules:[]});
