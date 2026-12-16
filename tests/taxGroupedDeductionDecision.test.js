@@ -561,3 +561,17 @@ function operationQuery(store) {
   };
   return query;
 }
+
+for (const code of ['57014', '23503', '40P01']) test(`database ${code} rollback is a confirmed unsaved decision`, async () => {
+  const row = mealsClassification(1);
+  const db = makeGroupedDecisionSupabase([row]);
+  db.rpc = async () => ({ data: null, error: { code, message: 'database transaction aborted' } });
+  await assert.rejects(applyGroupedTaxDeductionDecision({ supabase: db, businessId: BUSINESS_ID,
+    taxYear: YEAR, actor: { source: 'user', userId: 'customer-1' }, input: groupedInput([row.transaction_id]) }), error => {
+    assert.equal(error.code, 'grouped_decision_not_saved');
+    assert.equal(error.databaseCode, code);
+    assert.equal(error.details.action, 'retry_grouped_decision');
+    assert.equal(error.outcomeUnknown, undefined);
+    return true;
+  });
+});

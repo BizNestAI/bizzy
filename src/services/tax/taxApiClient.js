@@ -1108,6 +1108,7 @@ function request(path, options) {
 }
 
 function isAmbiguousCommandFailure(error) {
+  if (error?.code === "grouped_decision_not_saved") return false;
   const status = Number(error?.status || 0);
   return error?.code === "network_error" || error?.code === "command_timeout" || status >= 500 || status === 408 || status === 429;
 }

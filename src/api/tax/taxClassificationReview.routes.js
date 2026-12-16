@@ -525,6 +525,7 @@ function logGroupedDecisionFailure({ req, ctx, err, diagnostics, elapsedMs }) {
     taxYear: ctx?.taxYear || null,
     previewId: typeof req?.body?.previewId === "string" ? req.body.previewId : null,
     reasonCode: err?.code || "tax_grouped_deduction_decision_failed",
+    databaseCode: err?.databaseCode || null,
     previousCount: Number.isFinite(err?.details?.previousCount) ? err.details.previousCount : null,
     currentCount: Number.isFinite(err?.details?.currentCount) ? err.details.currentCount : null,
     addedCount: Number.isFinite(err?.details?.addedCount) ? err.details.addedCount : null,

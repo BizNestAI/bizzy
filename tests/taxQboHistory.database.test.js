@@ -127,6 +127,44 @@ test('Tax history migration preserves tenant identity, review sources, deduplica
       assert.doesNotMatch(text, /ctx.business_id/);
       assert.equal(sql("select has_table_privilege('authenticated','tax_transaction_bank_context','SELECT');").stdout.trim(), 'f');
     });
+    await t.test('631 historical Meals decisions commit atomically and replay without duplicate overrides', () => {
+      switchScope(A);
+      sql(`insert into tax_qbo_history(id,business_id,realm_id,qbo_env,qbo_txn_type,qbo_txn_id,qbo_line_id,date,status,source_updated_at,bank_context)
+        select md5('meal-'||i)::uuid,'${A}','realm','production','Purchase','meal-'||i,'1','2026-01-01','posted',now(),
+          jsonb_build_object('pending',false,'is_archived',false) from generate_series(1,631) i;
+        insert into transaction_tax_classifications(business_id,transaction_id,tax_year,tax_category,classification_status,requires_review,source_qbo_account_id,source_qbo_account_name,book_amount,deductibility_status,deductible_percent,source)
+        select business_id,id,2026,'business_meals','needs_review',true,'meals','Meals',-10,'partially_deductible',50,'rule_engine'
+        from tax_qbo_history where qbo_txn_id like 'meal-%';`);
+      const command = `select apply_grouped_tax_deduction_decision('${A}',2026,null,'user','Confirmed business meals','meals-save-regression-key',
+        '{"tax_category":"business_meals","qbo_account_id":"meals"}', 'meals-fingerprint',
+        jsonb_agg(to_jsonb(transaction_id::text)),jsonb_agg(to_jsonb(transaction_id::text)),
+        jsonb_agg(to_jsonb(c)||jsonb_build_object('classification_id',c.id,'classification_status','user_confirmed','requires_review',false,
+          'deductible_amount',5,'nondeductible_amount',5,'capitalizable_amount',0,'confidence_score',1,'confidence_level','high',
+          'reason','Confirmed business meals','source','user','user_override',true)),
+        '{"rule_code":"meals-regression","tax_category":"business_meals","deductibility_status":"partially_deductible","default_deductible_percent":50,"effective_from":"2026-01-01","version":"v1","explanation":"Confirmed business purpose","source_reference":"user"}') ->> 'applied_count'
+        from transaction_tax_classifications c where business_id='${A}' and source_qbo_account_id='meals';`;
+      const before = Date.now();
+      const baseline = sql("begin;set local plan_cache_mode='force_generic_plan';set local statement_timeout='8s';"+command+'rollback;', true);
+      t.diagnostic(`Baseline generic save plan: ${Date.now()-before}ms, ${baseline.status === 0 ? 'completed' : baseline.stderr.split('\n')[0]}`);
+      sql(readFileSync('supabase/migrations/20261219010000_tax_grouped_decision_source_read.sql','utf8'));
+      for (const role of ['anon','authenticated']) assert.equal(sql(`select has_function_privilege('${role}',
+        'apply_grouped_tax_deduction_decision(uuid,integer,uuid,text,text,text,jsonb,text,jsonb,jsonb,jsonb,jsonb)','EXECUTE');`).stdout.trim(),'f');
+      assert.equal(sql(`select has_function_privilege('service_role',
+        'apply_grouped_tax_deduction_decision(uuid,integer,uuid,text,text,text,jsonb,text,jsonb,jsonb,jsonb,jsonb)','EXECUTE');`).stdout.trim(),'t');
+      const rejected = sql(command.replace("'deductible_amount',5", "'deductible_percent',150,'deductible_amount',5"),true);
+      assert.notEqual(rejected.status,0);
+      assert.equal(sql(`select count(*) from tax_classification_overrides where business_id='${A}' and override_reason='Confirmed business meals';`).stdout.trim(),'0');
+      assert.equal(sql(`select count(*) from tax_grouped_deduction_decision_operations where business_id='${A}';`).stdout.trim(),'0');
+      const started = Date.now();
+      sql("set role service_role;set plan_cache_mode='force_generic_plan';set statement_timeout='8s';"+command);
+      t.diagnostic(`Optimized generic save plan: ${Date.now()-started}ms`);
+      assert.equal(sql(`select count(*) from transaction_tax_classifications where business_id='${A}' and source_qbo_account_id='meals' and user_override and classification_status='user_confirmed';`).stdout.trim(),'631');
+      assert.equal(sql(`select count(*) from tax_classification_overrides where business_id='${A}' and override_reason='Confirmed business meals';`).stdout.trim(),'631');
+      assert.equal(sql(`select sum(deductible_amount) from transaction_tax_classifications where business_id='${A}' and source_qbo_account_id='meals';`).stdout.trim(),'3155');
+      assert.equal(sql(`select count(*) from tax_deduction_rules where business_id='${A}' and rule_code='meals-regression';`).stdout.trim(),'1');
+      sql(command);
+      assert.equal(sql(`select count(*) from tax_classification_overrides where business_id='${A}' and override_reason='Confirmed business meals';`).stdout.trim(),'631');
+    });
     await t.test('expired final import attempt terminates instead of polling forever', () => {
       sql(`insert into tax_history_import_requests(business_id,tax_year,status,attempts,lease_until) values('${A}',2026,'processing',5,now()-interval '1 minute');set role service_role;select count(*) from claim_tax_history_imports(2);reset role;`);
       assert.equal(sql('select status from tax_history_import_requests;').stdout.trim(), 'failed');

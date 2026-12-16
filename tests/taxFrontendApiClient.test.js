@@ -562,3 +562,22 @@ test("grouped preview deadline settles a pending auth lookup before any POST", a
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(posts, 0);
 });
+
+test('confirmed RPC rollback allows retry without claiming that saving is still in progress', async () => {
+  const calls = [];
+  authMod.__setAuthenticatedFetchTestDeps({
+    getApiBase: () => 'https://api.example.test',
+    supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'test-token' } } }) } },
+    fetchImpl: async url => {
+      calls.push(String(url));
+      return jsonResponse({ ok: false, error: 'grouped_decision_not_saved', message: 'Your decision was not saved. Please try again. No changes were made.' }, { status: 503 });
+    },
+  });
+  await assert.rejects(taxClient.confirmGroupedTaxDeductionDecision({ businessId: 'business-1', year: 2026,
+    previewId: 'preview-1', idempotencyKey: 'same-key-for-safe-retry', answer: 'all_business' }), error => {
+    assert.equal(error.code, 'grouped_decision_not_saved');
+    assert.notEqual(error.outcomeUnknown, true);
+    return true;
+  });
+  assert.equal(calls.length, 1, 'a confirmed rollback does not enter ambiguous-outcome polling');
+});

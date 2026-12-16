@@ -9,8 +9,8 @@ const changed = () => Object.assign(new Error("changed"), { code: "tax_workspace
 test("grouped apply establishes the final complete workspace contract before emitting its async change event", () => {
   const route = read("src/api/tax/taxClassificationReview.routes.js");
   const apply = route.slice(route.indexOf('router.post("/deduction-decisions/apply"'), route.indexOf('router.get("/deduction-decisions/operations/'));
-  assert.ok(apply.indexOf("confirmGroupedDecisionPreview") < apply.indexOf("buildAndPersistTaxWorkspaceProjection"));
-  assert.ok(apply.indexOf("buildAndPersistTaxWorkspaceProjection") < apply.indexOf("emitTaxDataChanged"));
+  assert.ok(apply.indexOf("confirmGroupedDecisionPreview") < apply.indexOf("buildAndPersistTaxWorkspaceAfterDecision"));
+  assert.ok(apply.indexOf("buildAndPersistTaxWorkspaceAfterDecision") < apply.indexOf("emitTaxDataChanged"));
   assert.ok(apply.indexOf("emitTaxDataChanged") < apply.indexOf("sendTaxSuccess"));
   assert.match(apply, /authoritativeWorkspace[\s\S]*projectionId[\s\S]*projectionVersion[\s\S]*sourceFingerprint[\s\S]*projection:/);
 });

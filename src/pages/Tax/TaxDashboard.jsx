@@ -2743,7 +2743,8 @@ function groupedDecisionSubmitEligibility({
 } = {}) {
   if (readOnly) return { canSubmit: false, reason: "workspace_read_only" };
   if (workspaceReconciling || scopeRefreshing) return { canSubmit: false, reason: "workspace_reconciling" };
-  if (saving || outcomeUnknown) return { canSubmit: false, reason: "submission_in_flight" };
+  if (outcomeUnknown) return { canSubmit: false, reason: "save_outcome_unknown" };
+  if (saving) return { canSubmit: false, reason: "submission_in_flight" };
   if (previewState === "preview_loading") return { canSubmit: false, reason: "preview_loading" };
   if (previewState !== "preview_ready") return { canSubmit: false, reason: "preview_failed" };
   if (!serverPreview?.previewId) return { canSubmit: false, reason: "projection_identity_missing" };
@@ -2769,6 +2770,7 @@ const GROUPED_DECISION_DISABLED_COPY = {
   workspace_read_only: "This workspace is read-only.",
   workspace_reconciling: "Wait for the current Tax workspace update to finish.",
   submission_in_flight: "Your decision is being saved.",
+  save_outcome_unknown: "Save status is not confirmed. Check save status before submitting again.",
   preview_loading: "Wait for the current transaction preview to load.",
   preview_failed: "Reload this question preview before saving.",
   projection_identity_missing: "Reload this question to get a current Tax projection.",

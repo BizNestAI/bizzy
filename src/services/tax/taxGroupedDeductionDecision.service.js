@@ -145,7 +145,11 @@ export async function applyGroupedTaxDeductionDecision({
   }
   if (command.vehicleElection) rpcParams.p_vehicle_election = command.vehicleElection;
   const { data, error } = await supabase.rpc(rpcName, rpcParams);
-  if (error) throw mapGroupedDecisionRpcError(error);
+  if (error) {
+    const failure = mapGroupedDecisionRpcError(error);
+    if (/^[0-9A-Z]{5}$/.test(String(error.code || ""))) failure.databaseCode = error.code;
+    throw failure;
+  }
   return normalizeGroupedDecisionResult(data, { fallbackRule: categoryResolution ? null : rule });
 }
 
@@ -324,6 +328,14 @@ function mapGroupedDecisionRpcError(error) {
   }
   if (textValue.includes("invalid_grouped_tax_deduction_decision") || error?.code === "22023") {
     return validationError("invalid_grouped_deduction_decision", "The deduction decision is incomplete or invalid.");
+  }
+  // A PostgreSQL error response aborts the RPC transaction. Distinguish a
+  // confirmed rollback from a transport failure whose commit is still unknown.
+  if (/^(23|40|42)/.test(String(error?.code || "")) || ["57014", "55P03"].includes(error?.code)) {
+    const failure = dataUnavailableError("Your decision was not saved. Please try again. No changes were made.", { action: "retry_grouped_decision" });
+    failure.code = "grouped_decision_not_saved";
+    failure.databaseCode = String(error.code);
+    return failure;
   }
   return dataUnavailableError("The decision could not be saved right now. Its status can be checked safely before trying again.", { action: "check_grouped_decision_status" });
 }

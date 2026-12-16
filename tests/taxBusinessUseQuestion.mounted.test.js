@@ -47,6 +47,18 @@ test('rendered percentage questions enable and submit valid percentages without 
     for (const value of ['', '-1', '101', 'not-a-number']) { await change(value); assert.equal(apply().hasAttribute('disabled'), true); }
     await render({ readOnly: true }); assert.equal(apply(), undefined);
     await render({ workspaceReconciling: true }); await change('50'); assert.equal(apply().hasAttribute('disabled'), true);
+    await render({ onApply: async () => { throw Object.assign(new Error('Your decision was not saved. Please try again. No changes were made.'), { code: 'grouped_decision_not_saved', status: 503 }); } });
+    await change('50');
+    await act(async () => apply().click());
+    assert.match(document.body.textContent, /Your decision was not saved/);
+    assert.doesNotMatch(document.body.textContent, /Your decision is being saved|checking whether your decision was saved/);
+    assert.equal(apply().hasAttribute('disabled'), false);
+    await render({ onApply: async () => { throw Object.assign(new Error('Unknown'), { outcomeUnknown: true }); } });
+    await change('50');
+    await act(async () => apply().click());
+    assert.match(document.body.textContent, /Save status is not confirmed/);
+    assert.doesNotMatch(document.body.textContent, /Your decision is being saved/);
+    assert.equal(apply().hasAttribute('disabled'), true);
     // The utility checkbox is itself a 100% answer, with no hidden percentage field.
     await render({ decision: { group: { ...group, decision: { kind: 'utility_allocation' } } } });
     const checkbox = elements(document.body, node => node.tagName === 'INPUT' && handler(node)?.type === 'checkbox')[0];
