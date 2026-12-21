@@ -4,6 +4,8 @@ import { resolveModuleDataState, unsafeModuleError } from '../../services/module
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shouldUseDemoData } from "../../services/demo/demoClient.js";
 import { buildMockTaxFixture } from "../../services/demo/mockTaxFixture.js";
+import { buildMockDeductionsWorkspace, mockDeductionPreview } from "../../services/demo/mockDeductionsWorkspace.js";
+import { categoryTreatmentForAnswer } from "../../services/tax/taxCategoryResolution.js";
 import {
   resolveScopedDeductionsRequestStatus,
 } from "../../components/Tax/Deductions/deductionsRequestState.js";
@@ -204,6 +206,12 @@ export function useTaxDeductions({
   const load = useCallback(async ({ signal, refresh = false } = {}) => {
     if (isDemo) {
       const fixture = buildMockTaxFixture({ year });
+      const projection = buildMockDeductionsWorkspace(fixture.deductionTransactions.rows, year);
+      fixture.deductions.projection = projection;
+      fixture.deductions.totals.estimatedDeductibleAmount = projection.estimatedDeductibleAmount;
+      const snapshot = { projection, projectionId: `mock-deductions-${year}`, sourceFingerprint: `mock-deductions-${year}`, scopeKey };
+      workspaceSnapshotRef.current = snapshot;
+      setWorkspaceSnapshot(snapshot);
       setOverview(fixture.deductions);
       setTransactions(fixture.deductionTransactions);
       setAllTransactions(fixture.deductionTransactions);
@@ -545,6 +553,7 @@ export function useTaxDeductions({
     },
     isCurrentWorkspaceProjection: (projectionId) => String(workspaceSnapshotRef.current.projectionId || "") === String(projectionId || ""),
     refresh: (options = {}) => {
+      if (isDemo) return load(options);
       if (refreshInFlight.current) return refreshInFlight.current;
       const operationOwner = workspaceOperationTrackerRef.current.acquire("manual-workspace-refresh");
       setRefreshError(null);
@@ -661,7 +670,9 @@ export function useTaxDeductions({
       if (options.skipReload !== true) await load();
       return result;
     },
-    previewGroupedDeductionDecision: ({ groupId, projectionId = workspaceSnapshotRef.current.projectionId, sourceFingerprint = workspaceSnapshotRef.current.sourceFingerprint, signal } = {}) => previewGroupedTaxDeductionDecision({
+    previewGroupedDeductionDecision: ({ groupId, projectionId = workspaceSnapshotRef.current.projectionId, sourceFingerprint = workspaceSnapshotRef.current.sourceFingerprint, signal } = {}) => isDemo
+      ? Promise.resolve(mockDeductionPreview(workspaceSnapshotRef.current.projection.questionGroups.find(group => group.id === groupId)))
+      : previewGroupedTaxDeductionDecision({
       businessId,
       year,
       groupId,
@@ -670,6 +681,28 @@ export function useTaxDeductions({
       signal,
     }),
     confirmGroupedDeductionDecision: async ({ previewId, idempotencyKey, answer, taxCategory, businessPurposeConfirmed, rentUse, currentYearConfirmed, vehicleMethod, actualExpenseUse, businessUsePercent, personalExceptionIds, vehicleId, expectedActiveElectionId, eligibility, vehicleScope, signal } = {}) => {
+      if (isDemo) {
+        const group = workspaceSnapshotRef.current.projection.questionGroups.find(item => `mock-preview:${item.id}` === previewId);
+        if (!group) throw new Error("This demo question has already been resolved.");
+        const ids = new Set(group.pendingRows.map(row => row.transactionId));
+        const rows = allTransactions.rows.map(row => {
+          if (!ids.has(row.transactionId)) return row;
+          const personal = answer === "not_business" || answer === "all_personal" || (personalExceptionIds || []).includes(row.transactionId);
+          const treatment = categoryTreatmentForAnswer({ taxCategory, businessPurposeConfirmed, rentUse, currentYearConfirmed }, "category_confirmation");
+          const percent = personal ? 0 : Number(treatment.deductiblePercent ?? 0);
+          return { ...row, taxCategory: personal ? "personal" : taxCategory || "tools", deductiblePercent: percent,
+            deductibleAmount: Math.round(row.absoluteAmount * percent) / 100,
+            deductibilityStatus: personal ? "nondeductible" : treatment.deductibilityStatus,
+            classificationStatus: "user_confirmed", requiresReview: false };
+        });
+        const page = { rows, count: rows.length };
+        setTransactions(page); setAllTransactions(page); setPostedTransactions(page); setClassificationRows(page);
+        const projection = buildMockDeductionsWorkspace(rows, year);
+        const snapshot = { ...workspaceSnapshotRef.current, projection };
+        workspaceSnapshotRef.current = snapshot; setWorkspaceSnapshot(snapshot);
+        setOverview(current => ({ ...current, projection, totals: { ...current.totals, estimatedDeductibleAmount: projection.estimatedDeductibleAmount } }));
+        return { appliedCount: ids.size, workspaceRefresh: { status: "updated" } };
+      }
       const operationOwner = workspaceOperationTrackerRef.current.acquire("grouped-decision-reconciliation");
       try {
         const result = await confirmGroupedTaxDeductionDecision({ businessId, year, previewId, idempotencyKey, answer, taxCategory, businessPurposeConfirmed, rentUse, currentYearConfirmed, vehicleMethod, actualExpenseUse, businessUsePercent, personalExceptionIds, vehicleId, expectedActiveElectionId, eligibility, vehicleScope, signal });

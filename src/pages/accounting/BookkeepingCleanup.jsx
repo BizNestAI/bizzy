@@ -19,6 +19,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { CalendarDays, CheckCircle2, CircleAlert, GripVertical, Link2, UploadCloud } from "lucide-react";
 import { getDemoData, shouldUseDemoData } from "../../services/demo/demoClient.js";
+import { createMockBooksTransactions } from "../../services/demo/mockBooksFixture.js";
 import { useBusiness } from "../../context/BusinessContext.jsx";
 import { useAdminView } from "../../context/AdminViewContext.jsx";
 import BookkeepingFeed, { CoaDropdown } from "../../components/Accounting/BookkeepingFeed.jsx";
@@ -125,101 +126,6 @@ const CHART_OF_ACCOUNTS = [
 
 const DEMO_BOOKKEEPING = getDemoData()?.bookkeeping || {};
 const DEMO_ACCOUNTS = Array.isArray(DEMO_BOOKKEEPING.accounts) && DEMO_BOOKKEEPING.accounts.length ? DEMO_BOOKKEEPING.accounts : MOCK_ACCOUNTS;
-const DEMO_TRANSACTIONS = Array.isArray(DEMO_BOOKKEEPING.transactions) && DEMO_BOOKKEEPING.transactions.length ? DEMO_BOOKKEEPING.transactions : [];
-
-const MOCK_TRANSACTIONS = DEMO_TRANSACTIONS.length ? DEMO_TRANSACTIONS : [
-  {
-    id: "txn-1",
-    accountId: "acct-cc-1234",
-    date: "2026-01-12",
-    vendor: "Shell Fuel",
-    location: "Anytown",
-    description: "SHELL 2458 ANYTOWN",
-    amount: -54.23,
-    currentAccount: "Credit Card 1234",
-    suggestedCategory: "Fuel",
-    reason: "Recurring gas station charges.",
-    confidence: "high",
-    status: "needs_review",
-    flagged: false,
-  },
-  {
-    id: "txn-2",
-    accountId: "acct-cc-1234",
-    date: "2026-01-11",
-    vendor: "Home Depot",
-    location: "Cleveland",
-    description: "HOMEDPOT #445",
-    amount: -182.5,
-    currentAccount: "Credit Card 1234",
-    suggestedCategory: "Materials",
-    reason: "Home improvement store similar to past materials purchases.",
-    confidence: "medium",
-    status: "needs_review",
-    flagged: true,
-  },
-  {
-    id: "txn-3",
-    accountId: "acct-ch-5678",
-    date: "2026-01-10",
-    vendor: "QuickGas",
-    location: "Akron",
-    description: "QUICKGAS 8841",
-    amount: -36.9,
-    currentAccount: "Checking 5678",
-    suggestedCategory: "Fuel",
-    reason: "Looks like prior fuel transactions.",
-    confidence: "high",
-    status: "approved",
-    flagged: false,
-  },
-  {
-    id: "txn-4",
-    accountId: "acct-ch-5678",
-    date: "2025-12-22",
-    vendor: "Roofing Supply Co",
-    location: "Cincinnati",
-    description: "ROOFING SUPPLY 3391",
-    amount: -482.75,
-    currentAccount: "Checking 5678",
-    suggestedCategory: "Materials",
-    reason: "Matches prior roofing material purchases.",
-    confidence: "medium",
-    status: "needs_review",
-    flagged: false,
-  },
-  {
-    id: "txn-5",
-    accountId: "acct-sv-9012",
-    date: "2025-12-18",
-    vendor: "American Express",
-    location: "Online",
-    description: "AMEX PAYMENT",
-    amount: 1250.0,
-    currentAccount: "Savings 9012",
-    suggestedCategory: "Transfer",
-    reason: "Transfer between internal accounts.",
-    confidence: "low",
-    status: "uncategorized",
-    flagged: true,
-  },
-  {
-    id: "txn-6",
-    accountId: "acct-cc-1234",
-    date: "2025-12-15",
-    vendor: "United Rentals",
-    location: "Toledo",
-    description: "UNITED RENTALS 9912",
-    amount: -210.0,
-    currentAccount: "Credit Card 1234",
-    suggestedCategory: "Tools",
-    reason: "Equipment rental similar to past jobs.",
-    confidence: "high",
-    status: "needs_review",
-    flagged: false,
-  },
-];
-
 const TABS = [
   { key: "needs_review", label: "Needs Review", icon: CircleAlert },
   { key: "handled", label: "Handled", icon: CheckCircle2 },
@@ -231,7 +137,6 @@ const TABS = [
 
 const DEMO_ACCOUNT_OPTIONS = [{ value: "all", label: "All Accounts" }, ...DEMO_ACCOUNTS.map((a) => ({ value: a.id, label: a.name }))];
 const DEMO_ACCOUNT_LIST = DEMO_ACCOUNTS;
-const TXN_DATA = MOCK_TRANSACTIONS;
 
 const PAGE_SIZE_OPTIONS = [
   { value: 25, label: "25 per page" },
@@ -870,7 +775,7 @@ function BookkeepingCleanup() {
     demo: usingDemo, demoAccounts: CHART_OF_ACCOUNTS, load: fetchQboCoa,
   });
   const [qboAccountTypes, setQboAccountTypes] = useState([]);
-  const rawTransactions = React.useMemo(() => (usingDemo ? TXN_DATA : []), [usingDemo]);
+  const rawTransactions = React.useMemo(() => (usingDemo ? createMockBooksTransactions(DEMO_ACCOUNT_LIST) : []), [usingDemo]);
   const savedView = readModuleSnapshot("financials-view", { businessId })?.data;
   const [activeTab, setActiveTab] = useState(() => savedView?.activeTab || "needs_review");
   const [dateRange, setDateRange] = useState(() => savedView?.dateRange || "all");

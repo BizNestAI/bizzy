@@ -137,7 +137,7 @@ export function buildMockTaxFixture({ year = TAX_YEAR } = {}) {
     reserve,
     reserveAccounts: [reserve.account],
     deductions: buildMockDeductions({ taxYear, asOfDate, generatedAt }),
-    deductionTransactions: buildMockDeductionTransactions(),
+    deductionTransactions: buildMockDeductionTransactions(taxYear),
   };
 }
 
@@ -635,9 +635,8 @@ function category(taxCategory, displayName, confirmedDeductibleAmount, transacti
   return { taxCategory, displayName, confirmedDeductibleAmount, estimatedDeductibleAmount, transactionCount, confidenceLevel, reviewCount: 0 };
 }
 
-function buildMockDeductionTransactions() {
-  return {
-    rows: [
+function buildMockDeductionTransactions(taxYear) {
+  const templates = [
       tx("demo-tx-1", "2026-07-15", "Home Depot", "Materials", 742, "materials", "fully_deductible", 100, "user_confirmed"),
       tx("demo-tx-2", "2026-07-14", "Shell", "Vehicle fuel", 86, "vehicle_fuel", "fully_deductible", 100, "auto_classified"),
       tx("demo-tx-3", "2026-07-12", "Amazon Business", "Tool purchase needs review", 420, "tools", "needs_review", null, "needs_review", true),
@@ -646,9 +645,23 @@ function buildMockDeductionTransactions() {
       tx("demo-tx-6", "2026-07-05", "Carolina Subcontracting", "Subcontract labor", 2800, "subcontractors", "fully_deductible", 100, "user_confirmed"),
       tx("demo-tx-7", "2026-07-03", "Equipment Depot", "Compressor purchase", 4200, "equipment", "capitalizable", 0, "needs_review", true),
       tx("demo-tx-8", "2026-07-01", "Owner draw", "Owner distribution", 3600, "owner_draw", "balance_sheet", 0, "auto_classified"),
-    ],
-    count: 8,
-  };
+    ];
+  const rows = Array.from({ length: 12 }, (_, month) => templates.flatMap((template, index) =>
+    Array.from({ length: 3 }, (_, occurrence) => {
+      const amount = Math.round(template.absoluteAmount * (0.8 + month * 0.025 + occurrence * 0.08) * 100) / 100;
+      const pending = [2, 6].includes(index) && month >= 9 && occurrence === 0;
+      return {
+        ...template,
+        transactionId: `demo-deduction-${taxYear}-${month + 1}-${index}-${occurrence}`,
+        date: `${taxYear}-${String(month + 1).padStart(2, "0")}-${String(2 + index * 2 + occurrence).padStart(2, "0")}`,
+        absoluteAmount: amount, signedAmount: -amount,
+        deductibleAmount: pending ? null : Math.round(amount * (template.deductiblePercent || 0)) / 100,
+        ...(index === 6 ? { taxCategory: pending ? "unclassified" : "equipment", classificationStatus: pending ? "needs_review" : "user_confirmed", requiresReview: pending } : {}),
+        ...(index === 2 ? { taxCategory: pending ? "unclassified" : "tools", deductibilityStatus: pending ? "needs_review" : "fully_deductible", deductiblePercent: pending ? null : 100, deductibleAmount: pending ? null : amount, classificationStatus: pending ? "needs_review" : "user_confirmed", requiresReview: pending } : {}),
+      };
+    })
+  )).flat().sort((a, b) => b.date.localeCompare(a.date) || a.transactionId.localeCompare(b.transactionId));
+  return { rows, count: rows.length };
 }
 
 function tx(id, date, merchantName, description, amount, taxCategory, deductibilityStatus, deductiblePercent, classificationStatus, requiresReview = false) {

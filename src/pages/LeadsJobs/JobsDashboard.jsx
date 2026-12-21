@@ -1,6 +1,8 @@
 import QuickBooksImportProgress from "../../components/common/QuickBooksImportProgress.jsx";
 import useQuickBooksImportProgress from "../../hooks/useQuickBooksImportProgress.js";
 import { historyStartDate } from "../../utils/jobCostingHistory.js";
+import { createMockJobCostingActivity } from "../../services/demo/mockJobCostingFixture.js";
+import { createMockCollectionsInvoices } from "../../services/demo/mockCollectionsFixture.js";
 import { useFinancialConnectionAccess } from '../../context/FinancialConnectionAccess.jsx';
 import { readModuleSnapshot, writeModuleSnapshot, invalidateModuleSnapshots, moduleSessionIdentity } from '../../services/modules/moduleSessionCache.js';
 import { resolveModuleDataState, unsafeModuleError } from '../../services/modules/moduleDataState.js';
@@ -23,7 +25,6 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, FileSearch, Image as ImageIcon, Link2, Mic, Plus, RefreshCcw, Trash2, Upload, UploadCloud, Wand2, X } from "lucide-react";
 import ModuleHeader from "../../components/layout/ModuleHeader/ModuleHeader.jsx";
 import { getJobsTopUnpaid, getArStatus } from "../../services/jobs/jobs";
-import { getDemoJobsTopUnpaid } from "./jobsMockData.js";
 import useIntegrationManager from "../../hooks/useIntegrationManager.js";
 import { useBusiness } from "../../context/BusinessContext.jsx";
 import { useAdminView } from "../../context/AdminViewContext.jsx";
@@ -6466,7 +6467,10 @@ function JobCostingPage({ businessId, usingDemo, readOnly = false, allowTransact
 
   const loadJobCosting = useCallback(async () => {
     if (usingDemo) {
-      setTransactions(demoJobCostingTransactions);
+      setTransactions([
+        ...demoJobCostingTransactions,
+        ...createMockJobCostingActivity().map(demoPostedTransaction),
+      ]);
       setJobs(buildDemoJobCostingJobs(demoJobCostingTransactions));
       setChangeOrders([]);
       setPotentialChangeOrders([]);
@@ -8687,7 +8691,7 @@ function JobsDashboard() {
   }, [getStatus, markStatus, usingDemo]);
 
   const invoiceRows = useMemo(() => {
-    const rows = usingMock ? getDemoJobsTopUnpaid() : openInvoices || [];
+    const rows = usingMock ? createMockCollectionsInvoices(collectionsAsOf) : openInvoices || [];
     return rows.map((row) => ({
       ...row,
       client_name: row.client_name || row.title,
@@ -8702,7 +8706,7 @@ function JobsDashboard() {
         rounds: [],
       }, followupOverrides[getInvoiceKey(row)]),
     }));
-  }, [followupOverrides, openInvoices, usingMock]);
+  }, [collectionsAsOf, followupOverrides, openInvoices, usingMock]);
 
   if (qbStatusLoading && !hasSavedModuleData) {
     return (
@@ -8755,7 +8759,7 @@ function JobsDashboard() {
             <AgingChart
               rows={invoiceRows}
               asOf={collectionsAsOf}
-              status={arStatus}
+              status={usingDemo ? { last_synced_at: collectionsAsOf.toISOString(), open_count: invoiceRows.length } : arStatus}
               refreshing={syncingAr}
               onRefresh={() => refreshAr({ force: true })}
               showRefresh={!usingDemo && qbStatus === "connected"}
