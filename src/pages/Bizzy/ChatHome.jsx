@@ -241,7 +241,9 @@ function ChatHomeInner() {
   const isChatHome = (location?.pathname || "").includes("/chat");
   const heroOpacity = 0.92;
   // Keep the hero in a stable position regardless of pending state.
-  const centerTranslate = "translateY(clamp(128px, 12vh, 212px))";
+  const centerTranslate = isMockMode
+    ? "translateY(calc(clamp(128px, 12vh, 212px) + 32px))"
+    : "translateY(clamp(128px, 12vh, 212px))";
 
   // Keep hidden by default; hide automatically when nothing remains.
   useEffect(() => {

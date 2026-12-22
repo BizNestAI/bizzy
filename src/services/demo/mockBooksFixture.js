@@ -31,10 +31,12 @@ export function createMockBooksTransactions(accounts, now = new Date()) {
   };
   return accounts.flatMap((account, accountIndex) =>
     ["needs_review", "handled", "posted"].flatMap((bucket, bucketIndex) =>
-      Array.from({ length: bucket === "posted" ? 60 : 30 }, (_, index) => {
+      Array.from({ length: { needs_review: 3, handled: 24, posted: 180 }[bucket] }, (_, index) => {
         const activity = /savings/i.test(account.type) ? savingsActivity : purchases;
         const [vendor, description, amount, glAccountId, glAccountName] = activity[(index + accountIndex * 3 + bucketIndex) % activity.length];
-        const date = dateAt(1 + index + bucketIndex * 2);
+        // Posted activity spans 60 recent days so the default 90-day view
+        // includes the complete history, with several transactions per day.
+        const date = dateAt(1 + (bucket === "posted" ? Math.floor(index / 3) : index) + bucketIndex * 2);
         const postAfter = new Date(now.getTime() + (4 + index % 20) * 3600000).toISOString();
         return {
           id: `mock-books-${account.id}-${bucket}-${index + 1}`,
@@ -48,7 +50,17 @@ export function createMockBooksTransactions(accounts, now = new Date()) {
           confidence: index % 4 === 0 ? "medium" : "high",
           status: bucket === "handled" ? (index % 3 === 0 ? "approved" : "auto_approved") : bucket,
           flagged: bucket === "needs_review" && index % 7 === 0,
-          ...(bucket === "handled" ? { canEdit: true, post_after: postAfter, postAfter, posting_status: "scheduled" } : {}),
+          ...(bucket === "handled" ? {
+            canEdit: true,
+            final_qbo_account_id: glAccountId,
+            final_qbo_account_name: glAccountName,
+            ...(index === 11 ? {
+              posting_status: "blocked",
+              post_error: "possible_qbo_duplicate",
+            } : {
+              post_after: postAfter, postAfter, posting_status: "scheduled",
+            }),
+          } : {}),
           ...(bucket === "posted" ? { posted_at: `${date}T15:00:00.000Z`, posting_status: "posted", qbo_txn_id: `mock-qbo-${accountIndex}-${index}` } : {}),
         };
       })
