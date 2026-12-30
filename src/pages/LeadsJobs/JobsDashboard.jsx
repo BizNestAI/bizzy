@@ -1044,6 +1044,9 @@ const demoJobCostingTransactions = demoBookkeepingPostedTransactions.length
 
 function buildDemoJobCostingJobs(transactions = demoJobCostingTransactions) {
   return demoJobCostingJobs.map((job) => {
+    const defaultAssignmentCount = demoJobCostingTransactions.flatMap((txn) =>
+      Array.isArray(txn.assignment_rows) && txn.assignment_rows.length ? txn.assignment_rows : txn.job_id ? [txn] : []
+    ).filter((txn) => String(txn.job_id) === String(job.id)).length;
     const assignmentRows = transactions.flatMap((txn) => {
       if (Array.isArray(txn.assignment_rows) && txn.assignment_rows.length) return txn.assignment_rows;
       return txn.job_id ? [txn] : [];
@@ -1064,6 +1067,7 @@ function buildDemoJobCostingJobs(transactions = demoJobCostingTransactions) {
       gross_margin: grossMargin,
       margin_percent: revenue > 0 ? (grossMargin / revenue) * 100 : null,
       assigned_transaction_count: assignmentRows.length,
+      source_document_count: Math.max(0, Number(job.source_document_count || 0) + assignmentRows.length - defaultAssignmentCount),
     };
   });
 }
@@ -6468,7 +6472,7 @@ function JobCostingPage({ businessId, usingDemo, readOnly = false, allowTransact
   const loadJobCosting = useCallback(async () => {
     if (usingDemo) {
       setTransactions([
-        ...demoJobCostingTransactions,
+        ...structuredClone(demoJobCostingTransactions),
         ...createMockJobCostingActivity().map(demoPostedTransaction),
       ]);
       setJobs(buildDemoJobCostingJobs(demoJobCostingTransactions));
