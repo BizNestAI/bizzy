@@ -6701,7 +6701,22 @@ function JobCostingPage({ businessId, usingDemo, readOnly = false, allowTransact
     };
   }, [businessId, readOnly, usingDemo]);
 
-  const jobRows = useMemo(() => buildJobRows(jobs, transactions), [jobs, transactions]);
+  const mockJobOrderRef = useRef({ scope: null, ids: new Map() });
+  const jobRows = useMemo(() => {
+    const rows = buildJobRows(jobs, transactions);
+    if (!usingDemo) return rows;
+    // Capture the first visible order. Allocation dates and margin changes
+    // must not move a drop target while the user is working in the demo.
+    if (mockJobOrderRef.current.scope !== businessId) {
+      mockJobOrderRef.current = { scope: businessId, ids: new Map() };
+    }
+    const order = mockJobOrderRef.current.ids;
+    rows.forEach((job) => {
+      const id = String(job.id);
+      if (!order.has(id)) order.set(id, order.size);
+    });
+    return rows.sort((a, b) => order.get(String(a.id)) - order.get(String(b.id)));
+  }, [businessId, jobs, transactions, usingDemo]);
   const currentJobRows = useMemo(
     () => jobRows.filter((job) => !isCompletedJobStatus(job.status)),
     [jobRows]
