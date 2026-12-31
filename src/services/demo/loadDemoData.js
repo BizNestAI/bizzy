@@ -2,6 +2,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { readAccountMode } from './accountModeStorage.js';
 
 export async function loadDemoData() {
   // Prefer browser fetch when running client-side so Vite can serve the asset.
@@ -30,21 +31,11 @@ export async function loadDemoData() {
 }
 
 export function isDemoMode() {
+  if (typeof window !== 'undefined') return readAccountMode() === 'demo';
   const envFlag =
     (typeof import.meta !== "undefined" && import.meta?.env?.VITE_BIZZY_DEMO === "1") ||
     (typeof process !== "undefined" && process?.env?.VITE_BIZZY_DEMO === "1");
   if (envFlag) return true;
 
-  const storage =
-    typeof globalThis !== "undefined" && "localStorage" in globalThis
-      ? globalThis.localStorage
-      : null;
-  if (!storage) return false;
-
-  try {
-    const flag = storage.getItem("bizzy:demo");
-    return flag === "1" || flag === "true";
-  } catch {
-    return false;
-  }
+  return false;
 }

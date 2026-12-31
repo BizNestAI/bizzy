@@ -1,13 +1,6 @@
 import demoData from './demoData.json';
 
-const DEMO_NAME = normalize(demoData?.meta?.businessName);
-const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
-const MODE_KEY = 'bizzy:dataMode';
-const TESTING_KEY = 'bizzy:qbTesting';
-
-function normalize(value) {
-  return (value || '').toString().trim().toLowerCase();
-}
+import { readAccountMode, writeAccountMode, readAccountTesting, writeAccountTesting } from './accountModeStorage.js';
 
 function clone(payload) {
   if (typeof structuredClone === 'function') {
@@ -36,58 +29,12 @@ function getStoredBusinessName() {
   return '';
 }
 
-function envDemoFlag() {
-  const raw = (typeof import.meta !== 'undefined' && import.meta?.env?.VITE_BIZZY_DEMO) || '';
-  const node = typeof process !== 'undefined' ? process.env?.VITE_BIZZY_DEMO : '';
-  const val = normalize(raw || node || '');
-  return TRUTHY.has(val);
-}
-
-function storageDemoFlag() {
-  const storage = getLocalStorage();
-  if (!storage) return false;
-  const flag = normalize(storage.getItem('bizzy:demo') || '');
-  return !!flag && !['0', 'false', 'off', ''].includes(flag);
-}
-
-function getModeOverride() {
-  const storage = getLocalStorage();
-  if (!storage) return 'auto';
-  const raw = storage.getItem(MODE_KEY);
-  if (!raw) return 'auto';
-  const val = normalize(raw);
-  if (val === 'demo') return 'demo';
-  if (val === 'live') return 'live';
-  return 'auto';
-}
-
-function setModeOverride(mode) {
-  const storage = getLocalStorage();
-  if (!storage) return;
-  if (!mode || mode === 'auto') {
-    storage.removeItem(MODE_KEY);
-  } else {
-    storage.setItem(MODE_KEY, mode);
-  }
-}
-
-function getTestingFlag() {
-  const storage = getLocalStorage();
-  if (!storage) return false;
-  const raw = normalize(storage.getItem(TESTING_KEY));
-  return raw === 'on' || raw === '1' || raw === 'true';
-}
-
+const getModeOverride = readAccountMode;
+const setModeOverride = writeAccountMode;
+const getTestingFlag = readAccountTesting;
 function setTestingFlag(enabled) {
-  const storage = getLocalStorage();
-  if (!storage) return;
-  if (enabled) storage.setItem(TESTING_KEY, 'on');
-  else storage.removeItem(TESTING_KEY);
-  try {
-    window.dispatchEvent(new CustomEvent('bizzy:testing-mode-changed', { detail: enabled }));
-  } catch {
-    // ignore
-  }
+  writeAccountTesting(enabled);
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('bizzy:testing-mode-changed', { detail: enabled }));
 }
 
 function bestBusinessName(candidate) {
@@ -109,14 +56,9 @@ export function getDemoBusinessName() {
   return demoData?.meta?.businessName || "";
 }
 
-export function shouldUseDemoData(businessLike) {
+export function shouldUseDemoData() {
   if (isTestingMode()) return false;
-  const override = getModeOverride();
-  if (override === 'demo') return true;
-  if (override === 'live') return false;
-  if (envDemoFlag() || storageDemoFlag()) return true;
-  const name = normalize(bestBusinessName(businessLike));
-  return !!name && !!DEMO_NAME && name === DEMO_NAME;
+  return getModeOverride() === 'demo';
 }
 
 export function ensureDemoBusinessNameStored(business) {
@@ -138,12 +80,7 @@ export function getDemoMode() {
 export function setDemoMode(mode) {
   try {
     setModeOverride(mode);
-    const storage = getLocalStorage();
-    if (storage) {
-      if (mode === 'demo') storage.setItem('bizzy:demo', '1');
-      else if (mode === 'live') storage.setItem('bizzy:demo', '0');
-      else storage.removeItem('bizzy:demo');
-    }
+
   } catch {
     // ignore
   } finally {

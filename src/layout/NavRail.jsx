@@ -71,7 +71,7 @@ export default function NavRail({
 
   useEffect(() => {
     const syncMode = (event) => {
-      const next = event?.detail || getDemoMode();
+      const next = getDemoMode();
       setDataMode(next || 'auto');
     };
     window.addEventListener('bizzy:demo-mode-changed', syncMode);

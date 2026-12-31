@@ -84,8 +84,6 @@ export const useBizzyChat = (user_id) => {
     try {
       if (getDemoMode?.() === 'demo' || shouldUseDemoData?.()) return 'demo';
       if (getDemoMode?.() === 'live') return 'live';
-      if (localStorage.getItem('bizzy:dataMode') === 'demo' || localStorage.getItem('bizzy:demo') === '1') return 'demo';
-      if (localStorage.getItem('bizzy:dataMode') === 'live' || localStorage.getItem('bizzy:demo') === '0') return 'live';
     } catch {
       // Ignore storage failures and let the server default.
     }

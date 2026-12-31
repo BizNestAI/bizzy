@@ -1,3 +1,4 @@
+import { readAccountMode } from '../services/demo/accountModeStorage.js';
 import { dedupeModuleRead, invalidateModuleSnapshots } from '../services/modules/moduleSessionCache.js';
 // /src/utils/safeFetch.js
 import { supabase } from "../services/supabaseClient";
@@ -81,7 +82,7 @@ export async function safeFetch(input, init = {}) {
   const businessId = payload?.business_id || payload?.businessId || url.searchParams.get('business_id') || headers.get('x-business-id') || globalThis.localStorage?.getItem('currentBusinessId') || '';
   if (!headers.has('x-business-id')) headers.set('x-business-id', businessId);
   if (!headers.has('x-user-id')) headers.set('x-user-id', globalThis.localStorage?.getItem('user_id') || '');
-  if (!headers.has('x-data-mode')) headers.set('x-data-mode', globalThis.localStorage?.getItem('bizzy:dataMode') || globalThis.localStorage?.getItem('bizzy:demo') || 'auto');
+  if (!headers.has('x-data-mode')) headers.set('x-data-mode', readAccountMode());
   const scopeHeaders = [...headers.entries()].filter(([name]) => !['accept', 'content-type', 'x-request-id'].includes(name)).sort();
   url.searchParams.sort();
   const method = String(init.method || (init.body ? 'POST' : 'GET')).toUpperCase();
@@ -105,7 +106,7 @@ async function performSafeFetch(input, init = {}) {
   const defaultHeaders = {
     'x-user-id': (typeof localStorage !== 'undefined' && localStorage.getItem('user_id')) || '',
     'x-business-id': (typeof localStorage !== 'undefined' && (localStorage.getItem('currentBusinessId') || localStorage.getItem('business_id'))) || '',
-    'x-data-mode': (typeof localStorage !== 'undefined' && (localStorage.getItem('bizzy:dataMode') || localStorage.getItem('bizzy:demo'))) || 'auto',
+    'x-data-mode': readAccountMode(),
     'Accept': 'application/json',
   };
   const headers = mergeHeaders(defaultHeaders, init.headers);

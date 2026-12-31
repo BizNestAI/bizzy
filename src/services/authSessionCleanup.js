@@ -1,6 +1,9 @@
 import { clearModuleSessionCache } from './modules/moduleSessionCache.js';
 const AUTH_STORAGE_KEYS = [
   "access_token",
+  "bizzy:dataMode",
+  "bizzy:demo",
+  "bizzy:qbTesting",
   "user_id",
   "business_id",
   "currentBusinessId",
@@ -46,6 +49,7 @@ export function clearStoredAuthAndBusinessState() {
     }
   }
   try { removeCustomerCacheEntries(window.localStorage); } catch { /* ignore */ }
+  try { window.sessionStorage?.removeItem('bizzy:session-user'); } catch { /* ignore */ }
   try { removeCustomerCacheEntries(window.sessionStorage); } catch { /* ignore */ }
   window.dispatchEvent(new CustomEvent("bizzy:auth-cleared"));
 }
@@ -55,6 +59,9 @@ export function markStoredSessionIdentity(userId) {
   try {
     if (userId) window.localStorage?.setItem("bizzy:session-user", String(userId));
     else window.localStorage?.removeItem("bizzy:session-user");
+    if (userId) window.sessionStorage?.setItem("bizzy:session-user", String(userId));
+    else window.sessionStorage?.removeItem("bizzy:session-user");
+    window.dispatchEvent(new CustomEvent("bizzy:demo-mode-changed"));
   } catch {
     /* ignore */
   }
@@ -62,7 +69,7 @@ export function markStoredSessionIdentity(userId) {
 
 export function clearStoredBusinessState() {
   if (typeof window === "undefined") return;
-  for (const key of AUTH_STORAGE_KEYS.filter((item) => item !== "access_token" && item !== "user_id")) {
+  for (const key of AUTH_STORAGE_KEYS.filter((item) => item !== "access_token" && item !== "user_id" && item !== "bizzy:session-user")) {
     try {
       window.localStorage?.removeItem(key);
     } catch {

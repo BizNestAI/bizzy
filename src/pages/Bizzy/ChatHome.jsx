@@ -12,7 +12,7 @@ import OperatorRequestsPanel from "../../components/Bizzy/OperatorRequestsPanel"
 import { useBusiness } from "../../context/BusinessContext";
 import OperatorStatusCard from "../../components/Bizzy/OperatorStatusCard";
 import { CHAT_BAR_MAX_W, CHAT_BAR_VW } from "../../config/chatLayout";
-import { getDemoMode, shouldUseDemoData, getDemoData } from "../../services/demo/demoClient";
+import { shouldUseDemoData, getDemoData } from "../../services/demo/demoClient";
 import { getOperatorRequestSummary, getOperatorRequests } from "../../services/bookkeeping/bookkeepingClient.js";
 
 const OPERATOR_REQUEST_PREFETCH_PAGE_SIZE = 25;
@@ -41,13 +41,7 @@ function ChatHomeInner() {
   const operatorRequestsTriggerRef = useRef(null);
   const reduceMotion = useReducedMotion();
   const operatorRequestPrefetchSeq = useRef(0);
-  const dataMode = getDemoMode?.() || "";
-  const isMockMode =
-    import.meta?.env?.VITE_MOCK === "true" ||
-    dataMode === "demo" ||
-    shouldUseDemoData(currentBusiness) ||
-    localStorage.getItem("bizzy:dataMode") === "demo" ||
-    localStorage.getItem("bizzy:demo") === "1";
+  const isMockMode = shouldUseDemoData(currentBusiness);
 
   const mockNeedsReviewRequests = useMemo(() => {
     if (!isMockMode) return [];

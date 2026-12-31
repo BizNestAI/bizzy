@@ -196,6 +196,18 @@ export default function SettingsHome() {
   const [pendingIntegrationFocus, setPendingIntegrationFocus] = useState(null);
   const [dataMode, setDataMode] = useState(() => getDemoMode());
   const [, setTestingModeState] = useState(() => isTestingMode());
+  useEffect(() => {
+    const syncMode = () => {
+      setDataMode(getDemoMode());
+      setTestingModeState(isTestingMode());
+    };
+    window.addEventListener('bizzy:demo-mode-changed', syncMode);
+    window.addEventListener('storage', syncMode);
+    return () => {
+      window.removeEventListener('bizzy:demo-mode-changed', syncMode);
+      window.removeEventListener('storage', syncMode);
+    };
+  }, []);
   const [modeUpdating, setModeUpdating] = useState(false);
   const [qbCompanyName, setQbCompanyName] = useState("");
 

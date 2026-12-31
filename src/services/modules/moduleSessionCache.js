@@ -1,10 +1,11 @@
+import { accountModeUserId, readAccountMode } from '../demo/accountModeStorage.js';
 const snapshots = new Map();
 const pending = new Map();
 let generation = 0;
 const versions = new Map();
 
 export function moduleSessionIdentity() {
-  try { const principal = globalThis.localStorage?.getItem('bizzy:session-user') || globalThis.localStorage?.getItem('user_id') || 'anonymous'; return `${principal}:${globalThis.window?.sessionStorage?.getItem('bizzi:admin_view_session') ? 'admin' : 'customer'}:${globalThis.localStorage?.getItem('bizzy:dataMode') || 'auto'}`; }
+  try { const principal = accountModeUserId() || globalThis.localStorage?.getItem('user_id') || 'anonymous'; return `${principal}:${globalThis.window?.sessionStorage?.getItem('bizzi:admin_view_session') ? 'admin' : 'customer'}:${readAccountMode()}`; }
   catch { return 'anonymous'; }
 }
 const stable = value => JSON.stringify(value, Object.keys(value || {}).sort());
