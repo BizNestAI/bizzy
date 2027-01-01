@@ -1,3 +1,4 @@
+import { mockHealthMonth } from "../../services/demo/mockHealthFixture.js";
 import useMeasure from "./useChartMeasure.js";
 import HealthChartTooltip from "./HealthChartTooltip.jsx";
 import { FORECAST_COLORS, formatForecastAxis } from "../../utils/forecast/forecastPresentation.js";
@@ -71,18 +72,6 @@ function buildMock(windowMonths) {
     revenue: base[i % base.length],
   }));
 }
-function buildSlidingDemoRows(windowMonths, sourceRows = [], valueKey = "revenue") {
-  const values = (sourceRows || [])
-    .map((row) => Number(row?.[valueKey] ?? 0))
-    .filter((value) => Number.isFinite(value));
-  const fallback = buildMock(windowMonths).map((row) => Number(row.revenue || 0));
-  const seriesValues = values.length ? values : fallback;
-  return windowMonths.map(({ year, month }, index) => ({
-    year,
-    month,
-    revenue: seriesValues[index % seriesValues.length] ?? 0,
-  }));
-}
 
 const REVENUE_SERIES_CACHE = new Map();
 
@@ -122,7 +111,7 @@ export default function RevenueChart({
     async function fetchSeries() {
       if (demoData) {
         const rows = windowMonths.length
-          ? buildSlidingDemoRows(windowMonths, demoData?.financials?.monthlyRevenue, "revenue")
+          ? windowMonths.map((period) => ({ ...period, revenue: mockHealthMonth(period.year, period.month).totalRevenue }))
           : [];
         if (!cancelled) {
           setSeries(toChartData(rows));

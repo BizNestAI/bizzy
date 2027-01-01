@@ -8,6 +8,7 @@ import { readModuleSnapshot, writeModuleSnapshot, invalidateModuleSnapshots, mod
 import { resolveModuleDataState, unsafeModuleError } from '../../services/modules/moduleDataState.js';
 import ModuleDataStatus from '../UI/ModuleDataStatus.jsx';
 import HealthKpiStrip from "./HealthKpiStrip.jsx";
+import { mockHealthFinancials } from "../../services/demo/mockHealthFixture.js";
 import { formatForecastCurrency } from "../../utils/forecast/forecastPresentation.js";
 
 function fmtCurrency(n) {
@@ -111,7 +112,7 @@ function FinancialKPICards({
 
   const populateDemoKpis = useCallback(() => {
     const demo = getDemoData();
-    const fin = demo?.financials || {};
+    const fin = { ...demo?.financials, ...mockHealthFinancials(year, month) };
     const prev = fin?.prevMonth || {};
     const k = fin?.kpis || {};
 
@@ -155,7 +156,7 @@ function FinancialKPICards({
     ];
 
     setKpis(demoKpis);
-  }, []);
+  }, [year, month]);
 
   useEffect(() => {
     onLoadingChangeRef.current?.(loading);

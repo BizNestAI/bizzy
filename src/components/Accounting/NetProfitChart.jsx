@@ -1,3 +1,4 @@
+import { mockHealthMonth } from "../../services/demo/mockHealthFixture.js";
 import useMeasure from "./useChartMeasure.js";
 import HealthChartTooltip from "./HealthChartTooltip.jsx";
 import { FORECAST_COLORS, formatForecastAxis } from "../../utils/forecast/forecastPresentation.js";
@@ -21,18 +22,6 @@ function buildMock(windowMonths){
   const base=[7200,8200,10400,9300,8700,11600,12300,9900,13800,14200,15500,15700];
   const months = windowMonths.length ? windowMonths : seqLastNMonths({year:new Date().getFullYear(), month:new Date().getMonth()+1, n:12});
   return months.map((m,i)=>({ year:m.year, month:m.month, profit: base[i%base.length] }));
-}
-function buildSlidingDemoRows(windowMonths, sourceRows = [], valueKey = "profit") {
-  const values = (sourceRows || [])
-    .map((row) => Number(row?.[valueKey] ?? 0))
-    .filter((value) => Number.isFinite(value));
-  const fallback = buildMock(windowMonths).map((row) => Number(row.profit || 0));
-  const seriesValues = values.length ? values : fallback;
-  return windowMonths.map(({ year, month }, index) => ({
-    year,
-    month,
-    profit: seriesValues[index % seriesValues.length] ?? 0,
-  }));
 }
 
 const NET_PROFIT_SERIES_CACHE = new Map();
@@ -84,7 +73,7 @@ export default function NetProfitChart({
     async function fetchSeries(){
       if (demoData) {
         const rows = windowMonths.length
-          ? buildSlidingDemoRows(windowMonths, demoData?.financials?.monthlyProfit, "profit")
+          ? windowMonths.map((period) => ({ ...period, profit: mockHealthMonth(period.year, period.month).netProfit }))
           : [];
         if (!cancelled) {
           setSeries(toChartData(rows));
